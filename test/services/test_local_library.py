@@ -246,8 +246,20 @@ def test_local_work_upsert_is_idempotent_per_task_version(tmp_path):
     assert updated.title == "改名后的作品"
     assert len(library.list_local_works()) == 1
 
-    library.upsert_local_work(_work_draft(video_path, version_index=2))
+    second_video = _write_fake_video(tmp_path, "final-2.mp4")
+    library.upsert_local_work(_work_draft(second_video, version_index=2))
     assert len(library.list_local_works()) == 2
+
+
+def test_local_work_rejects_video_already_indexed_by_another_work(tmp_path):
+    library = LocalLibrary(tmp_path / "library.db")
+    video_path = _write_fake_video(tmp_path)
+    library.upsert_local_work(_work_draft(video_path))
+
+    with pytest.raises(ValueError, match="already indexed"):
+        library.upsert_local_work(
+            _work_draft(video_path, task_id="task-002", version_index=2)
+        )
 
 
 def test_local_work_rejects_missing_file_and_unknown_merchant(tmp_path):
@@ -302,6 +314,7 @@ def test_record_generated_works_keeps_only_successful_versions(tmp_path):
             {"index": 1, "state": "failed", "video": None, "error": "boom"},
             {"index": 2, "state": "complete", "video": str(video_path)},
             {"index": 3, "state": "complete", "video": str(tmp_path / "missing.mp4")},
+            {"index": 4, "state": "complete", "video": str(video_path)},
         ],
         library=library,
     )

@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+import warnings
 from pathlib import Path
 from uuid import uuid4
 
@@ -480,37 +481,42 @@ class LocalLibrary:
             created_at=existing.created_at if existing else now,
             updated_at=now,
         )
-        with self._connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO local_works (
-                    id, task_id, version_index, title, video_path,
-                    merchant_profile_id, script, params_json, size_bytes,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(task_id, version_index) DO UPDATE SET
-                    title = excluded.title,
-                    video_path = excluded.video_path,
-                    merchant_profile_id = excluded.merchant_profile_id,
-                    script = excluded.script,
-                    params_json = excluded.params_json,
-                    size_bytes = excluded.size_bytes,
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    work.id,
-                    work.task_id,
-                    work.version_index,
-                    work.title,
-                    work.video_path,
-                    work.merchant_profile_id,
-                    work.script,
-                    json.dumps(work.params, ensure_ascii=False),
-                    work.size_bytes,
-                    work.created_at,
-                    work.updated_at,
-                ),
-            )
+        try:
+            with self._connect() as connection:
+                connection.execute(
+                    """
+                    INSERT INTO local_works (
+                        id, task_id, version_index, title, video_path,
+                        merchant_profile_id, script, params_json, size_bytes,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(task_id, version_index) DO UPDATE SET
+                        title = excluded.title,
+                        video_path = excluded.video_path,
+                        merchant_profile_id = excluded.merchant_profile_id,
+                        script = excluded.script,
+                        params_json = excluded.params_json,
+                        size_bytes = excluded.size_bytes,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        work.id,
+                        work.task_id,
+                        work.version_index,
+                        work.title,
+                        work.video_path,
+                        work.merchant_profile_id,
+                        work.script,
+                        json.dumps(work.params, ensure_ascii=False),
+                        work.size_bytes,
+                        work.created_at,
+                        work.updated_at,
+                    ),
+                )
+        except sqlite3.IntegrityError as exc:
+            # 一个成片文件只允许归属一个作品（video_path 唯一）。冲突时统一
+            # 转换成 ValueError，调用方按单版本失败跳过而不是中断整批登记。
+            raise ValueError("work video file is already indexed") from exc
         return work
 
     def get_local_work(self, work_id: str) -> LocalWork | None:
@@ -549,7 +555,11 @@ class LocalLibrary:
 def _work_params_snapshot(params) -> dict:
     """把生成参数转换为可 JSON 持久化的快照，未知对象降级为字符串。"""
     if hasattr(params, "model_dump"):
-        snapshot = params.model_dump(mode="json")
+        # VideoParams 的默认值以原始字符串持有枚举字段，序列化器会输出无害的
+        # UserWarning；快照值本身正确，这里静音避免每次生成都污染任务日志。
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            snapshot = params.model_dump(mode="json")
     elif isinstance(params, dict):
         snapshot = dict(params)
     else:

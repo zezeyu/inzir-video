@@ -1351,6 +1351,112 @@ class TestTaskService(unittest.TestCase):
             **result,
         )
 
+    def test_start_records_successful_versions_to_works_library(self):
+        """任务完成后，每个成功版本都会登记为可查询作品。"""
+        from app.services.local_library import LocalLibrary
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            final_path = os.path.join(temp_dir, "final-1.mp4")
+            Path(final_path).write_bytes(b"fake-mp4")
+            database_path = os.path.join(temp_dir, "library.db")
+            library = LocalLibrary(database_path)
+            merchant = library.create_merchant_profile(
+                {"name": "江城汽车托运", "industry": "汽车托运"}
+            )
+            versions = [
+                {
+                    "index": 1,
+                    "state": "complete",
+                    "progress": 100,
+                    "video": final_path,
+                    "combined_video": "combined.mp4",
+                    "error": None,
+                },
+                {
+                    "index": 2,
+                    "state": "failed",
+                    "progress": 100,
+                    "video": None,
+                    "combined_video": None,
+                    "error": "boom",
+                },
+            ]
+            params = VideoParams(
+                video_subject="春季焕新",
+                merchant_profile_id=merchant.id,
+            )
+            with (
+                patch.object(tm.utils, "check_ffmpeg_ready", return_value=True),
+                patch.object(tm, "generate_script", return_value="generated script"),
+                patch.object(tm, "generate_terms", return_value=["coffee"]),
+                patch.object(tm, "save_script_data"),
+                patch.object(
+                    tm, "generate_audio", return_value=("audio.mp3", 5, object())
+                ),
+                patch.object(tm, "generate_subtitle", return_value="subtitle.srt"),
+                patch.object(tm, "get_video_materials", return_value=["clip.mp4"]),
+                patch.object(
+                    tm,
+                    "generate_final_videos",
+                    return_value=([final_path], ["combined.mp4"], [], versions),
+                ),
+                patch.object(
+                    tm.upload_post.upload_post_service,
+                    "is_configured",
+                    return_value=False,
+                ),
+                patch.object(tm.sm.state, "update_task"),
+                patch(
+                    "app.services.local_library.default_database_path",
+                    return_value=Path(database_path),
+                ),
+            ):
+                result = tm.start("works-task", params)
+
+            self.assertEqual(result["videos"], [final_path])
+            works = library.list_local_works()
+            self.assertEqual(len(works), 1)
+            work = works[0]
+            self.assertEqual(work.task_id, "works-task")
+            self.assertEqual(work.version_index, 1)
+            self.assertEqual(work.merchant_profile_id, merchant.id)
+            self.assertEqual(work.title, "春季焕新")
+            self.assertEqual(work.script, "generated script")
+            self.assertEqual(work.params["video_terms"], ["coffee"])
+
+    def test_start_completion_survives_works_recording_failure(self):
+        """作品库登记异常不得影响任务完成状态。"""
+        params = VideoParams(video_subject="Coffee")
+        with (
+            patch.object(tm.utils, "check_ffmpeg_ready", return_value=True),
+            patch.object(tm, "generate_script", return_value="generated script"),
+            patch.object(tm, "generate_terms", return_value=["coffee"]),
+            patch.object(tm, "save_script_data"),
+            patch.object(
+                tm, "generate_audio", return_value=("audio.mp3", 5, object())
+            ),
+            patch.object(tm, "generate_subtitle", return_value="subtitle.srt"),
+            patch.object(tm, "get_video_materials", return_value=["clip.mp4"]),
+            patch.object(
+                tm,
+                "generate_final_videos",
+                return_value=(["final.mp4"], ["combined.mp4"], []),
+            ),
+            patch.object(
+                tm.upload_post.upload_post_service,
+                "is_configured",
+                return_value=False,
+            ),
+            patch.object(tm.sm.state, "update_task"),
+            patch(
+                "app.services.local_library.record_generated_works",
+                side_effect=RuntimeError("database exploded"),
+            ),
+        ):
+            result = tm.start("works-failed-task", params)
+
+        self.assertEqual(result["videos"], ["final.mp4"])
+
     def test_start_marks_pipeline_failures(self):
         """
         音频、素材和最终视频任一关键产物缺失时都必须进入失败状态，不能把
