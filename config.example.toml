@@ -1,4 +1,4 @@
-# MoneyPrinterTurbo configuration example.
+# Inzir Video configuration example.
 # The app copies this file to config.toml on first run. Keep API keys and other
 # credentials in config.toml; do not commit your local config.toml.
 
@@ -10,6 +10,17 @@ log_level = "DEBUG"
 # Use 127.0.0.1 for local-only access. 0.0.0.0 listens on all network interfaces.
 listen_host = "0.0.0.0"
 listen_port = 8080
+
+# Product branding. Keep these values at the top level so both FastAPI and the
+# Streamlit WebUI use one source of truth. URLs must include https:// in
+# production. `show_upstream_updates` is disabled for customers because an
+# upstream release is not automatically an approved Inzir Video release.
+project_name = "引知智影"
+project_description = "武汉引知科技有限公司提供的 AI 短视频创作平台"
+project_url = "https://inzir.com"
+support_url = "https://inzir.com"
+page_icon = "🎬"
+show_upstream_updates = false
 
 [app]
 

@@ -296,6 +296,21 @@ div[class*="st-key-advanced_settings_"] div[data-testid="stExpanderDetails"] {
     ) !important;
 }
 
+/* 专业参数在桌面端保持素材、音频、字幕三列；平板和手机宽度下必须改为
+   单列，否则字幕颜色、滑块和上传控件会被压缩到不可读。Streamlit 的列默认
+   不会在这个宽度自动换行，因此只在创建页高级设置的局部容器内覆盖。 */
+@media (max-width: 900px) {
+    div[class*="st-key-advanced_settings_creation"] div[data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important;
+    }
+
+    div[class*="st-key-advanced_settings_creation"] div[data-testid="stColumn"] {
+        flex: 1 1 100% !important;
+        width: 100% !important;
+        min-width: 100% !important;
+    }
+}
+
 /* 任务管理 popover 需要固定宽度，避免内容从空状态、列表状态切换时
    反复改变宽度造成页面抖动。宽度仍保留视口约束，兼容窄屏。 */
 div[data-testid="stPopoverBody"] {

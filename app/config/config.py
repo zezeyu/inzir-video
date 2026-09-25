@@ -572,11 +572,17 @@ hostname = socket.gethostname()
 log_level = _cfg.get("log_level", "DEBUG")
 listen_host = _cfg.get("listen_host", "0.0.0.0")
 listen_port = _cfg.get("listen_port", 8080)
-project_name = _cfg.get("project_name", "MoneyPrinterTurbo")
+project_name = _cfg.get("project_name", "引知智影")
 project_description = _cfg.get(
     "project_description",
-    "<a href='https://github.com/harry0703/MoneyPrinterTurbo'>https://github.com/harry0703/MoneyPrinterTurbo</a>",
+    "武汉引知科技有限公司提供的 AI 短视频创作平台",
 )
+project_url = _cfg.get("project_url", "https://inzir.com")
+support_url = _cfg.get("support_url", project_url)
+page_icon = _cfg.get("page_icon", "🎬")
+# 上游发布不等于引知智影已经完成兼容验证。商业版默认不向终端用户展示
+# MoneyPrinterTurbo 的直接升级入口，由引知完成测试后统一发布产品版本。
+show_upstream_updates = bool(_cfg.get("show_upstream_updates", False))
 project_version = _cfg.get("project_version", __version__)
 reload_debug = False
 

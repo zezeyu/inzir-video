@@ -119,6 +119,56 @@ class TestTaskService(unittest.TestCase):
             params.video_fit_mode,
         )
 
+    def test_batch_video_failure_keeps_other_versions_and_records_reason(self):
+        """一个版本渲染失败不得丢失已成功产物或阻断后续版本。"""
+        params = VideoParams(video_subject="test", video_count=3, bgm_type="")
+        state = MemoryState()
+        state.update_task("partial-batch", state=tm.const.TASK_STATE_PROCESSING)
+
+        with (
+            patch.object(tm.video, "combine_videos"),
+            patch.object(
+                tm.video,
+                "generate_video",
+                side_effect=[True, RuntimeError("encoder stopped"), True],
+            ) as generate_video,
+            patch.object(tm.sm, "state", state),
+        ):
+            final_paths, combined_paths, warnings, versions = (
+                tm.generate_final_videos(
+                    task_id="partial-batch",
+                    params=params,
+                    downloaded_videos=["material.mp4"],
+                    audio_file="audio.mp3",
+                    subtitle_path="",
+                    audio_duration=5,
+                )
+            )
+
+        self.assertEqual(generate_video.call_count, 3)
+        self.assertEqual(
+            [os.path.basename(item) for item in final_paths],
+            ["final-1.mp4", "final-3.mp4"],
+        )
+        self.assertEqual(
+            [os.path.basename(item) for item in combined_paths],
+            ["combined-1.mp4", "combined-3.mp4"],
+        )
+        self.assertEqual(
+            [version["state"] for version in versions],
+            ["complete", "failed", "complete"],
+        )
+        self.assertIn("encoder stopped", versions[1]["error"])
+        self.assertIn(
+            {
+                "code": "batch_video_failed",
+                "video_index": 2,
+                "error": "RuntimeError: encoder stopped",
+            },
+            warnings,
+        )
+        self.assertEqual(state.get_task("partial-batch")["video_versions"], versions)
+
     def test_generate_final_videos_uses_generated_sonilo_music(self):
         """Sonilo 必须针对每条拼接后的视频生成配乐，并传给最终混音。"""
         params = VideoParams(
@@ -138,7 +188,7 @@ class TestTaskService(unittest.TestCase):
             patch.object(tm.video, "generate_video") as generate_video,
             patch.object(tm.sm.state, "update_task"),
         ):
-            _, _, warnings = tm.generate_final_videos(
+            _, _, warnings, _ = tm.generate_final_videos(
                 task_id="sonilo-task",
                 params=params,
                 downloaded_videos=["material.mp4"],
@@ -175,7 +225,7 @@ class TestTaskService(unittest.TestCase):
             patch.object(tm.video, "generate_video") as generate_video,
             patch.object(tm.sm.state, "update_task"),
         ):
-            _, _, warnings = tm.generate_final_videos(
+            _, _, warnings, _ = tm.generate_final_videos(
                 task_id="elevenlabs-task",
                 params=params,
                 downloaded_videos=["material.mp4"],
@@ -209,7 +259,7 @@ class TestTaskService(unittest.TestCase):
             patch.object(tm.video, "generate_video") as generate_video,
             patch.object(tm.sm.state, "update_task"),
         ):
-            final_paths, _, warnings = tm.generate_final_videos(
+            final_paths, _, warnings, _ = tm.generate_final_videos(
                 task_id="elevenlabs-fallback",
                 params=params,
                 downloaded_videos=["material.mp4"],
@@ -239,7 +289,7 @@ class TestTaskService(unittest.TestCase):
             patch.object(tm.video, "generate_video") as generate_video,
             patch.object(tm.sm.state, "update_task"),
         ):
-            final_paths, _, warnings = tm.generate_final_videos(
+            final_paths, _, warnings, _ = tm.generate_final_videos(
                 task_id="sonilo-fallback",
                 params=params,
                 downloaded_videos=["material.mp4"],
@@ -267,7 +317,7 @@ class TestTaskService(unittest.TestCase):
             patch.object(tm.video, "generate_video", return_value=True) as generate,
             patch.object(tm.sm.state, "update_task"),
         ):
-            final_paths, _, warnings = tm.generate_final_videos(
+            final_paths, _, warnings, _ = tm.generate_final_videos(
                 task_id="sonilo-zero-volume",
                 params=params,
                 downloaded_videos=["material.mp4"],
@@ -295,7 +345,7 @@ class TestTaskService(unittest.TestCase):
             patch.object(tm.video, "generate_video", return_value=False) as generate,
             patch.object(tm.sm.state, "update_task"),
         ):
-            final_paths, _, warnings = tm.generate_final_videos(
+            final_paths, _, warnings, _ = tm.generate_final_videos(
                 task_id="sonilo-mix-fallback",
                 params=params,
                 downloaded_videos=["material.mp4"],

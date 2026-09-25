@@ -24,10 +24,8 @@ node_modules
 # 模型目录
 /models/
 ./models/*
-
 venv/
 .venv
-
 # Debug and test files
 CLAUDE.md
 debug/
@@ -42,6 +40,24 @@ htmlcov/
 .codegraph
 /docs/superpowers
 .understand-anything
-
 # Claude Code 订阅令牌（docker compose 自动读取），禁止提交
 .env
+.env.*
+!.env.example
+config.toml
+*.log
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+build/
+storage/
+tasks/
+output/
+outputs/
+*.mp4
+*.wav
+*.mp3
+*.srt

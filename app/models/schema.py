@@ -106,6 +106,9 @@ class VideoParams(BaseModel):
     video_subject: str
     video_script: str = ""  # Script used to generate the video
     video_terms: Optional[str | list] = None  # Keywords used to generate the video
+    # 本地商家档案关联，仅用于作品归属与再次生成时恢复选择；
+    # Worker 不依赖该字段正确执行。
+    merchant_profile_id: Optional[str] = None
     video_aspect: Optional[VideoAspect] = VideoAspect.portrait.value
     video_fit_mode: VideoFitMode = VideoFitMode.cover
     video_concat_mode: Optional[VideoConcatMode] = VideoConcatMode.random.value

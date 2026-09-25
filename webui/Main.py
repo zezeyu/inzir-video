@@ -35,6 +35,12 @@ from app.models.llm_provider import (
     get_llm_provider,
     normalize_provider_override,
 )
+from app.models.local_library import (
+    LocalAssetDraft,
+    LocalWork,
+    MerchantProfile,
+    MerchantProfileDraft,
+)
 from app.models.schema import (
     MaterialInfo,
     VideoAspect,
@@ -44,6 +50,12 @@ from app.models.schema import (
     VideoTransitionMode,
 )
 from app.services import bgm as bgm_service
+from app.services.local_library import (
+    LocalLibrary,
+    build_work_restore_params,
+    combine_script_requirements,
+    record_generated_works,
+)
 from app.services import (
     cache_manager,
     llm,
@@ -67,16 +79,17 @@ from app.utils.logging_utils import configure_terminal_logger
 from app.utils import utils
 
 st.set_page_config(
-    page_title="MoneyPrinterTurbo",
-    page_icon="🤖",
+    page_title=config.project_name,
+    page_icon=config.page_icon,
     layout="wide",
     initial_sidebar_state="auto",
     menu_items={
-        "Report a bug": "https://github.com/harry0703/MoneyPrinterTurbo/issues",
-        "About": "# MoneyPrinterTurbo\nSimply provide a topic or keyword for a video, and it will "
-        "automatically generate the video copy, video materials, video subtitles, "
-        "and video background music before synthesizing a high-definition short "
-        "video.\n\nhttps://github.com/harry0703/MoneyPrinterTurbo",
+        "Get help": config.support_url,
+        "Report a bug": config.support_url,
+        "About": (
+            f"# {config.project_name}\n{config.project_description}\n\n"
+            "基于 MoneyPrinterTurbo 开源引擎构建，第三方许可信息见产品说明。"
+        ),
     },
 )
 
@@ -118,6 +131,7 @@ CUSTOM_LLM_ENDPOINT_ID = "custom"
 VOICE_MODE_TTS = "tts"
 VOICE_MODE_UPLOAD = "upload"
 VOICE_MODE_NONE = "none"
+NO_MERCHANT_PROFILE_ID = "__none__"
 LOOMLOOM_MAX_POLL_FAILURES = 5
 # WebUI 按素材能力分组展示视频来源，但底层仍保存原有 video_source 值。
 # AI 视频组与设置页共用同一业务顺序：合作服务商优先，并按秘塔、OFox、
@@ -634,6 +648,13 @@ def _initialize_session_state():
         "video_subject": "",
         "video_script": "",
         "video_terms": "",
+        "industry_template": "general",
+        "creation_style": "professional",
+        "selected_merchant_profile_id": NO_MERCHANT_PROFILE_ID,
+        "merchant_profile_selection_pending": "",
+        "merchant_profile_create_new_pending": None,
+        "material_center_dialog_open": False,
+        "works_library_dialog_open": False,
         "paragraph_number_input": _saved_ui_number(
             "paragraph_number",
             1,
@@ -680,6 +701,7 @@ def _initialize_session_state():
         "ui_language": initial_ui_language,
         # 已落盘的本地素材允许用户只修改文案后继续复用。
         "local_video_materials": [],
+        "selected_local_asset_ids": [],
         # 生成按钮回调先登记任务，使顶部入口能立即显示运行中数量。
         "active_generation_tasks": {},
         # 最近一次从当前页面提交的任务。生成改为后台执行后，页面 Fragment
@@ -1457,6 +1479,12 @@ def _apply_restored_params(params):
     if isinstance(video_terms, list):
         video_terms = ", ".join(str(term) for term in video_terms)
 
+    # 商家档案是本地业务数据。恢复任务或作品只传递选择意图，由商家面板
+    # 在当前档案列表中确认后应用；已删除的档案会安全忽略。
+    merchant_profile_id = str(params.get("merchant_profile_id") or "").strip()
+    if merchant_profile_id and merchant_profile_id != NO_MERCHANT_PROFILE_ID:
+        st.session_state["merchant_profile_selection_pending"] = merchant_profile_id
+
     # 文案与高级脚本设置。
     st.session_state["video_subject"] = params.get("video_subject") or ""
     st.session_state["video_script"] = params.get("video_script") or ""
@@ -1650,6 +1678,393 @@ def _open_material_settings_dialog():
     _open_settings_dialog("material")
 
 
+def _open_material_center_dialog():
+    st.session_state["material_center_dialog_open"] = True
+
+
+def _dismiss_material_center_dialog():
+    st.session_state["material_center_dialog_open"] = False
+
+
+def _material_profile_options():
+    profiles = _get_local_library().list_merchant_profiles()
+    no_profile_label = tr("Public Materials")
+    labels_by_id = {
+        profile.id: " · ".join(
+            item for item in (profile.name, profile.city, profile.id[:6]) if item
+        )
+        for profile in profiles
+    }
+    ids_by_label = {label: profile_id for profile_id, label in labels_by_id.items()}
+    return profiles, no_profile_label, labels_by_id, ids_by_label
+
+
+@st.dialog(tr("Material Center"), width="large", on_dismiss=_dismiss_material_center_dialog)
+def _render_material_center_dialog():
+    """第一版本地素材中心：批量导入、归属、标签、预览与安全移除。"""
+    library = _get_local_library()
+    profiles, no_profile_label, labels_by_id, ids_by_label = (
+        _material_profile_options()
+    )
+
+    with st.expander(tr("Import Materials"), expanded=not library.list_local_assets()):
+        with st.form("material_center_import_form", clear_on_submit=True):
+            local_file_types = sorted(
+                extension.removeprefix(".")
+                for extension in LOCAL_MATERIAL_EXTENSIONS
+            )
+            files = st.file_uploader(
+                tr("Choose Material Files"),
+                type=local_file_types
+                + [file_type.upper() for file_type in local_file_types],
+                accept_multiple_files=True,
+                key="material_center_uploader",
+            )
+            profile_label = st.selectbox(
+                tr("Assign To Merchant"),
+                options=[no_profile_label] + list(ids_by_label),
+                key="material_center_import_profile",
+            )
+            tags_text = st.text_input(
+                tr("Material Tags"),
+                help=tr("Material Tags Help"),
+                key="material_center_import_tags",
+            )
+            license_note = st.text_input(
+                tr("Material License Note"),
+                help=tr("Material License Note Help"),
+                key="material_center_import_license",
+            )
+            import_submitted = st.form_submit_button(
+                tr("Import To Material Center"),
+                type="primary",
+                use_container_width=True,
+            )
+
+        if import_submitted:
+            if not files:
+                st.warning(tr("Choose At Least One Material"))
+            else:
+                target_dir = utils.storage_dir("material_library", create=True)
+                imported_count = 0
+                for uploaded_file in files:
+                    try:
+                        file_path = _build_uploaded_file_path(
+                            uploaded_file,
+                            target_dir,
+                            LOCAL_MATERIAL_EXTENSIONS,
+                            "library",
+                        )
+                        with open(file_path, "wb") as output_file:
+                            output_file.write(uploaded_file.getbuffer())
+                        library.add_local_asset(
+                            LocalAssetDraft(
+                                name=uploaded_file.name,
+                                file_path=file_path,
+                                merchant_profile_id=ids_by_label.get(profile_label),
+                                tags=tags_text,
+                                source_type="uploaded",
+                                license_note=license_note,
+                            )
+                        )
+                    except ValueError as exc:
+                        logger.warning(f"material center import rejected: {exc}")
+                    else:
+                        imported_count += 1
+                if imported_count:
+                    st.toast(
+                        tr("Materials Imported").format(count=imported_count)
+                    )
+                    st.rerun(scope="app")
+                else:
+                    st.error(tr("No Materials Imported"))
+
+    all_assets = library.list_local_assets()
+    filter_cols = st.columns(3)
+    selected_kind = filter_cols[0].selectbox(
+        tr("Material Type"),
+        options=["all", "video", "image"],
+        format_func=lambda value: {
+            "all": tr("All Material Types"),
+            "video": tr("Video Materials"),
+            "image": tr("Image Materials"),
+        }[value],
+        key="material_center_kind_filter",
+    )
+    selected_profile_label = filter_cols[1].selectbox(
+        tr("Merchant Filter"),
+        options=[tr("All Merchants"), no_profile_label] + list(ids_by_label),
+        key="material_center_profile_filter",
+    )
+    keyword = filter_cols[2].text_input(
+        tr("Search Materials"),
+        key="material_center_keyword_filter",
+    ).strip().casefold()
+
+    selected_profile_id = ids_by_label.get(selected_profile_label)
+    filtered_assets = []
+    for asset in all_assets:
+        if selected_kind != "all" and asset.kind != selected_kind:
+            continue
+        if selected_profile_label == no_profile_label and asset.merchant_profile_id:
+            continue
+        if selected_profile_id and asset.merchant_profile_id != selected_profile_id:
+            continue
+        searchable = " ".join((asset.name, *asset.tags, asset.license_note)).casefold()
+        if keyword and keyword not in searchable:
+            continue
+        filtered_assets.append(asset)
+
+    st.caption(
+        tr("Material Count").format(
+            shown=len(filtered_assets), total=len(all_assets)
+        )
+    )
+    profiles_by_id = {profile.id: profile for profile in profiles}
+    if not filtered_assets:
+        st.info(tr("No Matching Materials"))
+        return
+
+    for asset in filtered_assets:
+        with st.container(border=True):
+            preview_col, details_col = st.columns([1, 2], vertical_alignment="top")
+            with preview_col:
+                if not asset.is_available:
+                    st.warning(tr("Material File Missing"))
+                elif asset.kind == "image":
+                    st.image(asset.file_path)
+                else:
+                    st.video(asset.file_path)
+            with details_col:
+                st.write(asset.name)
+                owner = profiles_by_id.get(asset.merchant_profile_id)
+                st.caption(owner.name if owner else tr("Public Materials"))
+                if asset.tags:
+                    st.caption(" · ".join(asset.tags))
+                if asset.license_note:
+                    st.caption(
+                        f"{tr('Material License Note')}: {asset.license_note}"
+                    )
+                confirm_remove = st.checkbox(
+                    tr("Confirm Remove Material Index"),
+                    key=f"confirm_remove_asset_{asset.id}",
+                    help=tr("Remove Material Index Help"),
+                )
+                if st.button(
+                    tr("Remove From Material Center"),
+                    key=f"remove_asset_{asset.id}",
+                    disabled=not confirm_remove,
+                    use_container_width=True,
+                ):
+                    if library.remove_local_asset(asset.id):
+                        selected_ids = st.session_state.get(
+                            "selected_local_asset_ids", []
+                        )
+                        st.session_state["selected_local_asset_ids"] = [
+                            asset_id
+                            for asset_id in selected_ids
+                            if asset_id != asset.id
+                        ]
+                        st.toast(tr("Material Index Removed"))
+                        st.rerun(scope="app")
+
+
+def _open_works_library_dialog():
+    st.session_state["works_library_dialog_open"] = True
+
+
+def _dismiss_works_library_dialog():
+    st.session_state["works_library_dialog_open"] = False
+
+
+def _import_historical_works(library: LocalLibrary) -> int:
+    """把任务目录中已生成的成片补录进作品库，返回新增作品数。"""
+    known_ids = {work.id for work in library.list_local_works()}
+    try:
+        entries = sorted(
+            os.scandir(utils.task_dir()),
+            key=lambda entry: entry.name,
+            reverse=True,
+        )
+    except OSError as exc:
+        logger.warning(f"failed to scan task directory for works import: {exc}")
+        return 0
+
+    for entry in entries:
+        try:
+            if not entry.is_dir():
+                continue
+            versions = []
+            for file_name in sorted(os.listdir(entry.path)):
+                match = re.match(r"^final-(\d+)\.mp4$", file_name)
+                if match:
+                    versions.append(
+                        {
+                            "index": int(match.group(1)),
+                            "state": "complete",
+                            "video": os.path.join(entry.path, file_name),
+                        }
+                    )
+            if not versions:
+                continue
+            script_data = _safe_load_task_script(entry.path)
+            raw_params = script_data.get("params")
+            record_generated_works(
+                task_id=entry.name,
+                params=raw_params if isinstance(raw_params, dict) else {},
+                script=str(script_data.get("script") or ""),
+                video_terms=script_data.get("search_terms"),
+                video_versions=versions,
+                library=library,
+            )
+        except OSError as exc:
+            # 单个任务目录可能正在被删除，不应中断其余历史成片导入。
+            logger.warning(
+                f"skip unavailable task directory during works import: "
+                f"{entry.path}, {exc}"
+            )
+
+    return sum(
+        1 for work in library.list_local_works() if work.id not in known_ids
+    )
+
+
+def _queue_work_restore(work: LocalWork) -> bool:
+    """把作品保存的生成参数交回创建页（与历史任务恢复共用入口）。"""
+    restored = build_work_restore_params(work)
+    if restored is None:
+        return False
+    st.session_state["task_restore_payload"] = {
+        "task_id": work.task_id,
+        "subject": work.title or restored.get("video_subject") or work.id,
+        "params": restored,
+    }
+    st.session_state["works_library_dialog_open"] = False
+    return True
+
+
+@st.dialog(tr("Works Library"), width="large", on_dismiss=_dismiss_works_library_dialog)
+def _render_works_library_dialog():
+    """第一版作品库：成功成片持久化为可查询作品，供预览、下载与再次生成。"""
+    library = _get_local_library()
+    profiles, no_profile_label, labels_by_id, ids_by_label = (
+        _material_profile_options()
+    )
+
+    with st.expander(tr("Import Works From History"), expanded=False):
+        st.caption(tr("Import Works From History Help"))
+        if st.button(
+            tr("Import Works"),
+            key="works_library_import_history",
+            use_container_width=True,
+        ):
+            imported_count = _import_historical_works(library)
+            if imported_count:
+                st.toast(tr("Works Imported").format(count=imported_count))
+                st.rerun(scope="app")
+            else:
+                st.info(tr("No Works Imported"))
+
+    all_works = library.list_local_works()
+    filter_cols = st.columns(2)
+    selected_profile_label = filter_cols[0].selectbox(
+        tr("Merchant Filter"),
+        options=[tr("All Merchants"), no_profile_label] + list(ids_by_label),
+        key="works_library_profile_filter",
+    )
+    keyword = (
+        filter_cols[1]
+        .text_input(tr("Search Works"), key="works_library_keyword_filter")
+        .strip()
+        .casefold()
+    )
+
+    selected_profile_id = ids_by_label.get(selected_profile_label)
+    filtered_works = []
+    for work in all_works:
+        if selected_profile_label == no_profile_label and work.merchant_profile_id:
+            continue
+        if selected_profile_id and work.merchant_profile_id != selected_profile_id:
+            continue
+        searchable = " ".join((work.title, work.script, work.task_id)).casefold()
+        if keyword and keyword not in searchable:
+            continue
+        filtered_works.append(work)
+
+    st.caption(
+        tr("Works Count").format(
+            shown=len(filtered_works), total=len(all_works)
+        )
+    )
+    profiles_by_id = {profile.id: profile for profile in profiles}
+    if not filtered_works:
+        st.info(tr("No Matching Works"))
+        return
+
+    for work in filtered_works:
+        with st.container(border=True):
+            preview_col, details_col = st.columns([1, 2], vertical_alignment="top")
+            with preview_col:
+                if not work.is_available:
+                    st.warning(tr("Work File Missing"))
+                else:
+                    st.video(work.video_path)
+            with details_col:
+                st.write(work.title)
+                st.caption(
+                    tr("Video Version Label").format(index=work.version_index)
+                )
+                owner = profiles_by_id.get(work.merchant_profile_id)
+                st.caption(owner.name if owner else tr("Public Materials"))
+                st.caption(f"{tr('Work Original Task')}: {work.task_id}")
+                if work.script:
+                    st.caption(_format_task_subject(work.script, 80))
+
+                action_cols = st.columns(2)
+                with action_cols[0]:
+                    if work.is_available:
+                        with open(work.video_path, "rb") as video_file:
+                            st.download_button(
+                                tr("Download Video"),
+                                data=video_file,
+                                file_name=_build_video_download_name(
+                                    work.title, work.version_index, 1
+                                ),
+                                mime=mimetypes.guess_type(work.video_path)[0]
+                                or "video/mp4",
+                                key=f"download_work_{work.id}",
+                                icon=":material/download:",
+                                on_click="ignore",
+                                use_container_width=True,
+                            )
+                with action_cols[1]:
+                    if st.button(
+                        tr("Regenerate From Work"),
+                        key=f"regenerate_work_{work.id}",
+                        help=tr("Regenerate From Work Help"),
+                        use_container_width=True,
+                    ):
+                        if _queue_work_restore(work):
+                            st.rerun(scope="app")
+                        else:
+                            st.error(tr("Work Restore Failed"))
+
+                confirm_remove = st.checkbox(
+                    tr("Confirm Remove Work Index"),
+                    key=f"confirm_remove_work_{work.id}",
+                    help=tr("Remove Work Index Help"),
+                )
+                if st.button(
+                    tr("Remove From Works Library"),
+                    key=f"remove_work_{work.id}",
+                    disabled=not confirm_remove,
+                    use_container_width=True,
+                ):
+                    if library.remove_local_work(work.id):
+                        st.toast(tr("Work Index Removed"))
+                        st.rerun(scope="app")
+
+
 def _render_brand(available_update: str | None = None):
     """渲染项目名称、当前版本和可选的更新入口。"""
     update_link = ""
@@ -1669,13 +2084,13 @@ def _render_brand(available_update: str | None = None):
     st.markdown(
         f"""
         <h1 class="mpt-brand">
-            <span class="mpt-brand__name">MoneyPrinterTurbo</span>
+            <span class="mpt-brand__name">{html.escape(str(config.project_name))}</span>
             <a class="mpt-brand__version"
-               href="https://github.com/harry0703/MoneyPrinterTurbo"
+               href="{html.escape(str(config.project_url), quote=True)}"
                target="_blank"
                rel="noopener noreferrer"
-               aria-label="Open MoneyPrinterTurbo on GitHub"
-               title="Open project on GitHub">v{html.escape(str(config.project_version))}</a>
+               aria-label="打开{html.escape(str(config.project_name), quote=True)}官网"
+               title="打开产品官网">v{html.escape(str(config.project_version))}</a>
             {update_link}
         </h1>
         """,
@@ -1706,11 +2121,14 @@ def _render_top_bar():
         )
 
     with brand_col:
-        update_snapshot = version_checker.poll_available_update(config.project_version)
-        if update_snapshot.complete:
-            _render_brand(update_snapshot.available_version)
+        if not config.show_upstream_updates:
+            _render_brand()
         else:
-            _render_pending_version_check()
+            update_snapshot = version_checker.poll_available_update(config.project_version)
+            if update_snapshot.complete:
+                _render_brand(update_snapshot.available_version)
+            else:
+                _render_pending_version_check()
 
     with actions_col:
         with st.container(
@@ -1722,6 +2140,24 @@ def _render_top_bar():
             width="stretch",
         ):
             _render_task_manager_entry()
+
+            st.button(
+                tr("Material Center"),
+                key="open_material_center_button",
+                type="secondary",
+                icon=":material/video_library:",
+                width="content",
+                on_click=_open_material_center_dialog,
+            )
+
+            st.button(
+                tr("Works Library"),
+                key="open_works_library_button",
+                type="secondary",
+                icon=":material/movie:",
+                width="content",
+                on_click=_open_works_library_dialog,
+            )
 
             st.button(
                 tr("Settings"),
@@ -1929,6 +2365,32 @@ def _render_generation_logs(task_id):
     st.code("\n".join(log_records))
 
 
+def _render_video_version_statuses(task):
+    """用小白可理解的状态展示批量成片中的每个版本。"""
+    versions = task.get("video_versions") or []
+    if len(versions) <= 1:
+        return
+    status_labels = {
+        "queued": tr("Version Status Queued"),
+        "processing": tr("Version Status Processing"),
+        "complete": tr("Version Status Complete"),
+        "failed": tr("Version Status Failed"),
+    }
+    columns = st.columns(min(len(versions), 5))
+    for offset, version in enumerate(versions):
+        state = str(version.get("state") or "queued")
+        label = tr("Video Version Label").format(index=version.get("index", offset + 1))
+        with columns[offset % len(columns)]:
+            st.caption(f"{label} · {status_labels.get(state, state)}")
+            if state == "processing":
+                st.progress(
+                    max(0, min(100, int(version.get("progress", 0) or 0))),
+                    text=None,
+                )
+            if state == "failed" and version.get("error"):
+                st.caption(str(version["error"]))
+
+
 def _render_generation_task_snapshot(task_id, task):
     """根据状态存储中的快照渲染进度、失败原因或最终成片。"""
     if not task:
@@ -1944,6 +2406,7 @@ def _render_generation_task_snapshot(task_id, task):
             progress,
             text=f"{tr('Task Progress')}: {progress}%",
         )
+        _render_video_version_statuses(task)
         _render_generation_logs(task_id)
         return
 
@@ -1951,6 +2414,7 @@ def _render_generation_task_snapshot(task_id, task):
         error = str(task.get("error") or "").strip()
         message = tr("Video Generation Failed")
         st.error(f"{message}: {error}" if error else message)
+        _render_video_version_statuses(task)
         _render_generation_logs(task_id)
         return
 
@@ -1961,6 +2425,7 @@ def _render_generation_task_snapshot(task_id, task):
         return
 
     st.success(tr("Video Generation Completed"))
+    _render_video_version_statuses(task)
     for warning in task.get("warnings") or []:
         if isinstance(warning, Mapping) and warning.get("code") == "batch_materials_reused":
             st.warning(
@@ -1983,12 +2448,26 @@ def _render_generation_task_snapshot(task_id, task):
                     index=warning.get("video_index", "")
                 )
             )
+        elif isinstance(warning, Mapping) and warning.get("code") == "batch_video_failed":
+            st.warning(
+                tr("Batch Video Failed Warning").format(
+                    index=warning.get("video_index", ""),
+                    error=warning.get("error", ""),
+                )
+            )
         else:
             st.warning(str(warning))
 
     try:
         player_cols = st.columns(len(video_files) * 2 + 1)
+        completed_versions = {
+            version.get("video"): int(version.get("index", 0) or 0)
+            for version in task.get("video_versions") or []
+            if version.get("state") == "complete" and version.get("video")
+        }
+        total_versions = max(len(task.get("video_versions") or []), len(video_files))
         for i, url in enumerate(video_files):
+            version_index = completed_versions.get(url, i + 1)
             with player_cols[i * 2 + 1]:
                 st.video(url)
                 if not os.path.isfile(url):
@@ -1999,12 +2478,12 @@ def _render_generation_task_snapshot(task_id, task):
                     continue
 
                 download_label = tr("Download Video")
-                if len(video_files) > 1:
-                    download_label = f"{download_label} {i + 1}"
+                if total_versions > 1:
+                    download_label = f"{download_label} {version_index}"
                 download_name = _build_video_download_name(
                     task.get("video_subject"),
-                    i + 1,
-                    len(video_files),
+                    version_index,
+                    total_versions,
                 )
                 with open(url, "rb") as video_file:
                     st.download_button(
@@ -3981,6 +4460,14 @@ def _effective_loomloom_api_token():
 
 def _effective_script_generation_backend():
     """读取包含 WebUI 待保存修改的文案生成方式。"""
+    # 控件位于第五步高级设置，但文案生成区在页面执行顺序上更早。优先读取
+    # Streamlit 已保存的控件状态，使用户切换生成方式后的同一次 rerun 就能
+    # 展示对应入口，而不要求额外操作一次页面。
+    widget_backend = st.session_state.get(
+        localized_widget_key("script_generation_backend_select")
+    )
+    if widget_backend in {"local", "loomloom"}:
+        return widget_backend
     app_config_snapshot = config.snapshot_config_with_pending(config.app)
     backend = str(
         app_config_snapshot.get("script_generation_backend", "local") or "local"
@@ -4514,7 +5001,9 @@ def _render_local_script_generation(params):
                 video_subject=params.video_subject,
                 language=params.video_language,
                 paragraph_number=params.paragraph_number,
-                video_script_prompt=params.video_script_prompt,
+                video_script_prompt=_effective_script_requirements(
+                    params.video_script_prompt
+                ),
                 custom_system_prompt=params.custom_system_prompt,
                 app_config=app_config_snapshot,
             )
@@ -4694,7 +5183,7 @@ def _render_loomloom_script_generation(params):
         language=params.video_language,
         candidate_count=candidate_count,
         duration_seconds=duration_seconds,
-        style=params.video_script_prompt,
+        style=_effective_script_requirements(params.video_script_prompt),
         credential_fingerprint=(
             hashlib.sha256(effective_token.encode("utf-8")).hexdigest()
             if effective_token
@@ -4721,7 +5210,7 @@ def _render_loomloom_script_generation(params):
                     candidate_count=int(candidate_count),
                     language=params.video_language,
                     duration_seconds=int(duration_seconds),
-                    style=params.video_script_prompt,
+                    style=_effective_script_requirements(params.video_script_prompt),
                 )
                 quote_result = backend.quote(batch)
             except (loomloom.LoomLoomError, ValueError) as exc:
@@ -4846,11 +5335,422 @@ def _render_loomloom_script_generation(params):
     _render_loomloom_candidates()
 
 
+def _get_local_library():
+    return LocalLibrary()
+
+
+def _selected_merchant_profile() -> MerchantProfile | None:
+    profile_id = str(
+        st.session_state.get(
+            "selected_merchant_profile_id", NO_MERCHANT_PROFILE_ID
+        )
+        or NO_MERCHANT_PROFILE_ID
+    ).strip()
+    if profile_id == NO_MERCHANT_PROFILE_ID:
+        return None
+    return _get_local_library().get_merchant_profile(profile_id)
+
+
+def _effective_script_requirements(custom_requirements: str) -> str:
+    return combine_script_requirements(
+        _selected_merchant_profile(),
+        custom_requirements,
+        llm.MAX_SCRIPT_PROMPT_LENGTH,
+    )
+
+
+def _available_creation_assets():
+    """返回当前商家可用的视频/图片素材。"""
+    selected_profile = _selected_merchant_profile()
+    assets = _get_local_library().list_local_assets(
+        merchant_profile_id=selected_profile.id if selected_profile else None,
+        include_unassigned=bool(selected_profile),
+    )
+    return [
+        asset
+        for asset in assets
+        if asset.kind in {"video", "image"} and asset.is_available
+    ]
+
+
+def _selected_creation_asset_paths() -> list[str]:
+    """重新从数据库验证选中素材，不信任页面会话中的文件路径。"""
+    selected_ids = {
+        str(asset_id)
+        for asset_id in st.session_state.get("selected_local_asset_ids", [])
+    }
+    return [
+        asset.file_path
+        for asset in _available_creation_assets()
+        if asset.id in selected_ids
+    ]
+
+
+def _render_merchant_profile_panel():
+    library = _get_local_library()
+    profiles = library.list_merchant_profiles()
+    profiles_by_id = {profile.id: profile for profile in profiles}
+    selected_id = str(
+        st.session_state.get(
+            "selected_merchant_profile_id", NO_MERCHANT_PROFILE_ID
+        )
+        or NO_MERCHANT_PROFILE_ID
+    )
+    if selected_id not in profiles_by_id:
+        selected_id = (
+            profiles[0].id if len(profiles) == 1 else NO_MERCHANT_PROFILE_ID
+        )
+        st.session_state["selected_merchant_profile_id"] = selected_id
+
+    no_profile_label = tr("No Merchant Profile")
+    labels_by_id = {
+        profile.id: " · ".join(
+            item
+            for item in (profile.name, profile.city, profile.id[:6])
+            if item
+        )
+        for profile in profiles
+    }
+    ids_by_label = {label: profile_id for profile_id, label in labels_by_id.items()}
+    options = [no_profile_label] + list(ids_by_label)
+    pending_profile_id = str(
+        st.session_state.get("merchant_profile_selection_pending", "") or ""
+    )
+    if pending_profile_id in labels_by_id:
+        selected_id = pending_profile_id
+        st.session_state["selected_merchant_profile_id"] = selected_id
+        st.session_state[localized_widget_key("merchant_profile_selector")] = (
+            labels_by_id[selected_id]
+        )
+        st.session_state["merchant_profile_selection_pending"] = ""
+    selected_label = stable_selectbox(
+        tr("Merchant Profile"),
+        options=options,
+        default_value=labels_by_id.get(selected_id, no_profile_label),
+        key="merchant_profile_selector",
+        help=tr("Merchant Profile Help"),
+    )
+    st.session_state["selected_merchant_profile_id"] = ids_by_label.get(
+        selected_label, NO_MERCHANT_PROFILE_ID
+    )
+    selected = profiles_by_id.get(
+        st.session_state.get(
+            "selected_merchant_profile_id", NO_MERCHANT_PROFILE_ID
+        )
+    )
+    if selected:
+        summary = " · ".join(
+            item for item in (selected.industry, selected.city, selected.main_business) if item
+        )
+        if summary:
+            st.caption(summary)
+
+    with st.expander(
+        tr("Manage Merchant Profile"),
+        expanded=not profiles,
+    ):
+        pending_create_new = st.session_state.get(
+            "merchant_profile_create_new_pending"
+        )
+        if pending_create_new is not None:
+            st.session_state["merchant_profile_create_new"] = bool(
+                pending_create_new
+            )
+            st.session_state["merchant_profile_create_new_pending"] = None
+        create_new = st.checkbox(
+            tr("Create New Merchant Profile"),
+            value=not bool(selected),
+            key="merchant_profile_create_new",
+        )
+        editing = None if create_new else selected
+        form_identity = editing.id if editing else "new"
+        with st.form(f"merchant_profile_form_{form_identity}"):
+            name = st.text_input(
+                tr("Merchant Name"),
+                value=editing.name if editing else "",
+                key=f"merchant_profile_name_{form_identity}",
+            )
+            industry_col, city_col = st.columns(2)
+            industry = industry_col.text_input(
+                tr("Merchant Industry"),
+                value=editing.industry if editing else "",
+                key=f"merchant_profile_industry_{form_identity}",
+            )
+            city = city_col.text_input(
+                tr("Merchant City"),
+                value=editing.city if editing else "",
+                key=f"merchant_profile_city_{form_identity}",
+            )
+            main_business = st.text_area(
+                tr("Merchant Main Business"),
+                value=editing.main_business if editing else "",
+                height=80,
+                key=f"merchant_profile_business_{form_identity}",
+            )
+            target_customer = st.text_area(
+                tr("Merchant Target Customer"),
+                value=editing.target_customer if editing else "",
+                height=80,
+                key=f"merchant_profile_customer_{form_identity}",
+            )
+            selling_points = st.text_area(
+                tr("Merchant Selling Points"),
+                value="\n".join(editing.selling_points) if editing else "",
+                height=100,
+                help=tr("Merchant Selling Points Help"),
+                key=f"merchant_profile_points_{form_identity}",
+            )
+            brand_tone = st.text_input(
+                tr("Merchant Brand Tone"),
+                value=editing.brand_tone if editing else "",
+                key=f"merchant_profile_tone_{form_identity}",
+            )
+            default_cta = st.text_input(
+                tr("Merchant Default CTA"),
+                value=editing.default_cta if editing else "",
+                key=f"merchant_profile_cta_{form_identity}",
+            )
+            contact = st.text_input(
+                tr("Merchant Contact"),
+                value=editing.contact if editing else "",
+                key=f"merchant_profile_contact_{form_identity}",
+            )
+            submitted = st.form_submit_button(
+                tr("Save Merchant Profile"),
+                type="primary",
+                use_container_width=True,
+                key=f"merchant_profile_save_{form_identity}",
+            )
+
+        if submitted:
+            try:
+                draft = MerchantProfileDraft(
+                    name=name,
+                    industry=industry,
+                    city=city,
+                    main_business=main_business,
+                    target_customer=target_customer,
+                    selling_points=selling_points,
+                    brand_tone=brand_tone,
+                    default_cta=default_cta,
+                    contact=contact,
+                )
+            except ValueError:
+                st.error(tr("Merchant Name Required"))
+            else:
+                saved = (
+                    library.update_merchant_profile(editing.id, draft)
+                    if editing
+                    else library.create_merchant_profile(draft)
+                )
+                if saved is not None:
+                    st.session_state["selected_merchant_profile_id"] = saved.id
+                    st.session_state["merchant_profile_selection_pending"] = saved.id
+                    st.session_state["merchant_profile_create_new_pending"] = False
+                    st.toast(tr("Merchant Profile Saved"))
+                    st.rerun(scope="app")
+
+
+INDUSTRY_TEMPLATE_PROMPTS = {
+    "general": "",
+    "renovation": "突出改造前后对比、设计亮点、施工品质和真实空间价值。",
+    "enterprise": "突出企业能力、客户价值、可信证明，并以清晰行动号召收尾。",
+    "knowledge": "用通俗语言解释一个核心知识点，先给结论，再给依据和应用建议。",
+}
+
+CREATION_STYLE_PRESETS = {
+    "professional": {
+        "transition": VideoTransitionMode.fade_in.value,
+        "aspect": VideoAspect.portrait.value,
+        "clip_duration": 4,
+    },
+    "energetic": {
+        "transition": VideoTransitionMode.shuffle.value,
+        "aspect": VideoAspect.portrait.value,
+        "clip_duration": 2,
+    },
+    "warm": {
+        "transition": VideoTransitionMode.fade_in.value,
+        "aspect": VideoAspect.portrait.value,
+        "clip_duration": 5,
+    },
+    "cinematic": {
+        "transition": VideoTransitionMode.zoom_in.value,
+        "aspect": VideoAspect.landscape.value,
+        "clip_duration": 5,
+    },
+}
+
+
+def _apply_industry_template():
+    """用户主动切换行业时更新推荐文案要求，不在普通 rerun 中反复覆盖。"""
+    template_id = st.session_state.get("industry_template", "general")
+    st.session_state["video_script_prompt"] = INDUSTRY_TEMPLATE_PROMPTS.get(
+        template_id, ""
+    )
+
+
+def _apply_creation_style():
+    """把风格推荐值写入现有专业控件，底层仍只使用 VideoParams。"""
+    style_id = st.session_state.get("creation_style", "professional")
+    preset = CREATION_STYLE_PRESETS.get(
+        style_id, CREATION_STYLE_PRESETS["professional"]
+    )
+    language = st.session_state.get("ui_language", config.ui.get("language", "en"))
+    source = st.session_state.get(
+        localized_widget_key("video_source_select"),
+        config.app.get("video_source", "pexels"),
+    )
+    st.session_state[f"video_transition_mode_select_{language}"] = preset[
+        "transition"
+    ]
+    st.session_state[f"video_aspect_for_{source}_{language}"] = preset["aspect"]
+    st.session_state[f"video_clip_duration_select_{language}"] = preset[
+        "clip_duration"
+    ]
+
+
+def _render_industry_template_step():
+    st.subheader(tr("Creation Step 1"))
+    labels = {
+        "general": tr("Industry General"),
+        "renovation": tr("Industry Renovation"),
+        "enterprise": tr("Industry Enterprise"),
+        "knowledge": tr("Industry Knowledge"),
+    }
+    st.radio(
+        tr("Industry Template"),
+        options=list(labels),
+        format_func=labels.get,
+        key="industry_template",
+        horizontal=True,
+        on_change=_apply_industry_template,
+    )
+    st.caption(tr("Industry Template Help"))
+
+
+def _render_creation_style_step():
+    st.subheader(tr("Creation Step 3"))
+    labels = {
+        "professional": tr("Style Professional"),
+        "energetic": tr("Style Energetic"),
+        "warm": tr("Style Warm"),
+        "cinematic": tr("Style Cinematic"),
+    }
+    st.radio(
+        tr("Content Style"),
+        options=list(labels),
+        format_func=labels.get,
+        key="creation_style",
+        horizontal=True,
+        on_change=_apply_creation_style,
+    )
+    st.caption(tr("Content Style Help"))
+
+
+def _render_advanced_script_settings(params):
+    """渲染模型与提示词等专业文案参数。"""
+    st.markdown(tr("Advanced Script Settings"))
+    script_backend_options = ["local", "loomloom"]
+    script_backend_labels = {
+        "local": tr("Local LLM Script Generation"),
+        "loomloom": tr("Shengsuan Cloud Batch Script Generation"),
+    }
+    script_backend_widget_key = localized_widget_key(
+        "script_generation_backend_select"
+    )
+    current_script_backend = st.session_state.get(
+        script_backend_widget_key,
+        _effective_script_generation_backend(),
+    )
+    script_generation_backend = stable_selectbox(
+        tr("Script Generation Method"),
+        options=script_backend_options,
+        default_value=_effective_script_generation_backend(),
+        key="script_generation_backend_select",
+        format_func=lambda value: script_backend_labels[value],
+        help=_script_generation_method_help(current_script_backend),
+    )
+    _set_runtime_config("app", "script_generation_backend", script_generation_backend)
+
+    params.paragraph_number = st.slider(
+        tr("Script Paragraph Number"),
+        min_value=llm.MIN_SCRIPT_PARAGRAPH_NUMBER,
+        max_value=llm.MAX_SCRIPT_PARAGRAPH_NUMBER,
+        key="paragraph_number_input",
+    )
+    _set_runtime_config("ui", "paragraph_number", params.paragraph_number)
+    params.video_script_prompt = st.text_area(
+        tr("Custom Script Requirements"),
+        height=100,
+        max_chars=llm.MAX_SCRIPT_PROMPT_LENGTH,
+        placeholder=tr("Custom Script Requirements Placeholder"),
+        key="video_script_prompt",
+    ).strip()
+    _set_runtime_config("ui", "video_script_prompt", params.video_script_prompt)
+
+    system_prompt = st.text_area(
+        tr("Custom System Prompt"),
+        height=240,
+        max_chars=llm.MAX_SCRIPT_SYSTEM_PROMPT_LENGTH,
+        key="custom_system_prompt",
+    ).strip()
+    params.custom_system_prompt = (
+        "" if system_prompt == llm.DEFAULT_SCRIPT_SYSTEM_PROMPT.strip() else system_prompt
+    )
+    _set_runtime_config("ui", "custom_system_prompt", params.custom_system_prompt)
+
+    restore_prompt_col, preview_prompt_col = st.columns(2)
+    if restore_prompt_col.button(
+        tr("Restore Default System Prompt"),
+        key="restore_default_system_prompt",
+        icon=":material/restart_alt:",
+        on_click=reset_script_system_prompt,
+        use_container_width=True,
+    ):
+        st.toast(tr("Default System Prompt Restored"))
+    if preview_prompt_col.button(
+        tr("Preview Final Prompt"),
+        key="preview_final_script_prompt",
+        icon=":material/preview:",
+        use_container_width=True,
+    ):
+        render_script_prompt_preview(
+            llm.build_script_prompt(
+                video_subject=params.video_subject,
+                language=params.video_language,
+                paragraph_number=params.paragraph_number,
+                video_script_prompt=_effective_script_requirements(
+                    params.video_script_prompt
+                ),
+                custom_system_prompt=params.custom_system_prompt,
+            )
+        )
+
+
 def _render_script_settings(panel, params):
-    """渲染文案设置并更新生成参数。"""
+    """渲染五步流程的模板、内容、风格和文案确认。"""
     with panel:
         with st.container(border=True):
-            st.write(tr("Video Script Settings"))
+            # 高级控件在第五步才渲染；文案生成发生在它之前，因此先从当前会话
+            # 取出同一组值，保证折叠布局不会改变原有生成参数。
+            params.paragraph_number = int(st.session_state["paragraph_number_input"])
+            params.video_script_prompt = str(
+                st.session_state.get("video_script_prompt", "")
+            ).strip()
+            current_system_prompt = str(
+                st.session_state.get("custom_system_prompt", "")
+            ).strip()
+            params.custom_system_prompt = (
+                ""
+                if current_system_prompt == llm.DEFAULT_SCRIPT_SYSTEM_PROMPT.strip()
+                else current_system_prompt
+            )
+            _render_merchant_profile_panel()
+            st.divider()
+            _render_industry_template_step()
+            st.divider()
+            st.subheader(tr("Creation Step 2"))
             # 标签行需要容纳“配置大模型”入口，因此无法继续使用 text_area
             # 内置标签。把标签和输入框收进同一个字段容器后，可覆盖内部间距，
             # 同时让该字段与页面上的其它表单控件保持一致的外部节奏。
@@ -4903,101 +5803,15 @@ def _render_script_settings(panel, params):
             params.video_language = selected_language_code
             _set_runtime_config("ui", "video_language", params.video_language)
 
-            # 使用带 key 的局部容器限定折叠入口样式，保持 expander 的原生交互，
-            # 同时避免样式误伤页面顶部的“基础设置”等其他折叠区域。
-            with st.container(key="advanced_settings_script"):
-                with st.expander(tr("Advanced Script Settings"), expanded=False):
-                    script_backend_options = ["local", "loomloom"]
-                    script_backend_labels = {
-                        "local": tr("Local LLM Script Generation"),
-                        "loomloom": tr("Shengsuan Cloud Batch Script Generation"),
-                    }
-                    script_backend_widget_key = localized_widget_key(
-                        "script_generation_backend_select"
-                    )
-                    current_script_backend = st.session_state.get(
-                        script_backend_widget_key,
-                        _effective_script_generation_backend(),
-                    )
-                    script_generation_backend = stable_selectbox(
-                        tr("Script Generation Method"),
-                        options=script_backend_options,
-                        default_value=_effective_script_generation_backend(),
-                        key="script_generation_backend_select",
-                        format_func=lambda value: script_backend_labels[value],
-                        help=_script_generation_method_help(current_script_backend),
-                    )
-                    _set_runtime_config(
-                        "app", "script_generation_backend", script_generation_backend
-                    )
-
-                    params.paragraph_number = st.slider(
-                        tr("Script Paragraph Number"),
-                        min_value=llm.MIN_SCRIPT_PARAGRAPH_NUMBER,
-                        max_value=llm.MAX_SCRIPT_PARAGRAPH_NUMBER,
-                        key="paragraph_number_input",
-                    )
-                    _set_runtime_config(
-                        "ui", "paragraph_number", params.paragraph_number
-                    )
-                    params.video_script_prompt = st.text_area(
-                        tr("Custom Script Requirements"),
-                        height=100,
-                        max_chars=llm.MAX_SCRIPT_PROMPT_LENGTH,
-                        placeholder=tr("Custom Script Requirements Placeholder"),
-                        key="video_script_prompt",
-                    ).strip()
-                    _set_runtime_config(
-                        "ui", "video_script_prompt", params.video_script_prompt
-                    )
-
-                    system_prompt = st.text_area(
-                        tr("Custom System Prompt"),
-                        height=240,
-                        max_chars=llm.MAX_SCRIPT_SYSTEM_PROMPT_LENGTH,
-                        key="custom_system_prompt",
-                    ).strip()
-                    # 默认内容由服务层统一维护。界面虽然直接展示默认提示词，但只有
-                    # 用户实际修改后才随任务传递，避免历史任务固化旧版本默认规则。
-                    params.custom_system_prompt = (
-                        ""
-                        if system_prompt == llm.DEFAULT_SCRIPT_SYSTEM_PROMPT.strip()
-                        else system_prompt
-                    )
-                    _set_runtime_config(
-                        "ui", "custom_system_prompt", params.custom_system_prompt
-                    )
-
-                    restore_prompt_col, preview_prompt_col = st.columns(2)
-                    if restore_prompt_col.button(
-                        tr("Restore Default System Prompt"),
-                        key="restore_default_system_prompt",
-                        icon=":material/restart_alt:",
-                        on_click=reset_script_system_prompt,
-                        use_container_width=True,
-                    ):
-                        st.toast(tr("Default System Prompt Restored"))
-                    if preview_prompt_col.button(
-                        tr("Preview Final Prompt"),
-                        key="preview_final_script_prompt",
-                        icon=":material/preview:",
-                        use_container_width=True,
-                    ):
-                        render_script_prompt_preview(
-                            llm.build_script_prompt(
-                                video_subject=params.video_subject,
-                                language=params.video_language,
-                                paragraph_number=params.paragraph_number,
-                                video_script_prompt=params.video_script_prompt,
-                                custom_system_prompt=params.custom_system_prompt,
-                            )
-                        )
-
             # 模型发现只增强视频素材，不改变用户明确选择的文案 Provider。
             if _effective_script_generation_backend() == "loomloom":
                 _render_loomloom_script_generation(params)
             else:
                 _render_local_script_generation(params)
+            st.divider()
+            _render_creation_style_step()
+            st.divider()
+            st.subheader(tr("Creation Step 4"))
             params.video_script = st.text_area(
                 tr("Video Script"),
                 help=tr("Video Script Help"),
@@ -5102,6 +5916,41 @@ def _render_video_settings(panel, params):
             if params.video_source == "muapi":
                 st.caption(tr("MuAPI AI Video Help"))
             if params.video_source == "local":
+                indexed_assets = _available_creation_assets()
+                labels_by_id = {
+                    asset.id: " · ".join(
+                        item
+                        for item in (
+                            asset.name,
+                            "/".join(asset.tags[:3]),
+                            asset.id[:6],
+                        )
+                        if item
+                    )
+                    for asset in indexed_assets
+                }
+                ids_by_label = {
+                    label: asset_id for asset_id, label in labels_by_id.items()
+                }
+                valid_selected_ids = [
+                    asset_id
+                    for asset_id in st.session_state.get(
+                        "selected_local_asset_ids", []
+                    )
+                    if asset_id in labels_by_id
+                ]
+                selected_asset_labels = st.multiselect(
+                    tr("Select Saved Materials"),
+                    options=list(ids_by_label),
+                    default=[labels_by_id[asset_id] for asset_id in valid_selected_ids],
+                    help=tr("Select Saved Materials Help"),
+                    key="local_library_asset_selector",
+                )
+                st.session_state["selected_local_asset_ids"] = [
+                    ids_by_label[label] for label in selected_asset_labels
+                ]
+                if not indexed_assets:
+                    st.caption(tr("No Saved Materials"))
                 # Streamlit 的文件类型校验对扩展名大小写敏感，这里同时放行大小写两种形式。
                 local_file_types = sorted(
                     extension.removeprefix(".")
@@ -5298,17 +6147,6 @@ def _render_video_settings(panel, params):
                 help=tr("Clip Speed Help"),
             )
             _set_runtime_config("ui", "video_clip_speed", params.video_clip_speed)
-            video_count_options = [1, 2, 3, 4, 5]
-            params.video_count = stable_selectbox(
-                tr("Number of Videos Generated Simultaneously"),
-                options=video_count_options,
-                default_value=_saved_ui_choice(
-                    "video_count", video_count_options, 1
-                ),
-                key="video_count_select",
-            )
-            _set_runtime_config("ui", "video_count", params.video_count)
-
             video_codec_options = [
                 (tr("Default Video Encoder"), DEFAULT_VIDEO_CODEC_OPTION),
                 ("libx264 (CPU)", "libx264"),
@@ -7766,7 +8604,9 @@ def _render_generation_controls(
         "task_restore_upload_requirements", {}
     )
     has_local_materials = bool(
-        uploaded_files or st.session_state.get("local_video_materials", [])
+        uploaded_files
+        or _selected_creation_asset_paths()
+        or st.session_state.get("local_video_materials", [])
     )
     has_custom_audio = bool(uploaded_audio_file)
     unmet_restore_requirements = _get_unmet_restore_upload_requirements(
@@ -8074,6 +8914,9 @@ def _render_generation_controls(
                 f.write(uploaded_audio_file.getbuffer())
             params.custom_audio_file = custom_audio_path
 
+        selected_asset_paths = (
+            _selected_creation_asset_paths() if params.video_source == "local" else []
+        )
         if uploaded_files:
             local_videos_dir = utils.storage_dir("local_videos", create=True)
             # 每次重新上传时都以本次选择的素材为准，避免旧素材不断重复追加。
@@ -8093,25 +8936,49 @@ def _render_generation_controls(
                     st.stop()
                 with open(file_path, "wb") as f:
                     f.write(file.getbuffer())
-                    m = MaterialInfo()
-                    m.provider = "local"
-                    m.url = file_path
+                try:
+                    selected_profile = _selected_merchant_profile()
+                    _get_local_library().add_local_asset(
+                        LocalAssetDraft(
+                            name=file.name,
+                            file_path=file_path,
+                            merchant_profile_id=(
+                                selected_profile.id if selected_profile else None
+                            ),
+                            source_type="uploaded",
+                        )
+                    )
+                except ValueError as exc:
+                    logger.info(f"skip indexing uploaded material: {exc}")
+                m = MaterialInfo(provider="local", url=file_path)
+                params.video_materials.append(m)
+                persisted_local_materials.append(
+                    {"provider": "local", "url": file_path, "duration": m.duration}
+                )
+            known_paths = {item["url"] for item in persisted_local_materials}
+            for file_path in selected_asset_paths:
+                if file_path not in known_paths:
+                    m = MaterialInfo(provider="local", url=file_path)
                     params.video_materials.append(m)
                     persisted_local_materials.append(
-                        {
-                            "provider": m.provider,
-                            "url": m.url,
-                            "duration": m.duration,
-                        }
+                        {"provider": "local", "url": file_path, "duration": 0}
                     )
             # 将已上传并保存到本地的视频素材写入会话，供后续只改文案时直接复用。
             st.session_state["local_video_materials"] = persisted_local_materials
-        elif (
-            params.video_source == "local" and st.session_state["local_video_materials"]
+        elif params.video_source == "local" and (
+            selected_asset_paths or st.session_state["local_video_materials"]
         ):
             # 当用户没有重新上传文件时，复用最近一次已经保存到磁盘的本地素材列表。
             params.video_materials = []
-            for material_entry in st.session_state["local_video_materials"]:
+            reusable_entries = (
+                [
+                    {"provider": "local", "url": path, "duration": 0}
+                    for path in selected_asset_paths
+                ]
+                if selected_asset_paths
+                else st.session_state["local_video_materials"]
+            )
+            for material_entry in reusable_entries:
                 m = MaterialInfo()
                 m.provider = material_entry.get("provider", "local")
                 m.url = material_entry.get("url", "")
@@ -8138,6 +9005,11 @@ def _render_generation_controls(
                 f"reuse full voice preview for task: "
                 f"task_id={task_id}, duration={reusable_voice_preview['duration']:.2f}s"
             )
+
+        # 把当前商家档案写入任务参数快照，作品库据此归属成片，再次生成时
+        # 也能自动恢复商家选择。
+        selected_profile = _selected_merchant_profile()
+        params.merchant_profile_id = selected_profile.id if selected_profile else None
 
         try:
             st.toast(tr("Generating Video"))
@@ -8176,6 +9048,12 @@ def _render_application():
     """按固定顺序渲染顶部栏、弹窗、生成表单和任务结果。"""
     _render_top_bar()
 
+    if st.session_state.get("material_center_dialog_open", False):
+        _render_material_center_dialog()
+
+    if st.session_state.get("works_library_dialog_open", False):
+        _render_works_library_dialog()
+
     if st.session_state.get("settings_dialog_open", False):
         _render_settings_dialog()
 
@@ -8190,25 +9068,58 @@ def _render_application():
     if restore_applied or restore_succeeded:
         st.success(tr("Task Configuration Loaded"))
 
-    with st.container(key="main_settings_grid"):
-        panel = st.columns(4)
-    left_panel = panel[0]
-    middle_panel = panel[1]
-    audio_panel = panel[2]
-    right_panel = panel[3]
-
     params = VideoParams(video_subject="")
     params.match_materials_to_script = bool(
         st.session_state.get("match_materials_to_script", False)
     )
-    _render_script_settings(left_panel, params)
+    with st.container(key="main_settings_grid"):
+        _render_script_settings(st.container(), params)
 
-    uploaded_files = _render_video_settings(middle_panel, params)
-    uploaded_audio_file, uploaded_bgm_file, voice_mode = _render_audio_settings(
-        audio_panel, params
+    st.subheader(tr("Creation Step 5"))
+    template_labels = {
+        "general": tr("Industry General"),
+        "renovation": tr("Industry Renovation"),
+        "enterprise": tr("Industry Enterprise"),
+        "knowledge": tr("Industry Knowledge"),
+    }
+    style_labels = {
+        "professional": tr("Style Professional"),
+        "energetic": tr("Style Energetic"),
+        "warm": tr("Style Warm"),
+        "cinematic": tr("Style Cinematic"),
+    }
+    st.info(
+        tr("Creation Summary").format(
+            template=template_labels.get(
+                st.session_state.get("industry_template"), tr("Industry General")
+            ),
+            style=style_labels.get(
+                st.session_state.get("creation_style"), tr("Style Professional")
+            ),
+        )
     )
 
-    _render_subtitle_settings(right_panel, params)
+    video_count_options = [1, 3, 5]
+    video_count_option_template = tr("Video Version Count Option")
+    params.video_count = stable_selectbox(
+        tr("How Many Video Versions"),
+        options=video_count_options,
+        default_value=_saved_ui_choice("video_count", video_count_options, 1),
+        key="video_count_select",
+        format_func=lambda count: video_count_option_template.format(count=count),
+        help=tr("How Many Video Versions Help"),
+    )
+    _set_runtime_config("ui", "video_count", params.video_count)
+
+    with st.container(key="advanced_settings_creation"):
+        with st.expander(tr("Advanced Settings"), expanded=False):
+            _render_advanced_script_settings(params)
+            advanced_panels = st.columns(3)
+            uploaded_files = _render_video_settings(advanced_panels[0], params)
+            uploaded_audio_file, uploaded_bgm_file, voice_mode = (
+                _render_audio_settings(advanced_panels[1], params)
+            )
+            _render_subtitle_settings(advanced_panels[2], params)
 
     generation_submitted = _render_generation_controls(
         params,

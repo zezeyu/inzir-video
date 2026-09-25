@@ -361,6 +361,29 @@ def save_script_data(task_id, video_script, video_terms, params):
     task_artifacts.write_script_data(task_id, script_data)
 
 
+def _record_completed_works(task_id, params, video_script, video_terms, video_versions):
+    """把成功版本写入本地作品库。
+
+    作品库属于客户端业务层，登记失败只记录警告，绝不影响已经完成的
+    视频任务状态和产物返回。没有任何可入库版本时不会打开业务数据库。
+    """
+    try:
+        from app.services import local_library
+
+        local_library.record_generated_works(
+            task_id=task_id,
+            params=params,
+            script=video_script,
+            video_terms=video_terms,
+            video_versions=video_versions,
+        )
+    except Exception as exc:
+        logger.warning(
+            "failed to record generated works: "
+            f"task_id={task_id}, error={type(exc).__name__}, detail={exc}"
+        )
+
+
 def resolve_custom_audio_file(
     task_id: str,
     custom_audio_file: str | None,
@@ -886,6 +909,17 @@ def generate_final_videos(
     final_video_paths = []
     combined_video_paths = []
     warnings = []
+    video_versions = [
+        {
+            "index": index,
+            "state": "queued",
+            "progress": 0,
+            "video": None,
+            "combined_video": None,
+            "error": None,
+        }
+        for index in range(1, params.video_count + 1)
+    ]
     allocate_batch_materials = params.video_count > 1 and params.video_source in {
         "pexels", "pixabay", "coverr", "local"
     }
@@ -914,6 +948,9 @@ def generate_final_videos(
     _progress = 50
     for i in range(params.video_count):
         index = i + 1
+        version = video_versions[i]
+        version.update(state="processing", progress=0)
+        sm.state.patch_task(task_id, video_versions=video_versions)
         combined_video_path = path.join(
             utils.task_dir(task_id), f"combined-{index}.mp4"
         )
@@ -927,19 +964,34 @@ def generate_final_videos(
             }
             if allocate_batch_materials else {}
         )
-        video.combine_videos(
-            combined_video_path=combined_video_path,
-            video_paths=downloaded_videos,
-            audio_file=audio_file,
-            video_aspect=params.video_aspect,
-            video_fit_mode=params.video_fit_mode,
-            video_concat_mode=video_concat_mode,
-            video_transition_mode=video_transition_mode,
-            max_clip_duration=params.video_clip_duration,
-            threads=params.n_threads,
-            clip_speed=params.video_clip_speed,
-            **batch_options,
-        )
+        try:
+            video.combine_videos(
+                combined_video_path=combined_video_path,
+                video_paths=downloaded_videos,
+                audio_file=audio_file,
+                video_aspect=params.video_aspect,
+                video_fit_mode=params.video_fit_mode,
+                video_concat_mode=video_concat_mode,
+                video_transition_mode=video_transition_mode,
+                max_clip_duration=params.video_clip_duration,
+                threads=params.n_threads,
+                clip_speed=params.video_clip_speed,
+                **batch_options,
+            )
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            logger.exception(
+                f"batch video combine failed: task_id={task_id}, "
+                f"video_index={index}, error={exc}"
+            )
+            version.update(state="failed", progress=100, error=error)
+            warnings.append(
+                {"code": "batch_video_failed", "video_index": index, "error": error}
+            )
+            _progress += 50 / params.video_count
+            sm.state.update_task(task_id, progress=_progress)
+            sm.state.patch_task(task_id, video_versions=video_versions)
+            continue
         if allocate_batch_materials:
             selected_sources = list(dict.fromkeys(used_video_paths))
             reused_sources = [file for file in selected_sources if source_usage.get(file, 0)]
@@ -964,6 +1016,8 @@ def generate_final_videos(
 
         _progress += 50 / params.video_count / 2
         sm.state.update_task(task_id, progress=_progress)
+        version.update(progress=50, combined_video=combined_video_path)
+        sm.state.patch_task(task_id, video_versions=video_versions)
 
         final_video_path = path.join(utils.task_dir(task_id), f"final-{index}.mp4")
 
@@ -997,14 +1051,29 @@ def generate_final_videos(
                 warnings.append({"code": warning_code, "video_index": index})
 
         logger.info(f"\n\n## generating video: {index} => {final_video_path}")
-        bgm_mix_succeeded = video.generate_video(
-            video_path=combined_video_path,
-            audio_path=audio_file,
-            subtitle_path=subtitle_path,
-            output_file=final_video_path,
-            params=params,
-            bgm_file_override=bgm_file_override,
-        )
+        try:
+            bgm_mix_succeeded = video.generate_video(
+                video_path=combined_video_path,
+                audio_path=audio_file,
+                subtitle_path=subtitle_path,
+                output_file=final_video_path,
+                params=params,
+                bgm_file_override=bgm_file_override,
+            )
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            logger.exception(
+                f"batch final render failed: task_id={task_id}, "
+                f"video_index={index}, error={exc}"
+            )
+            version.update(state="failed", progress=100, error=error)
+            warnings.append(
+                {"code": "batch_video_failed", "video_index": index, "error": error}
+            )
+            _progress += 50 / params.video_count / 2
+            sm.state.update_task(task_id, progress=_progress)
+            sm.state.patch_task(task_id, video_versions=video_versions)
+            continue
         if (
             video_music_provider is not None
             and bgm_file_override
@@ -1025,8 +1094,15 @@ def generate_final_videos(
 
         final_video_paths.append(final_video_path)
         combined_video_paths.append(combined_video_path)
+        version.update(
+            state="complete",
+            progress=100,
+            video=final_video_path,
+            combined_video=combined_video_path,
+        )
+        sm.state.patch_task(task_id, video_versions=video_versions)
 
-    return final_video_paths, combined_video_paths, warnings
+    return final_video_paths, combined_video_paths, warnings, video_versions
 
 
 def _patch_cross_post_state(task_id: str, **kwargs) -> bool | None:
@@ -1618,22 +1694,42 @@ def _run_pipeline(
         params.video_concat_mode = VideoConcatMode(params.video_concat_mode)
 
     # 6. Generate final videos
-    final_video_paths, combined_video_paths, generation_warnings = (
-        generate_final_videos(
-            task_id,
-            params,
-            downloaded_videos,
-            audio_file,
-            subtitle_path,
-            audio_duration,
-        )
+    generation_result = generate_final_videos(
+        task_id,
+        params,
+        downloaded_videos,
+        audio_file,
+        subtitle_path,
+        audio_duration,
     )
+    # 兼容第三方扩展和旧测试替身返回的三元组；新实现的第四项是
+    # 每个版本独立的状态、产物和失败原因。
+    final_video_paths, combined_video_paths, generation_warnings = generation_result[:3]
+    video_versions = generation_result[3] if len(generation_result) > 3 else [
+        {
+            "index": index,
+            "state": "complete",
+            "progress": 100,
+            "video": video_path,
+            "combined_video": (
+                combined_video_paths[index - 1]
+                if index <= len(combined_video_paths)
+                else None
+            ),
+            "error": None,
+        }
+        for index, video_path in enumerate(final_video_paths, start=1)
+    ]
 
     if not final_video_paths:
         return _mark_task_failed(
             task_id,
             "video",
             "failed to generate final video",
+            details={
+                "video_versions": video_versions,
+                "warnings": generation_warnings or None,
+            },
         )
 
     logger.success(
@@ -1670,9 +1766,20 @@ def _run_pipeline(
         "cross_post_error": None,
         "cross_post_owner": _cross_post_process_owner if should_cross_post else None,
         "warnings": generation_warnings or None,
+        "video_versions": video_versions,
     }
     sm.state.update_task(
         task_id, state=const.TASK_STATE_COMPLETE, progress=100, **kwargs
+    )
+
+    # 成功版本登记到本地作品库，供预览、下载和再次生成。只做幂等登记，
+    # 不复制视频文件；登记异常已在封装内降级为警告。
+    _record_completed_works(
+        task_id=task_id,
+        params=params,
+        video_script=video_script,
+        video_terms=video_terms,
+        video_versions=video_versions,
     )
 
     if should_cross_post:
