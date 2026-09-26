@@ -145,6 +145,7 @@ def test_batch_script_and_video_use_settings_key_without_local_llm():
     ):
         app = AppTest.from_file(str(MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
         fields = [x for x in app.text_input if x.key == "loomloom_user_api_token"]
         assert len(fields) == 0
@@ -197,6 +198,7 @@ def quote_page():
         submit = stack.enter_context(patch("app.services.webui_task.submit_generation"))
         app = AppTest.from_file(str(MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.session_state["video_subject"] = "AI daily life"
         app.session_state["video_script"] = "AI helps people every day."
         app.session_state["video_terms"] = "robot, office"
@@ -358,6 +360,7 @@ def test_batch_candidate_autofill_once_preserves_manual_count(script):
     ):
         app = AppTest.from_file(str(MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.session_state["loomloom_script_candidates"] = (candidate,)
         app.run()
         widget(app.button, "loomloom_apply_candidate").click().run()

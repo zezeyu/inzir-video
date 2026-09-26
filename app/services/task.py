@@ -286,6 +286,13 @@ def _mark_task_failed(
         error=failure["error"],
         **failure_details,
     )
+    # 失败阶段与原因同步写入任务清单，进程重启后任务中心仍能展示
+    # 可执行提示并提供重试入口。清单写入失败不影响任务状态。
+    task_artifacts.patch_script_data(
+        task_id,
+        failed_stage=failure["failed_stage"],
+        error=failure["error"],
+    )
     return failure
 
 

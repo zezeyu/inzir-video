@@ -54,8 +54,14 @@ from app.services.local_library import (
     LocalLibrary,
     build_work_restore_params,
     combine_script_requirements,
+    import_local_folder,
     record_generated_works,
 )
+from app.services import quick_publish
+from app.services import diagnostics as diagnostics_service
+from app.services import demo_content
+from app.services import output_templates
+from app.services import industry_inference
 from app.services import (
     cache_manager,
     llm,
@@ -74,8 +80,9 @@ from app.services import elevenlabs_music as elevenlabs_music_service
 from app.services import sonilo as sonilo_service
 from app.services import state as sm
 from app.services import task as tm
+from app.services import task_failure
 from app.services import version_checker
-from app.utils.logging_utils import configure_terminal_logger
+from app.utils.logging_utils import configure_file_logger, configure_terminal_logger
 from app.utils import utils
 
 st.set_page_config(
@@ -203,15 +210,15 @@ LOOMLOOM_VIDEO_MODEL_PRICES = (
 )
 DEFAULT_SUBTITLE_SETTINGS = {
     "subtitle_enabled": True,
-    "font_name": "MicrosoftYaHeiBold.ttc",
+    "font_name": "MicrosoftYaHeiNormal.ttc",
     "subtitle_position": "bottom",
     "subtitle_display_mode": "sentence",
     "subtitle_animation": "none",
     "custom_position": 70.0,
     "text_fore_color": "#FFFFFF",
-    "font_size": 60,
+    "font_size": 42,
     "stroke_color": "#000000",
-    "stroke_width": 1.5,
+    "stroke_width": 1.0,
     "subtitle_background_enabled": False,
     "subtitle_background_color": "#000000",
     "rounded_subtitle_background": False,
@@ -655,6 +662,8 @@ def _initialize_session_state():
         "merchant_profile_create_new_pending": None,
         "material_center_dialog_open": False,
         "works_library_dialog_open": False,
+        "work_rename_dialog_open": False,
+        "work_rename_target_id": "",
         "paragraph_number_input": _saved_ui_number(
             "paragraph_number",
             1,
@@ -686,7 +695,7 @@ def _initialize_session_state():
         "subtitle_enabled_checkbox": _saved_ui_bool("subtitle_enabled", True),
         "stroke_color_picker": _saved_ui_color("stroke_color", "#000000"),
         "stroke_width_slider": _saved_ui_number(
-            "stroke_width", 1.5, 0.0, 10.0
+            "stroke_width", 1.0, 0.0, 10.0
         ),
         "loomloom_candidate_count": _saved_ui_number(
             "loomloom_candidate_count",
@@ -993,15 +1002,22 @@ def _scan_history_tasks(limit=30):
             or script_data.get("script", "")[:40]
             or name
         )
+        failed_stage = str(script_data.get("failed_stage") or "")
         tasks.append(
             {
                 "task_id": name,
                 "subject": subject,
-                "state": const.TASK_STATE_COMPLETE if video_file else None,
+                "state": const.TASK_STATE_COMPLETE
+                if video_file
+                else (
+                    const.TASK_STATE_FAILED if failed_stage else None
+                ),
                 "progress": 100 if video_file else 0,
                 "mtime": mtime,
                 "task_path": task_path,
                 "video_file": video_file,
+                "failed_stage": failed_stage,
+                "error": str(script_data.get("error") or ""),
                 "source": "history",
             }
         )
@@ -1047,6 +1063,9 @@ def _collect_task_summaries(limit=20):
             else history_task.get("mtime", 0),
             "task_path": task_path,
             "video_file": video_file,
+            "failed_stage": str(task.get("failed_stage") or "")
+            or history_task.get("failed_stage", ""),
+            "error": str(task.get("error") or "") or history_task.get("error", ""),
             "source": "runtime",
         }
 
@@ -1206,6 +1225,108 @@ def _build_video_download_name(subject, index, total):
     suffix = f"-{index}" if total > 1 else ""
     return f"{safe_subject}{suffix}.mp4"
 
+def _retry_failed_task(task_id):
+    """按原参数重新提交一个新任务；失败返回可展示的 i18n key，成功返回 None。"""
+    payload = _load_task_restore_payload(task_id)
+    if payload is None:
+        return "Task Restore Failed"
+    try:
+        params = VideoParams.model_validate(payload["params"])
+    except Exception as exc:
+        logger.warning(
+            f"retry task rejected invalid params: task_id={task_id}, {exc}"
+        )
+        return "Task Restore Failed"
+
+    custom_audio = str(params.custom_audio_file or "")
+    assessment = task_failure.assess_direct_retry(
+        params.video_source,
+        has_custom_audio=bool(custom_audio),
+        custom_audio_available=bool(custom_audio and os.path.isfile(custom_audio)),
+    )
+    if not assessment.can_retry:
+        return assessment.block_key
+
+    new_task_id = str(uuid4())
+    if custom_audio:
+        # 自定义配音只允许来自当前任务目录。重试时把文件复制进新任务目录
+        # 并改写路径，保持与首次提交相同的约束。
+        try:
+            copied_audio = os.path.join(
+                utils.task_dir(new_task_id),
+                f"custom-audio{os.path.splitext(custom_audio)[1]}",
+            )
+            shutil.copy2(custom_audio, copied_audio)
+            params.custom_audio_file = copied_audio
+        except OSError as exc:
+            logger.warning(
+                f"retry task failed to copy custom audio: "
+                f"task_id={task_id}, {exc}"
+            )
+            return "Retry Blocked Custom Audio"
+
+    _add_active_generation_task(
+        new_task_id, subject=payload.get("subject") or params.video_subject
+    )
+    try:
+        webui_task.submit_generation(
+            task_id=new_task_id,
+            params=params,
+            capture_logs=not config.ui.get("hide_log", False),
+        )
+    except Exception as exc:
+        _remove_active_generation_task(new_task_id)
+        logger.exception(f"retry task submission failed: task_id={task_id}, {exc}")
+        return "Video Generation Failed"
+    st.session_state["current_generation_task_id"] = new_task_id
+    return None
+
+
+def _render_task_failure_block(
+    task_id, task_path, failed_stage, error, key_prefix="row"
+):
+    """展示失败原因的可执行提示，并提供安全的一键重试入口。"""
+    failed_stage = str(failed_stage or "")
+    error = str(error or "").strip()
+    st.caption(tr(task_failure.failure_guidance_key(failed_stage)))
+    if error:
+        st.caption(f"{tr('Task Error Detail')}: {_format_task_subject(error, 120)}")
+
+    script_data = _safe_load_task_script(task_path)
+    raw_params = script_data.get("params") if isinstance(script_data, dict) else {}
+    params_data = raw_params if isinstance(raw_params, dict) else {}
+    custom_audio = str(params_data.get("custom_audio_file") or "")
+    assessment = task_failure.assess_direct_retry(
+        params_data.get("video_source"),
+        has_custom_audio=bool(custom_audio),
+        custom_audio_available=bool(custom_audio and os.path.isfile(custom_audio)),
+    )
+    has_restore_data = os.path.isfile(os.path.join(task_path, "script.json"))
+
+    retry_help = tr("Retry Task")
+    if assessment.block_key:
+        retry_help = tr(assessment.block_key)
+    elif not has_restore_data:
+        retry_help = tr("Task Restore Failed")
+
+    retry_cols = st.columns([1.2, 3.8], vertical_alignment="center")
+    with retry_cols[0]:
+        if st.button(
+            tr("Retry Task"),
+            key=f"retry_task_{key_prefix}_{task_id}",
+            icon=":material/refresh:",
+            use_container_width=True,
+            help=retry_help,
+            disabled=not has_restore_data or not assessment.can_retry,
+        ):
+            retry_error_key = _retry_failed_task(task_id)
+            if retry_error_key:
+                st.error(tr(retry_error_key))
+            else:
+                st.toast(tr("Retry Task Started"))
+                st.rerun()
+
+
 
 def _render_task_table(filtered_tasks, key_prefix):
     with st.container(key=f"task_table_header_{key_prefix}"):
@@ -1308,6 +1429,15 @@ def _render_task_table(filtered_tasks, key_prefix):
                             st.rerun()
                         else:
                             st.error(tr("Task Delete Failed"))
+
+                if _task_state_filter_key(task) == "failed":
+                    _render_task_failure_block(
+                        task_id,
+                        task["task_path"],
+                        task.get("failed_stage"),
+                        task.get("error"),
+                        key_prefix=key_prefix,
+                    )
 
 
 def _render_task_manager_panel(tasks=None):
@@ -1484,6 +1614,21 @@ def _apply_restored_params(params):
     merchant_profile_id = str(params.get("merchant_profile_id") or "").strip()
     if merchant_profile_id and merchant_profile_id != NO_MERCHANT_PROFILE_ID:
         st.session_state["merchant_profile_selection_pending"] = merchant_profile_id
+
+    # 行业模板与内容风格同样是稳定业务 ID 元数据。只恢复已知 ID，避免
+    # 历史任务里的旧值让单选控件初始化失败；恢复不触发推荐值回调，因此
+    # 快照中的高级参数保持原样。
+    # 行业方向已改为商家档案自动生成，快照中的 industry_template 仅作
+    # 审计记录，不再写回界面；文案要求（video_script_prompt）随快照恢复。
+    creation_style = str(params.get("creation_style") or "").strip()
+    if creation_style in CREATION_STYLE_PRESETS:
+        st.session_state["creation_style"] = creation_style
+    subtitle_template = str(params.get("subtitle_template") or "").strip()
+    if subtitle_template in output_templates.SUBTITLE_TEMPLATES:
+        _set_stable_widget_value("subtitle_template", subtitle_template)
+    voice_template = str(params.get("voice_template") or "").strip()
+    if voice_template in output_templates.VOICE_TEMPLATES:
+        _set_stable_widget_value("voice_template", voice_template)
 
     # 文案与高级脚本设置。
     st.session_state["video_subject"] = params.get("video_subject") or ""
@@ -1779,6 +1924,54 @@ def _render_material_center_dialog():
                 else:
                     st.error(tr("No Materials Imported"))
 
+    with st.expander(tr("Import From Folder"), expanded=False):
+        st.caption(tr("Import From Folder Help"))
+        with st.form("material_center_folder_import_form"):
+            folder_path = st.text_input(
+                tr("Folder Path"), key="material_center_folder_path"
+            )
+            folder_recursive = st.checkbox(
+                tr("Folder Import Recursive"),
+                value=True,
+                key="material_center_folder_recursive",
+            )
+            folder_profile_label = st.selectbox(
+                tr("Assign To Merchant"),
+                options=[no_profile_label] + list(ids_by_label),
+                key="material_center_folder_profile",
+            )
+            folder_tags = st.text_input(
+                tr("Material Tags"), key="material_center_folder_tags"
+            )
+            folder_license = st.text_input(
+                tr("Material License Note"), key="material_center_folder_license"
+            )
+            folder_submitted = st.form_submit_button(
+                tr("Start Folder Import"),
+                use_container_width=True,
+            )
+        if folder_submitted:
+            try:
+                folder_results = import_local_folder(
+                    folder_path,
+                    library=library,
+                    merchant_profile_id=ids_by_label.get(folder_profile_label),
+                    tags=folder_tags,
+                    license_note=folder_license,
+                    recursive=folder_recursive,
+                )
+            except ValueError:
+                st.error(tr("Folder Import Failed"))
+            else:
+                st.toast(
+                    tr("Folder Import Result").format(
+                        imported=len(folder_results["imported"]),
+                        skipped=len(folder_results["skipped"]),
+                        unsupported=folder_results["unsupported"],
+                    )
+                )
+                st.rerun(scope="app")
+
     all_assets = library.list_local_assets()
     filter_cols = st.columns(3)
     selected_kind = filter_cols[0].selectbox(
@@ -1875,6 +2068,19 @@ def _open_works_library_dialog():
 
 def _dismiss_works_library_dialog():
     st.session_state["works_library_dialog_open"] = False
+
+
+def _open_work_rename_dialog(work_id: str):
+    """作品改名使用独立弹窗（Streamlit 不支持嵌套 dialog）。"""
+    st.session_state["work_rename_target_id"] = work_id
+    st.session_state["work_rename_dialog_open"] = True
+    st.session_state["works_library_dialog_open"] = False
+
+
+def _dismiss_work_rename_dialog():
+    st.session_state["work_rename_dialog_open"] = False
+    st.session_state["work_rename_target_id"] = ""
+    st.session_state["works_library_dialog_open"] = True
 
 
 def _import_historical_works(library: LocalLibrary) -> int:
@@ -2020,7 +2226,7 @@ def _render_works_library_dialog():
                 if work.script:
                     st.caption(_format_task_subject(work.script, 80))
 
-                action_cols = st.columns(2)
+                action_cols = st.columns(3)
                 with action_cols[0]:
                     if work.is_available:
                         with open(work.video_path, "rb") as video_file:
@@ -2038,6 +2244,15 @@ def _render_works_library_dialog():
                                 use_container_width=True,
                             )
                 with action_cols[1]:
+                    if st.button(
+                        tr("Rename Work"),
+                        key=f"rename_work_{work.id}",
+                        icon=":material/edit:",
+                        use_container_width=True,
+                    ):
+                        _open_work_rename_dialog(work.id)
+                        st.rerun(scope="app")
+                with action_cols[2]:
                     if st.button(
                         tr("Regenerate From Work"),
                         key=f"regenerate_work_{work.id}",
@@ -2063,6 +2278,107 @@ def _render_works_library_dialog():
                     if library.remove_local_work(work.id):
                         st.toast(tr("Work Index Removed"))
                         st.rerun(scope="app")
+
+            with st.expander(tr("Quick Publish"), expanded=False):
+                st.caption(tr("Publish Notice"))
+                publish_state_key = f"publish_text_{work.id}"
+                if publish_state_key not in st.session_state:
+                    st.session_state[publish_state_key] = (
+                        quick_publish.build_publish_text(
+                            work.title,
+                            work.script,
+                            (work.params or {}).get("video_terms"),
+                        )
+                    )
+                if st.button(
+                    tr("Generate Publish Text"),
+                    key=f"generate_publish_text_{work.id}",
+                    icon=":material/auto_awesome:",
+                    use_container_width=True,
+                ):
+                    with st.spinner(tr("Generating Publish Text")):
+                        generated_text = quick_publish.generate_publish_text(
+                            work.title, work.script
+                        )
+                    if generated_text.strip():
+                        st.session_state[publish_state_key] = generated_text
+                        st.rerun(scope="app")
+                    else:
+                        st.error(tr("Publish Text Generation Failed"))
+                st.text_area(
+                    tr("Publish Text"),
+                    key=publish_state_key,
+                    height=140,
+                    help=tr("Publish Text Help"),
+                )
+                st.code(st.session_state.get(publish_state_key, ""), language=None)
+                st.caption(tr("Publish Copy Hint"))
+                platform_cols = st.columns(len(quick_publish.PUBLISH_PLATFORMS))
+                for column, (platform_id, platform) in zip(
+                    platform_cols, quick_publish.PUBLISH_PLATFORMS.items()
+                ):
+                    with column:
+                        if st.button(
+                            tr(platform["label_key"]),
+                            key=f"publish_{platform_id}_{work.id}",
+                            use_container_width=True,
+                        ):
+                            if _is_headless_server():
+                                st.info(
+                                    tr("Publish Open Fallback").format(
+                                        url=platform["url"]
+                                    )
+                                )
+                            else:
+                                webbrowser.open(platform["url"])
+
+
+@st.dialog(tr("Rename Work"), width="medium", on_dismiss=_dismiss_work_rename_dialog)
+def _render_work_rename_dialog():
+    """作品标题改名弹窗；保存后回到作品库。"""
+    library = _get_local_library()
+    work_id = str(st.session_state.get("work_rename_target_id") or "")
+    work = library.get_local_work(work_id) if work_id else None
+    if work is None:
+        st.info(tr("Work Rename Target Missing"))
+        if st.button(tr("Cancel"), use_container_width=True):
+            _dismiss_work_rename_dialog()
+            st.rerun(scope="app")
+        return
+
+    new_title = st.text_input(
+        tr("Work Title"),
+        value=work.title,
+        key="work_rename_title_input",
+        max_chars=255,
+    )
+    action_cols = st.columns(2)
+    with action_cols[0]:
+        if st.button(
+            tr("Cancel"),
+            key="work_rename_cancel_button",
+            use_container_width=True,
+        ):
+            _dismiss_work_rename_dialog()
+            st.rerun(scope="app")
+    with action_cols[1]:
+        if st.button(
+            tr("Save Work Title"),
+            key="work_rename_save_button",
+            type="primary",
+            use_container_width=True,
+        ):
+            try:
+                updated = library.rename_local_work(work.id, new_title)
+            except ValueError:
+                st.error(tr("Work Title Required"))
+            else:
+                if updated is not None:
+                    st.toast(tr("Work Title Updated"))
+                st.session_state["work_rename_dialog_open"] = False
+                st.session_state["work_rename_target_id"] = ""
+                st.session_state["works_library_dialog_open"] = True
+                st.rerun(scope="app")
 
 
 def _render_brand(available_update: str | None = None):
@@ -2140,33 +2456,6 @@ def _render_top_bar():
             width="stretch",
         ):
             _render_task_manager_entry()
-
-            st.button(
-                tr("Material Center"),
-                key="open_material_center_button",
-                type="secondary",
-                icon=":material/video_library:",
-                width="content",
-                on_click=_open_material_center_dialog,
-            )
-
-            st.button(
-                tr("Works Library"),
-                key="open_works_library_button",
-                type="secondary",
-                icon=":material/movie:",
-                width="content",
-                on_click=_open_works_library_dialog,
-            )
-
-            st.button(
-                tr("Settings"),
-                key="open_settings_dialog_button",
-                type="secondary",
-                icon=":material/settings:",
-                width="content",
-                on_click=_open_settings_dialog,
-            )
 
             language_codes = list(locales.keys())
             selected_index = 0
@@ -2273,6 +2562,8 @@ def init_log():
     # 交互都会 rerun 页面脚本，代码热重载也可能让缓存失效。日志初始化只能
     # 精确替换终端 Handler，不能清空正在生成任务使用的 WebUI 临时 Handler。
     _lvl = "DEBUG"
+    # 持久化文件日志供诊断包导出；5MB 轮转、最多保留 3 个文件。
+    configure_file_logger(utils.storage_dir("logs", create=True), level=_lvl)
 
     return configure_terminal_logger(
         sys.stdout,
@@ -2411,9 +2702,15 @@ def _render_generation_task_snapshot(task_id, task):
         return
 
     if state == const.TASK_STATE_FAILED:
-        error = str(task.get("error") or "").strip()
         message = tr("Video Generation Failed")
-        st.error(f"{message}: {error}" if error else message)
+        st.error(message)
+        _render_task_failure_block(
+            task_id,
+            os.path.join(utils.task_dir(), task_id),
+            task.get("failed_stage"),
+            task.get("error"),
+            key_prefix="snapshot",
+        )
         _render_video_version_statuses(task)
         _render_generation_logs(task_id)
         return
@@ -3556,6 +3853,7 @@ def _render_settings_dialog():
             tr("Interface Settings Tab"),
             tr("Key Backup Tab"),
             tr("Cache Management Tab"),
+            tr("Diagnostics Tab"),
         ]
         settings_tab_targets = {
             "llm": tr("LLM Settings Tab"),
@@ -3575,11 +3873,85 @@ def _render_settings_dialog():
             left_config_panel,
             key_backup_panel,
             cache_config_panel,
+            diagnostics_panel,
         ) = st.tabs(
             settings_tab_labels,
             key=settings_tabs_key,
             on_change="rerun",
         )
+
+        with diagnostics_panel:
+            st.write(tr("Diagnostics Intro"))
+            task_summaries = _collect_task_summaries(limit=50)
+            failed_count = sum(
+                1
+                for task in task_summaries
+                if _task_state_filter_key(task) == "failed"
+            )
+            diagnostics = diagnostics_service.collect_diagnostics(
+                project_name=str(config.project_name),
+                project_version=str(config.project_version),
+                config_app=config.app,
+                config_system=getattr(config, "system", {}) or {},
+                ffmpeg_ready=utils.check_ffmpeg_ready(),
+                ffmpeg_binary=utils.get_ffmpeg_binary(),
+                task_summaries=task_summaries,
+            )
+            if diagnostics["ffmpeg"]["ready"]:
+                st.success(tr("Diagnostics FFmpeg Ready"))
+            else:
+                st.error(tr("Diagnostics FFmpeg Missing"))
+            disk = diagnostics["disk"]
+            if disk.get("free_gb") is not None:
+                st.caption(
+                    tr("Diagnostics Disk Status").format(
+                        free_gb=disk["free_gb"], total_gb=disk["total_gb"]
+                    )
+                )
+                if disk["free_gb"] < 10:
+                    st.warning(tr("Diagnostics Disk Low Warning"))
+            key_status = diagnostics["provider_keys"]
+            st.caption(
+                tr("Diagnostics Key Status").format(
+                    configured=key_status["configured"], total=key_status["total"]
+                )
+            )
+            st.caption(
+                tr("Diagnostics Task Stats").format(
+                    total=len(task_summaries), failed=failed_count
+                )
+            )
+            if st.button(
+                tr("Diagnostics Export"),
+                key="diagnostics_export_button",
+                help=tr("Diagnostics Export Help"),
+                use_container_width=True,
+            ):
+                log_lines = diagnostics_service.read_log_tail(
+                    utils.storage_dir("logs", create=True)
+                )
+                st.session_state["diagnostics_package"] = (
+                    diagnostics_service.build_diagnostics_zip(
+                        diagnostics, log_lines
+                    )
+                )
+                st.session_state["diagnostics_package_name"] = (
+                    f"inzir-diagnostics-"
+                    f"{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip"
+                )
+            diagnostics_package = st.session_state.get("diagnostics_package")
+            if diagnostics_package:
+                st.download_button(
+                    tr("Diagnostics Download"),
+                    data=diagnostics_package,
+                    file_name=st.session_state.get(
+                        "diagnostics_package_name", "inzir-diagnostics.zip"
+                    ),
+                    mime="application/zip",
+                    key="diagnostics_download_button",
+                    use_container_width=True,
+                )
+            st.caption(tr("Diagnostics Privacy Note"))
 
         with publish_config_panel:
             st.write(tr("Automatically publish generated videos to social media using upload-post.com"))
@@ -5582,14 +5954,6 @@ CREATION_STYLE_PRESETS = {
 }
 
 
-def _apply_industry_template():
-    """用户主动切换行业时更新推荐文案要求，不在普通 rerun 中反复覆盖。"""
-    template_id = st.session_state.get("industry_template", "general")
-    st.session_state["video_script_prompt"] = INDUSTRY_TEMPLATE_PROMPTS.get(
-        template_id, ""
-    )
-
-
 def _apply_creation_style():
     """把风格推荐值写入现有专业控件，底层仍只使用 VideoParams。"""
     style_id = st.session_state.get("creation_style", "professional")
@@ -5611,22 +5975,46 @@ def _apply_creation_style():
 
 
 def _render_industry_template_step():
-    st.subheader(tr("Creation Step 1"))
-    labels = {
-        "general": tr("Industry General"),
-        "renovation": tr("Industry Renovation"),
-        "enterprise": tr("Industry Enterprise"),
-        "knowledge": tr("Industry Knowledge"),
-    }
-    st.radio(
-        tr("Industry Template"),
-        options=list(labels),
-        format_func=labels.get,
-        key="industry_template",
-        horizontal=True,
-        on_change=_apply_industry_template,
+    """行业方向由商家档案自动生成（产品决策：不再手动选择行业模板）。"""
+    merchant = _selected_merchant_profile()
+    profile_text = (
+        " ".join((merchant.name, merchant.industry, merchant.main_business))
+        if merchant
+        else ""
     )
-    st.caption(tr("Industry Template Help"))
+    cache_key = f"{merchant.id}:{merchant.updated_at}" if merchant else ""
+    cache = st.session_state.get("industry_template_auto_cache") or {}
+    if cache.get("key") == cache_key:
+        template_id = str(cache.get("template") or "general")
+    else:
+        previous_template_id = str(cache.get("template") or "")
+        template_id = industry_inference.classify_industry(profile_text)
+        st.session_state["industry_template_auto_cache"] = {
+            "key": cache_key,
+            "template": template_id,
+        }
+        # 仅在用户未自定义文案要求时应用新方向的推荐值；用户改过的内容
+        # 和恢复任务带来的历史文案永不被覆盖。
+        current_prompt = str(st.session_state.get("video_script_prompt") or "")
+        previous_recommendation = INDUSTRY_TEMPLATE_PROMPTS.get(
+            previous_template_id, ""
+        )
+        if not current_prompt.strip() or current_prompt == previous_recommendation:
+            st.session_state["video_script_prompt"] = INDUSTRY_TEMPLATE_PROMPTS.get(
+                template_id, ""
+            )
+    st.session_state["industry_template"] = template_id
+    label_keys = {
+        "general": "Industry General",
+        "renovation": "Industry Renovation",
+        "enterprise": "Industry Enterprise",
+        "knowledge": "Industry Knowledge",
+    }
+    st.caption(
+        tr("Industry Auto Matched").format(
+            template=tr(label_keys.get(template_id, "Industry General"))
+        )
+    )
 
 
 def _render_creation_style_step():
@@ -5646,6 +6034,112 @@ def _render_creation_style_step():
         on_change=_apply_creation_style,
     )
     st.caption(tr("Content Style Help"))
+    template_cols = st.columns(2)
+    subtitle_template_labels = {
+        template_id: tr(template.name_key)
+        for template_id, template in output_templates.SUBTITLE_TEMPLATES.items()
+    }
+    voice_template_labels = {
+        template_id: tr(template.name_key)
+        for template_id, template in output_templates.VOICE_TEMPLATES.items()
+    }
+    with template_cols[0]:
+        stable_selectbox(
+            tr("Subtitle Style Template"),
+            options=list(output_templates.SUBTITLE_TEMPLATES),
+            default_value=_saved_ui_choice(
+                "subtitle_template",
+                list(output_templates.SUBTITLE_TEMPLATES),
+                output_templates.DEFAULT_SUBTITLE_TEMPLATE_ID,
+            ),
+            key="subtitle_template",
+            format_func=subtitle_template_labels.get,
+            on_change=_apply_subtitle_template,
+            help=tr("Subtitle Style Template Help"),
+        )
+    with template_cols[1]:
+        stable_selectbox(
+            tr("Voice Style Template"),
+            options=list(output_templates.VOICE_TEMPLATES),
+            default_value=_saved_ui_choice(
+                "voice_template",
+                list(output_templates.VOICE_TEMPLATES),
+                output_templates.DEFAULT_VOICE_TEMPLATE_ID,
+            ),
+            key="voice_template",
+            format_func=voice_template_labels.get,
+            on_change=_apply_voice_template,
+            help=tr("Voice Style Template Help"),
+        )
+
+
+def _apply_subtitle_template():
+    """把字幕模板写入现有字幕控件；仅在用户主动切换时应用推荐值。"""
+    template = output_templates.get_subtitle_template(
+        st.session_state.get(localized_widget_key("subtitle_template"))
+    )
+    values = template.params
+    st.session_state["subtitle_enabled_checkbox"] = values.get(
+        "subtitle_enabled", True
+    )
+    _set_stable_widget_value("font_name_select", values.get("font_name"))
+    _set_stable_widget_value(
+        "subtitle_position_select", values.get("subtitle_position")
+    )
+    _set_stable_widget_value(
+        "subtitle_display_mode_select", values.get("subtitle_display_mode")
+    )
+    _set_stable_widget_value(
+        "subtitle_animation_select", values.get("subtitle_animation")
+    )
+    st.session_state["font_color_picker"] = values.get("text_fore_color")
+    st.session_state["font_size_slider"] = values.get("font_size")
+    st.session_state["stroke_color_picker"] = values.get("stroke_color")
+    st.session_state["stroke_width_slider"] = values.get("stroke_width")
+    background_color = values.get("text_background_color")
+    st.session_state["subtitle_background_enabled_checkbox"] = bool(background_color)
+    st.session_state["subtitle_background_color_picker"] = (
+        background_color if isinstance(background_color, str) else "#000000"
+    )
+    st.session_state["rounded_subtitle_background_checkbox"] = values.get(
+        "rounded_subtitle_background", False
+    )
+    # 同步会持久化的 UI 选项，刷新页面后仍保持模板选择。
+    config_values = {
+        "subtitle_enabled": values.get("subtitle_enabled", True),
+        "font_name": values.get("font_name"),
+        "subtitle_position": values.get("subtitle_position"),
+        "subtitle_display_mode": values.get("subtitle_display_mode"),
+        "subtitle_animation": values.get("subtitle_animation"),
+        "text_fore_color": values.get("text_fore_color"),
+        "font_size": values.get("font_size"),
+        "stroke_color": values.get("stroke_color"),
+        "stroke_width": values.get("stroke_width"),
+        "subtitle_background_enabled": bool(background_color),
+        "subtitle_background_color": (
+            background_color if isinstance(background_color, str) else "#000000"
+        ),
+        "rounded_subtitle_background": values.get(
+            "rounded_subtitle_background", False
+        ),
+    }
+    for config_key, config_value in config_values.items():
+        if config_value is not None:
+            _set_runtime_config("ui", config_key, config_value)
+
+
+def _apply_voice_template():
+    """把配音风格写入配音控件（音色/语速/音量），仅在用户主动切换时调用。"""
+    template = output_templates.get_voice_template(
+        st.session_state.get(localized_widget_key("voice_template"))
+    )
+    _set_stable_widget_value("voice_mode_control", VOICE_MODE_TTS)
+    _set_stable_widget_value("tts_server_select", template.tts_server)
+    _set_stable_widget_value(
+        f"speech_synthesis_select_{template.tts_server}", template.voice_name
+    )
+    _set_stable_widget_value("voice_volume_select", template.voice_volume)
+    _set_stable_widget_value("voice_rate_select", template.voice_rate)
 
 
 def _render_advanced_script_settings(params):
@@ -5746,11 +6240,28 @@ def _render_script_settings(panel, params):
                 if current_system_prompt == llm.DEFAULT_SCRIPT_SYSTEM_PROMPT.strip()
                 else current_system_prompt
             )
+            st.subheader(tr("Creation Step 1 Profile"))
             _render_merchant_profile_panel()
             st.divider()
             _render_industry_template_step()
             st.divider()
             st.subheader(tr("Creation Step 2"))
+            demo_cols = st.columns([3, 1], vertical_alignment="center")
+            with demo_cols[0]:
+                st.caption(tr("Demo Content Hint"))
+            with demo_cols[1]:
+                if st.button(
+                    tr("Load Demo Content"),
+                    key="load_demo_content_button",
+                    icon=":material/lightbulb:",
+                    use_container_width=True,
+                ):
+                    demo = demo_content.get_demo_content(
+                        str(st.session_state.get("industry_template") or "general")
+                    )
+                    st.session_state["video_subject"] = demo.subject
+                    st.session_state["video_script"] = demo.script
+                    st.session_state["video_terms"] = ", ".join(demo.search_terms)
             # 标签行需要容纳“配置大模型”入口，因此无法继续使用 text_area
             # 内置标签。把标签和输入框收进同一个字段容器后，可覆盖内部间距，
             # 同时让该字段与页面上的其它表单控件保持一致的外部节奏。
@@ -9010,6 +9521,21 @@ def _render_generation_controls(
         # 也能自动恢复商家选择。
         selected_profile = _selected_merchant_profile()
         params.merchant_profile_id = selected_profile.id if selected_profile else None
+        # 行业模板与内容风格是稳定业务 ID 元数据，一并写入快照用于恢复。
+        params.industry_template = (
+            st.session_state.get("industry_template") or "general"
+        )
+        params.creation_style = (
+            st.session_state.get("creation_style") or "professional"
+        )
+        params.subtitle_template = (
+            st.session_state.get(localized_widget_key("subtitle_template"))
+            or output_templates.DEFAULT_SUBTITLE_TEMPLATE_ID
+        )
+        params.voice_template = (
+            st.session_state.get(localized_widget_key("voice_template"))
+            or output_templates.DEFAULT_VOICE_TEMPLATE_ID
+        )
 
         try:
             st.toast(tr("Generating Video"))
@@ -9044,8 +9570,196 @@ def _render_generation_controls(
     return start_button
 
 
+def _goto_page(page_name):
+    """侧边导航切换主页面（首页 / 做视频 / 我的店铺）。"""
+    st.session_state["current_page"] = page_name
+
+
+def _render_sidebar_nav():
+    """C 端侧边导航：六个大白话入口 + 套餐信息。
+
+    我的作品 / 我的素材 / 设置沿用既有弹窗机制（按钮 key 不变，防回归），
+    视觉按设计规范卡片化；销售版原生客户端再落成为整页。
+    """
+    current_page = st.session_state.get("current_page", "home")
+    with st.sidebar:
+        st.markdown("### 引知智影")
+        st.caption(tr("Sidebar Tagline"))
+        st.write("")
+
+        st.button(
+            tr("Nav Home"),
+            key="nav_home_button",
+            type="primary" if current_page == "home" else "secondary",
+            icon=":material/home:",
+            use_container_width=True,
+            on_click=_goto_page,
+            args=("home",),
+        )
+        st.button(
+            tr("Nav Create"),
+            key="nav_create_button",
+            type="primary" if current_page == "create" else "secondary",
+            icon=":material/movie_edit:",
+            use_container_width=True,
+            on_click=_goto_page,
+            args=("create",),
+        )
+        st.button(
+            tr("Works Library"),
+            key="open_works_library_button",
+            type="secondary",
+            icon=":material/movie:",
+            use_container_width=True,
+            on_click=_open_works_library_dialog,
+        )
+        st.button(
+            tr("Material Center"),
+            key="open_material_center_button",
+            type="secondary",
+            icon=":material/video_library:",
+            use_container_width=True,
+            on_click=_open_material_center_dialog,
+        )
+        st.button(
+            tr("Nav My Shops"),
+            key="nav_shops_button",
+            type="primary" if current_page == "shops" else "secondary",
+            icon=":material/storefront:",
+            use_container_width=True,
+            on_click=_goto_page,
+            args=("shops",),
+        )
+        st.button(
+            tr("Settings"),
+            key="open_settings_dialog_button",
+            type="secondary",
+            icon=":material/settings:",
+            use_container_width=True,
+            on_click=_open_settings_dialog,
+        )
+
+        st.write("")
+        st.caption(tr("Sidebar Plan Hint"))
+
+
+def _home_page_greeting():
+    hour = datetime.now().hour
+    if hour < 11:
+        return tr("Home Greeting Morning")
+    if hour < 14:
+        return tr("Home Greeting Noon")
+    if hour < 18:
+        return tr("Home Greeting Afternoon")
+    return tr("Home Greeting Evening")
+
+
+def _render_home_page():
+    """首页：问候 + 快速开始 + 正在制作 + 最近作品（设计规范 §4）。"""
+    st.markdown(
+        f"""<div class="inzir-hero">
+            <h1>{_home_page_greeting()}</h1>
+            <p>{tr("Home Hero Sub")}</p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+    st.write("")
+
+    quick_cols = st.columns(3, gap="large")
+    with quick_cols[0]:
+        st.button(
+            tr("Home Quick Create"),
+            key="home_start_button",
+            type="primary",
+            use_container_width=True,
+            on_click=_goto_page,
+            args=("create",),
+        )
+        st.caption(tr("Home Quick Create Hint"))
+    with quick_cols[1]:
+        st.button(
+            tr("Home Quick Works"),
+            key="home_open_works_button",
+            type="secondary",
+            use_container_width=True,
+            on_click=_open_works_library_dialog,
+        )
+        st.caption(tr("Home Quick Works Hint"))
+    with quick_cols[2]:
+        st.button(
+            tr("Home Quick Shops"),
+            key="home_open_shops_button",
+            type="secondary",
+            use_container_width=True,
+            on_click=_goto_page,
+            args=("shops",),
+        )
+        st.caption(tr("Home Quick Shops Hint"))
+
+    st.subheader(tr("Home In Progress"))
+    summaries = _collect_task_summaries()
+    running = [
+        t
+        for t in summaries
+        if _normalize_task_state(t.get("state")) == const.TASK_STATE_PROCESSING
+    ]
+    if running:
+        task = running[0]
+        st.markdown(
+            f"""<div class="inzir-card">
+                <div style="font-weight:600;font-size:15.5px">{task.get("subject", "")}</div>
+                <div class="inzir-muted" style="font-size:13px;margin-top:6px">
+                    {tr("Home Task Running Hint")}
+                </div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+    else:
+        st.caption(tr("Home No Running Task"))
+
+    st.subheader(tr("Home Recent Works"))
+    done = [
+        t
+        for t in summaries
+        if _normalize_task_state(t.get("state")) == const.TASK_STATE_COMPLETE
+        and t.get("video_file")
+    ][:3]
+    if done:
+        work_cols = st.columns(len(done), gap="large")
+        for col, task in zip(work_cols, done):
+            with col:
+                st.markdown(
+                    f"""<div class="inzir-card">
+                        <div class="inzir-tag-ok">{tr("Task Status Complete")}</div>
+                        <div style="font-weight:600;margin-top:10px;line-height:1.5">
+                            {task.get("subject", "")}
+                        </div>
+                        <div class="inzir-muted" style="font-size:12px;margin-top:8px">
+                            {_format_task_time(task.get("mtime"))}
+                        </div>
+                    </div>""",
+                    unsafe_allow_html=True,
+                )
+        st.button(
+            tr("Home Go Works"),
+            key="home_go_works_button",
+            type="secondary",
+            on_click=_open_works_library_dialog,
+        )
+    else:
+        st.caption(tr("Home No Works Yet"))
+
+
+def _render_shops_page():
+    """我的店铺：商家档案管理（行业门类自动填好，用户不可见手选）。"""
+    st.markdown(f"## {tr('Nav My Shops')}")
+    st.caption(tr("Shops Page Hint"))
+    _render_merchant_profile_panel()
+
+
 def _render_application():
-    """按固定顺序渲染顶部栏、弹窗、生成表单和任务结果。"""
+    """按固定顺序渲染侧边导航、顶部栏、弹窗与当前页面内容。"""
+    _render_sidebar_nav()
     _render_top_bar()
 
     if st.session_state.get("material_center_dialog_open", False):
@@ -9053,6 +9767,9 @@ def _render_application():
 
     if st.session_state.get("works_library_dialog_open", False):
         _render_works_library_dialog()
+
+    if st.session_state.get("work_rename_dialog_open", False):
+        _render_work_rename_dialog()
 
     if st.session_state.get("settings_dialog_open", False):
         _render_settings_dialog()
@@ -9068,6 +9785,18 @@ def _render_application():
     if restore_applied or restore_succeeded:
         st.success(tr("Task Configuration Loaded"))
 
+    current_page = st.session_state.get("current_page", "home")
+    if current_page == "home":
+        _render_home_page()
+        _save_runtime_config()
+        return
+
+    if current_page == "shops":
+        _render_shops_page()
+        _save_runtime_config()
+        return
+
+    # 做视频：五步创建向导（默认落地页之外的核心工作流）。
     params = VideoParams(video_subject="")
     params.match_materials_to_script = bool(
         st.session_state.get("match_materials_to_script", False)
@@ -9111,15 +9840,19 @@ def _render_application():
     )
     _set_runtime_config("ui", "video_count", params.video_count)
 
+    # 声音与字幕是小白最关心的选择，按设计规范从详细设置提升为主流程显眼
+    # 区块；画面细节（画幅、转场等）继续收在详细设置里。
+    st.subheader(tr("Voice & Subtitle Section"))
+    voice_panels = st.columns(2)
+    uploaded_audio_file, uploaded_bgm_file, voice_mode = _render_audio_settings(
+        voice_panels[0], params
+    )
+    _render_subtitle_settings(voice_panels[1], params)
+
     with st.container(key="advanced_settings_creation"):
         with st.expander(tr("Advanced Settings"), expanded=False):
             _render_advanced_script_settings(params)
-            advanced_panels = st.columns(3)
-            uploaded_files = _render_video_settings(advanced_panels[0], params)
-            uploaded_audio_file, uploaded_bgm_file, voice_mode = (
-                _render_audio_settings(advanced_panels[1], params)
-            )
-            _render_subtitle_settings(advanced_panels[2], params)
+            uploaded_files = _render_video_settings(st.container(), params)
 
     generation_submitted = _render_generation_controls(
         params,

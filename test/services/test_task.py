@@ -591,6 +591,21 @@ class TestTaskService(unittest.TestCase):
         backend.wait_for_run.assert_called_once_with("paid-run-1")
         backend.download_video_results.assert_called_once()
 
+    def test_mark_task_failed_persists_reason_to_task_manifest(self):
+        """失败阶段与原因必须写入任务清单，重启后任务中心仍能展示可执行提示。"""
+        with (
+            patch.object(tm.sm.state, "get_task", return_value=None),
+            patch.object(tm.sm.state, "update_task"),
+            patch.object(tm.task_artifacts, "patch_script_data") as patch_script,
+        ):
+            failure = tm._mark_task_failed("failed-task", "audio", "tts timeout")
+
+        patch_script.assert_called_once_with(
+            "failed-task", failed_stage="audio", error="tts timeout"
+        )
+        self.assertEqual(failure["failed_stage"], "audio")
+        self.assertEqual(failure["error"], "tts timeout")
+
     def test_mark_task_failed_preserves_a_specific_service_failure(self):
         """服务层已记录具体错误时，编排层不能再用通用错误覆盖它。"""
         state = MemoryState()
@@ -1384,6 +1399,8 @@ class TestTaskService(unittest.TestCase):
             params = VideoParams(
                 video_subject="春季焕新",
                 merchant_profile_id=merchant.id,
+                industry_template="renovation",
+                creation_style="cinematic",
             )
             with (
                 patch.object(tm.utils, "check_ffmpeg_ready", return_value=True),
@@ -1423,6 +1440,8 @@ class TestTaskService(unittest.TestCase):
             self.assertEqual(work.title, "春季焕新")
             self.assertEqual(work.script, "generated script")
             self.assertEqual(work.params["video_terms"], ["coffee"])
+            self.assertEqual(work.params["industry_template"], "renovation")
+            self.assertEqual(work.params["creation_style"], "cinematic")
 
     def test_start_completion_survives_works_recording_failure(self):
         """作品库登记异常不得影响任务完成状态。"""

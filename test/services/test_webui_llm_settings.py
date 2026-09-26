@@ -37,6 +37,7 @@ def test_fluxionai_settings_defaults_and_connection_button():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "zh"
+        app.session_state["current_page"] = "create"
         app.session_state["settings_dialog_open"] = True
         app.run()
         assert not app.exception
@@ -92,6 +93,7 @@ def test_kimi_platform_selection_keeps_endpoint_configuration_consistent():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.session_state["settings_dialog_open"] = True
         app.run()
 
@@ -152,6 +154,7 @@ def test_configure_llm_link_opens_settings_on_llm_tab():
     with patch.object(config, "try_save_config", return_value=True):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
         _widget_by_key(app.button, "open_llm_settings_from_subject").click().run()
@@ -169,6 +172,7 @@ def test_material_settings_target_uses_localized_tab_state_and_is_consumed():
     with patch.object(config, "try_save_config", return_value=True):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "zh"
+        app.session_state["current_page"] = "create"
         app.session_state["settings_dialog_open"] = True
         app.session_state["settings_dialog_target_tab"] = "material"
         app.run()
@@ -196,6 +200,7 @@ def test_ai_video_settings_prioritize_sponsors_and_own_shengsuan_key():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.session_state["settings_dialog_open"] = True
         app.session_state["settings_dialog_target_tab"] = "material"
         app.run()

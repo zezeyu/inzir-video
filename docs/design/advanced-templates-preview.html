@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>高级视频模板视觉稿</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0f1115;
+    color: #e8eaed;
+    font-family: "PingFang SC", "Hiragino Sans GB", -apple-system, sans-serif;
+    padding: 28px 24px 40px;
+    width: 1280px;
+  }
+  h1 { font-size: 22px; font-weight: 700; letter-spacing: 1px; }
+  .sub { color: #9aa0a6; font-size: 13px; margin-top: 6px; line-height: 1.7; }
+  .strip {
+    display: flex; gap: 10px; margin: 18px 0 26px; flex-wrap: wrap;
+  }
+  .strip .chip {
+    background: #1a1d24; border: 1px solid #2a2e37; border-radius: 10px;
+    padding: 8px 14px; font-size: 12px; color: #c3c8d0;
+  }
+  .strip .chip b { color: #6ea8ff; font-weight: 600; }
+  .row { display: flex; gap: 20px; }
+  .card {
+    flex: 1; background: #14171d; border: 1px solid #23262e;
+    border-radius: 16px; padding: 16px 14px 18px;
+  }
+  .card h2 { font-size: 16px; font-weight: 700; }
+  .card .tag {
+    display: inline-block; font-size: 11px; padding: 2px 8px;
+    border-radius: 20px; margin-left: 6px; vertical-align: 2px; font-weight: 500;
+  }
+  .desc { font-size: 11.5px; color: #8b9199; line-height: 1.7; margin: 8px 0 12px; min-height: 58px; }
+
+  /* ============ 手机帧 ============ */
+  .phone {
+    width: 100%; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden;
+    position: relative; display: flex; flex-direction: column; justify-content: flex-end;
+    background: #222;
+  }
+  .grade { position: absolute; inset: 0; }
+  .label {
+    margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px;
+  }
+  .fx {
+    font-size: 10.5px; padding: 3px 9px; border-radius: 6px;
+    background: #1d222b; color: #a9b2bf; border: 1px solid #2a3038;
+  }
+
+  /* ---- A 爆款种草 ---- */
+  .bg-a {
+    background:
+      radial-gradient(120% 90% at 70% 20%, rgba(255, 136, 62, .55), transparent 55%),
+      radial-gradient(100% 80% at 20% 85%, rgba(255, 62, 62, .5), transparent 60%),
+      linear-gradient(160deg, #4a2c17 0%, #7a3b1e 45%, #2b1608 100%);
+  }
+  .a-product {
+    position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%) rotate(-6deg);
+    width: 62%; height: 22%; border-radius: 14px;
+    background: linear-gradient(135deg, #f6c88a, #d98e4b);
+    box-shadow: 0 24px 50px rgba(0,0,0,.45);
+  }
+  .a-product::after {
+    content: "工地实拍"; position: absolute; inset: 0; display: flex;
+    align-items: center; justify-content: center; color: #7a4517;
+    font-weight: 800; font-size: 15px; letter-spacing: 4px;
+  }
+  .a-hook {
+    position: absolute; top: 7%; left: 8%; right: 8%;
+    background: #ff3b30; color: #fff; font-weight: 900; font-size: 17px;
+    padding: 8px 12px; border-radius: 10px; text-align: center;
+    box-shadow: 6px 6px 0 rgba(0,0,0,.35); transform: rotate(-1.5deg);
+    letter-spacing: 1px;
+  }
+  .a-price {
+    position: absolute; right: 8%; top: 60%;
+    background: #ffd400; color: #c62828; border-radius: 50%;
+    width: 68px; height: 68px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; font-weight: 900;
+    transform: rotate(10deg); box-shadow: 0 10px 22px rgba(0,0,0,.4);
+  }
+  .a-price .old { font-size: 9px; text-decoration: line-through; color: #8a6d00; font-weight: 600; }
+  .a-price .now { font-size: 19px; line-height: 1; }
+  .a-arrow {
+    position: absolute; left: 14%; top: 62%; width: 56px; height: 30px;
+    border-left: 4px solid #fff; border-bottom: 4px solid #fff;
+    border-radius: 0 0 0 18px; transform: rotate(-18deg);
+  }
+  .a-sub {
+    position: relative; margin: 0 8% 16%; text-align: center;
+    font-size: 21px; font-weight: 900; line-height: 1.45;
+    color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,.45), 0 0 18px rgba(0,0,0,.3);
+  }
+  .a-sub .kw {
+    background: #ff3b30; color: #fff; padding: 0 8px; border-radius: 8px;
+    display: inline-block; transform: scale(1.12) rotate(-1deg);
+    box-shadow: 0 4px 0 rgba(0,0,0,.35);
+  }
+  .a-sub .pop {
+    display: inline-block; color: #ffd400; transform: scale(1.18);
+  }
+  .a-beat {
+    position: absolute; top: 20%; right: 8%; display: flex; gap: 3px;
+  }
+  .a-beat i { width: 5px; background: rgba(255,255,255,.85); border-radius: 2px; display: block; }
+
+  /* ---- B 电影大片 ---- */
+  .bg-b {
+    background:
+      radial-gradient(90% 70% at 50% 30%, rgba(90, 130, 180, .35), transparent 65%),
+      linear-gradient(180deg, #101820 0%, #1c2a38 50%, #0b1016 100%);
+  }
+  .b-bldg {
+    position: absolute; left: 50%; bottom: 24%; transform: translateX(-50%);
+    width: 74%; height: 42%;
+    background:
+      linear-gradient(90deg, rgba(255,255,255,.08) 0 2px, transparent 2px 14%),
+      linear-gradient(0deg, rgba(160,190,220,.22), rgba(60,90,120,.32));
+    clip-path: polygon(0 38%, 22% 22%, 22% 8%, 38% 8%, 38% 26%, 62% 12%, 62% 30%, 100% 18%, 100% 100%, 0 100%);
+  }
+  .bar { position: absolute; left: 0; right: 0; height: 9%; background: #000; }
+  .bar.top { top: 0; } .bar.bottom { bottom: 0; }
+  .b-kicker {
+    position: absolute; top: 13%; width: 100%; text-align: center;
+    font-size: 9px; letter-spacing: 6px; color: #9db8d6; font-weight: 500;
+  }
+  .b-title {
+    position: absolute; top: 16.5%; width: 100%; text-align: center;
+    font-family: "Songti SC", "STSong", serif; font-size: 22px; font-weight: 700;
+    color: #f2f4f7; letter-spacing: 8px;
+  }
+  .b-line { position: absolute; top: 24%; width: 34%; height: 1px; background: #9db8d6; opacity: .6; }
+  .b-line.l { left: 8%; transform: rotate(-2deg); } .b-line.r { right: 8%; transform: rotate(2deg); }
+  .b-sub {
+    position: relative; margin: 0 12% 13%; text-align: center;
+  }
+  .b-sub .cn {
+    font-family: "Songti SC", "STSong", serif; font-size: 14px; color: #eef1f5;
+    letter-spacing: 3px; line-height: 1.7; text-shadow: 0 2px 12px rgba(0,0,0,.6);
+  }
+  .b-sub .en {
+    margin-top: 5px; font-size: 8px; letter-spacing: 2.5px; color: rgba(190,205,220,.75);
+    text-transform: uppercase;
+  }
+  .b-caption-band {
+    position: absolute; left: 0; right: 0; bottom: 9%; height: 22%;
+    background: linear-gradient(0deg, rgba(8,12,18,.88), transparent);
+  }
+  .b-progress { position: absolute; left: 0; bottom: 9%; height: 2px; background: #c9a24b; width: 46%; }
+
+  /* ---- C 知识口播 ---- */
+  .bg-c {
+    background:
+      radial-gradient(100% 80% at 80% 15%, rgba(120, 170, 255, .35), transparent 60%),
+      linear-gradient(170deg, #eef2f8 0%, #d8e2f0 55%, #c2d2e8 100%);
+  }
+  .c-header {
+    position: absolute; top: 5%; left: 6%; right: 6%;
+    background: #1e3a8a; color: #fff; border-radius: 12px;
+    padding: 10px 14px; font-size: 14px; font-weight: 800;
+    box-shadow: 0 10px 24px rgba(30,58,138,.3);
+  }
+  .c-header small { display: block; font-size: 9px; font-weight: 500; opacity: .8; letter-spacing: 2px; margin-top: 2px; }
+  .c-step {
+    position: absolute; left: 6%; top: 24%;
+    background: #fff; border-radius: 10px; padding: 7px 12px;
+    font-size: 12px; font-weight: 800; color: #1e3a8a;
+    box-shadow: 0 8px 18px rgba(30,58,138,.18);
+    display: flex; align-items: center; gap: 7px;
+  }
+  .c-step i {
+    width: 20px; height: 20px; border-radius: 50%; background: #2563eb; color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-style: normal;
+  }
+  .c-panel {
+    position: absolute; left: 6%; right: 6%; top: 33%; bottom: 22%;
+    background: rgba(255,255,255,.72); border-radius: 16px;
+    border: 1px solid rgba(255,255,255,.9);
+    box-shadow: 0 18px 40px rgba(31,54,103,.18);
+  }
+  .c-panel .bullet {
+    position: absolute; left: 12px; right: 12px; height: 12px; border-radius: 6px;
+    background: rgba(30,58,138,.12);
+  }
+  .c-panel .bullet.b1 { top: 18%; width: 74%; }
+  .c-panel .bullet.b2 { top: 34%; width: 58%; }
+  .c-panel .bullet.b3 { top: 50%; width: 66%; }
+  .c-mark {
+    position: absolute; right: -10px; top: 28%;
+    background: #ffd400; color: #7a4f00; font-size: 10px; font-weight: 900;
+    padding: 3px 10px; border-radius: 20px; transform: rotate(6deg);
+    box-shadow: 0 6px 14px rgba(0,0,0,.18);
+  }
+  .c-sub {
+    position: relative; margin: 0 8% 12%; background: #fff; border-radius: 12px;
+    padding: 11px 14px; text-align: center;
+    font-size: 16px; font-weight: 800; color: #17233b; line-height: 1.5;
+    box-shadow: 0 12px 28px rgba(20,40,90,.22);
+  }
+  .c-sub .hl {
+    background: linear-gradient(180deg, transparent 58%, #ffe066 58%);
+    padding: 0 2px;
+  }
+  .c-sub .blue { color: #2563eb; }
+
+  /* ---- D 温暖故事 ---- */
+  .bg-d {
+    background:
+      radial-gradient(110% 90% at 30% 25%, rgba(255, 196, 120, .5), transparent 62%),
+      linear-gradient(165deg, #8c5a34 0%, #b07c4d 42%, #4d2f1a 100%);
+  }
+  .d-window {
+    position: absolute; left: 12%; top: 16%; width: 76%; height: 38%;
+    background: linear-gradient(180deg, rgba(255,225,180,.75), rgba(255,190,130,.35));
+    border-radius: 10px; box-shadow: 0 22px 50px rgba(60,30,10,.4);
+    border: 6px solid rgba(90,55,30,.6);
+  }
+  .d-grain {
+    position: absolute; inset: 0; opacity: .5; mix-blend-mode: overlay;
+    background-image: repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 1px, transparent 1px 3px);
+  }
+  .d-vig {
+    position: absolute; inset: 0;
+    background: radial-gradient(100% 100% at 50% 45%, transparent 55%, rgba(40,18,6,.55));
+  }
+  .d-quote {
+    position: relative; margin: 0 10% 10%; text-align: center;
+  }
+  .d-quote .mark {
+    font-family: Georgia, serif; font-size: 34px; color: rgba(255,235,205,.85);
+    line-height: .6;
+  }
+  .d-quote .cn {
+    font-family: "Kaiti SC", "STKaiti", "Songti SC", serif;
+    font-size: 17px; color: #fff7ec; letter-spacing: 3px; line-height: 1.9;
+    text-shadow: 0 3px 14px rgba(50,22,6,.6);
+  }
+  .d-quote .en {
+    margin-top: 8px; font-size: 8.5px; letter-spacing: 2px;
+    color: rgba(255,235,210,.7); font-style: italic;
+  }
+  .d-sep { width: 42px; height: 1px; background: rgba(255,235,210,.6); margin: 9px auto 0; }
+
+  /* 说明脚注 */
+  .note {
+    margin-top: 26px; background: #14171d; border: 1px solid #23262e;
+    border-radius: 14px; padding: 18px 20px; font-size: 12.5px;
+    color: #a8afb9; line-height: 2;
+  }
+  .note b { color: #e8eaed; }
+  .note .num { color: #6ea8ff; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<h1>高级视频模板 · 视觉方向稿</h1>
+<div class="sub">目标：从"素材 + 字幕"升级为<b style="color:#e8eaed">真人剪辑感</b> —— 花字动画、卡点运镜、包装元素、调色质感、音效点缀，全部模板化，客户选模板一键生成。</div>
+
+<div class="strip">
+  <div class="chip"><b>① 花字字幕</b> 关键词高亮 · 弹入动画 · 描边/色块</div>
+  <div class="chip"><b>② 卡点剪辑</b> 切点对齐 BGM 节拍 · 镜头时长有变化</div>
+  <div class="chip"><b>③ 运镜</b> 慢推拉 / 冲击变焦 / Ken Burns</div>
+  <div class="chip"><b>④ 包装</b> Hook 标题 · 贴纸标注 · 片尾 CTA 卡</div>
+  <div class="chip"><b>⑤ 质感</b> 调色 · 颗粒 · 暗角 · 转场音效</div>
+</div>
+
+<div class="row">
+  <!-- 模板 A -->
+  <div class="card">
+    <h2>A｜爆款种草<span class="tag" style="background:#ff3b30;color:#fff">最吸睛</span></h2>
+    <div class="desc">电商/到店转化风。红黄撞色大字报、价格贴纸、箭头标注、快切卡点，3 秒 Hook 抓眼球，适合装修案例、促销、探店。</div>
+    <div class="phone">
+      <div class="grade bg-a">
+        <div class="a-product"></div>
+        <div class="a-hook">装修别再被坑了！看完省 2 万</div>
+        <div class="a-beat">
+          <i style="height:10px"></i><i style="height:18px"></i><i style="height:8px"></i><i style="height:16px"></i>
+        </div>
+        <div class="a-arrow"></div>
+        <div class="a-price"><span class="old">¥399/㎡</span><span class="now">¥199</span></div>
+        <div class="a-sub">全包只要 <span class="kw">199</span> 一平<br>还送 <span class="pop">全屋设计</span></div>
+      </div>
+    </div>
+    <div class="label">
+      <span class="fx">色块花字弹入</span><span class="fx">冲击变焦</span>
+      <span class="fx">快切卡点</span><span class="fx">价格贴纸</span>
+      <span class="fx">箭头标注</span><span class="fx">Flash 转场</span>
+    </div>
+  </div>
+
+  <!-- 模板 B -->
+  <div class="card">
+    <h2>B｜品牌大片<span class="tag" style="background:#c9a24b;color:#241a05">最有质感</span></h2>
+    <div class="desc">电影感企业片。宽银幕黑边、衬线标题、低饱和冷调、缓慢运镜、金色细节线，适合企业宣传、品牌案例、高端服务。</div>
+    <div class="phone">
+      <div class="grade bg-b">
+        <div class="b-bldg"></div>
+        <div class="b-caption-band"></div>
+        <div class="b-kicker">CASE · 2026</div>
+        <div class="b-title">匠 造 空 间</div>
+        <div class="b-line l"></div><div class="b-line r"></div>
+        <div class="b-sub">
+          <div class="cn">十二年，只做好一件事</div>
+          <div class="en">Twelve years, one craft</div>
+        </div>
+        <div class="b-progress"></div>
+        <div class="bar top"></div><div class="bar bottom"></div>
+      </div>
+    </div>
+    <div class="label">
+      <span class="fx">宽银幕遮幅</span><span class="fx">衬线字幕条</span>
+      <span class="fx">慢推运镜</span><span class="fx">胶片冷调</span>
+      <span class="fx">淡入淡出</span><span class="fx">片名卡</span>
+    </div>
+  </div>
+
+  <!-- 模板 C -->
+  <div class="card">
+    <h2>C｜知识干货<span class="tag" style="background:#2563eb;color:#fff">最清晰</span></h2>
+    <div class="desc">干货教程风。常驻标题条、步骤序号、要点面板、荧光笔划重点，信息密度高但不乱，适合知识科普、攻略、避坑指南。</div>
+    <div class="phone">
+      <div class="grade bg-c">
+        <div class="c-header">装修预算怎么分配？<small>BUDGET GUIDE · 3 分钟讲清</small></div>
+        <div class="c-step"><i>1</i>硬装占 40%</div>
+        <div class="c-panel">
+          <div class="bullet b1"></div>
+          <div class="bullet b2"></div>
+          <div class="bullet b3"></div>
+          <div class="c-mark">重点！</div>
+        </div>
+        <div class="c-sub">记住 <span class="blue">431 原则</span>：<br><span class="hl">4 成硬装 · 3 成软装</span></div>
+      </div>
+    </div>
+    <div class="label">
+      <span class="fx">常驻标题条</span><span class="fx">序号贴纸</span>
+      <span class="fx">荧光笔高亮</span><span class="fx">卡片弹出</span>
+      <span class="fx">要点面板</span><span class="fx">推入转场</span>
+    </div>
+  </div>
+
+  <!-- 模板 D -->
+  <div class="card">
+    <h2>D｜温暖故事<span class="tag" style="background:#e8b888;color:#40260e">最动人</span></h2>
+    <div class="desc">情感叙事风。暖色胶片调、颗粒暗角、楷体金句、双语小字、轻柔淡入，看完有情绪余味，适合客户故事、品牌历程、家的故事。</div>
+    <div class="phone">
+      <div class="grade bg-d">
+        <div class="d-window"></div>
+        <div class="d-grain"></div>
+        <div class="d-vig"></div>
+        <div class="d-quote">
+          <div class="mark">“</div>
+          <div class="cn">把房子交给我们<br>把时间留给家人</div>
+          <div class="d-sep"></div>
+          <div class="en">Leave the house to us, the time to family</div>
+        </div>
+      </div>
+    </div>
+    <div class="label">
+      <span class="fx">胶片暖调</span><span class="fx">颗粒 + 暗角</span>
+      <span class="fx">楷体金句</span><span class="fx">双语字幕</span>
+      <span class="fx">慢推 + 轻摇</span><span class="fx">钢琴 BGM</span>
+    </div>
+  </div>
+</div>
+
+<div class="note">
+  <b>实现要点（对应渲染管线）：</b>
+  <span class="num">①</span> 字幕引擎升级为花字引擎（关键词高亮、描边、色块、弹入/打字机动画）——解决"字幕不好看"，见效最快；
+  <span class="num">②</span> 卡点切镜 + 冲击变焦/慢推运镜——"剪辑感"的核心；
+  <span class="num">③</span> 模板包装层（Hook 标题卡、贴纸、标注、片尾 CTA）——模板辨识度；
+  <span class="num">④</span> 调色 + 转场/重音音效——质感和节奏的最后一层。
+  每个模板 = 上述能力的一组<b>预设组合</b>（文案风格 + 字幕样式 + 运镜 + 转场 + 包装 + 调色 + BGM 风格），客户选模板后自动套用，高级设置仍可微调。
+</div>
+
+</body>
+</html>

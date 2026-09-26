@@ -109,6 +109,12 @@ class VideoParams(BaseModel):
     # 本地商家档案关联，仅用于作品归属与再次生成时恢复选择；
     # Worker 不依赖该字段正确执行。
     merchant_profile_id: Optional[str] = None
+    # 创建页辅助元数据（稳定业务 ID），随参数快照保存并在再次生成时恢复；
+    # 同样不参与 Worker 执行。
+    industry_template: Optional[str] = None
+    creation_style: Optional[str] = None
+    subtitle_template: Optional[str] = None
+    voice_template: Optional[str] = None
     video_aspect: Optional[VideoAspect] = VideoAspect.portrait.value
     video_fit_mode: VideoFitMode = VideoFitMode.cover
     video_concat_mode: Optional[VideoConcatMode] = VideoConcatMode.random.value
@@ -133,7 +139,8 @@ class VideoParams(BaseModel):
     voice_rate: Optional[float] = 1.0
     bgm_type: Optional[str] = "random"
     bgm_file: Optional[str] = ""
-    bgm_volume: Optional[float] = 0.2
+    # BGM 是衬底音乐，默认音量保持克制，避免抢人声与画面。
+    bgm_volume: Optional[float] = 0.15
     # 视频配乐供应商共用提示词，WebUI 新任务统一写入该字段。保留下面的
     # Sonilo 专用字段以兼容旧任务记录和现有 CLI 参数。
     video_music_prompt: str = Field(default="", max_length=2000)

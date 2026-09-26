@@ -448,12 +448,14 @@ class TestVideoService(unittest.TestCase):
 
     def test_preprocess_video_rejects_material_outside_local_videos(self):
         """
-        local 素材路径来自 API 参数，不能允许任意绝对路径进入 MoviePy。
-        这里验证非 local_videos 白名单目录内的路径会被跳过，避免任意文件读取。
+        local 素材路径来自 API 参数，只能来自授权来源（上传暂存目录或素材
+        中心索引）。这里隔离素材索引后验证未登记的任意绝对路径会被跳过，
+        避免任意文件读取。
         """
         m = MaterialInfo(provider="local", url=self.test_img_path)
 
-        materials = vd.preprocess_video([m], clip_duration=4)
+        with patch.object(vd, "_indexed_local_material_paths", return_value=set()):
+            materials = vd.preprocess_video([m], clip_duration=4)
 
         self.assertEqual(materials, [])
 

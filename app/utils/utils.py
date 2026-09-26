@@ -91,7 +91,14 @@ def root_dir():
 
 
 def storage_dir(sub_dir: str = "", create: bool = False):
-    d = os.path.join(root_dir(), "storage")
+    # 发行版通过 INZIR_STORAGE_DIR 把数据目录指向用户可见位置（如
+    # ~/Documents/引知智影/storage），避免打包进 .app 后随升级丢失。
+    # 未设置时保持开发期默认：项目根下的 storage/。
+    override = str(os.environ.get("INZIR_STORAGE_DIR", "") or "").strip()
+    if override:
+        d = os.path.abspath(os.path.expanduser(override))
+    else:
+        d = os.path.join(root_dir(), "storage")
     if sub_dir:
         d = os.path.join(d, sub_dir)
     if create and not os.path.exists(d):

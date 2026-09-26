@@ -18,6 +18,7 @@ LOG_RECORD_FORMAT = (
 # 用于收集 WebUI 日志的临时 sink 也会被删除。
 _terminal_handler_id: int | None = 0
 _terminal_handler_lock = threading.RLock()
+_file_handler_id: int | None = None
 
 
 def _project_relative_path(file_path):
@@ -86,3 +87,25 @@ def configure_terminal_logger(sink, level: str, colorize: bool = True) -> int:
             colorize=colorize,
         )
         return _terminal_handler_id
+
+
+def configure_file_logger(log_dir: str, level: str = "DEBUG") -> int | None:
+    """追加持久化文件日志（供诊断包导出），重复调用只保留一个 handler。
+
+    日志文件随大小轮转并限量保留，避免长时间运行占满磁盘。诊断导出前由
+    ``diagnostics`` 统一脱敏，密钥不会进入日志文件之外的任何产物。
+    """
+    global _file_handler_id
+    with _terminal_handler_lock:
+        if _file_handler_id is not None:
+            return _file_handler_id
+        os.makedirs(log_dir, exist_ok=True)
+        _file_handler_id = logger.add(
+            os.path.join(log_dir, "inzir-video.log"),
+            level=level,
+            format=format_log_record,
+            rotation="5 MB",
+            retention=3,
+            encoding="utf-8",
+        )
+        return _file_handler_id

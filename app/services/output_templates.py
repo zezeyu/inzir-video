@@ -1,0 +1,162 @@
+"""字幕样式与配音风格模板。
+
+把专业参数打包成用户可理解的效果选择（如“醒目大字”“专业解说”），解决
+默认字幕观感平淡的问题。模板映射到统一 VideoParams 的既有字段，选择后
+仍可在高级设置微调；模板 ID 作为辅助创建元数据随参数快照保存并支持恢复。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class SubtitleTemplate:
+    id: str
+    name_key: str
+    params: dict = field(default_factory=dict)  # VideoParams 字幕相关字段
+
+
+@dataclass(frozen=True)
+class VoiceTemplate:
+    id: str
+    name_key: str
+    voice_name: str
+    voice_rate: float
+    voice_volume: float
+    tts_server: str = "azure-tts-v1"
+
+
+SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
+    "classic": SubtitleTemplate(
+        id="classic",
+        name_key="Subtitle Template Classic",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiNormal.ttc",
+            "subtitle_position": "bottom",
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "none",
+            "text_fore_color": "#FFFFFF",
+            "font_size": 42,
+            "stroke_color": "#000000",
+            "stroke_width": 1.0,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+        },
+    ),
+    "bold_pop": SubtitleTemplate(
+        id="bold_pop",
+        name_key="Subtitle Template Bold Pop",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiBold.ttc",
+            "subtitle_position": "two_thirds_bottom",
+            "subtitle_display_mode": "word_by_word",
+            "subtitle_animation": "pop_spring",
+            "text_fore_color": "#FFFFFF",
+            "font_size": 52,
+            "stroke_color": "#1A1A1A",
+            "stroke_width": 2.0,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+        },
+    ),
+    "knowledge": SubtitleTemplate(
+        id="knowledge",
+        name_key="Subtitle Template Knowledge",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiNormal.ttc",
+            "subtitle_position": "bottom",
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "none",
+            "text_fore_color": "#FFFFFF",
+            "font_size": 44,
+            "stroke_color": "#000000",
+            "stroke_width": 0.5,
+            "text_background_color": "#000000",
+            "rounded_subtitle_background": True,
+        },
+    ),
+    "emotional": SubtitleTemplate(
+        id="emotional",
+        name_key="Subtitle Template Emotional",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "STHeitiLight.ttc",
+            "subtitle_position": "center",
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "none",
+            "text_fore_color": "#F7F2E9",
+            "font_size": 36,
+            "stroke_color": "#000000",
+            "stroke_width": 0.5,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+        },
+    ),
+    "marketing": SubtitleTemplate(
+        id="marketing",
+        name_key="Subtitle Template Marketing",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiBold.ttc",
+            "subtitle_position": "two_thirds_bottom",
+            "subtitle_display_mode": "word_by_word",
+            "subtitle_animation": "pop_spring",
+            "text_fore_color": "#FFFFFF",
+            "font_size": 48,
+            "stroke_color": "#E60023",
+            "stroke_width": 1.5,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+        },
+    ),
+}
+
+VOICE_TEMPLATES: dict[str, VoiceTemplate] = {
+    "friendly_owner": VoiceTemplate(
+        id="friendly_owner",
+        name_key="Voice Template Friendly Owner",
+        voice_name="zh-CN-XiaoxiaoNeural-Female",
+        voice_rate=1.1,
+        voice_volume=1.0,
+    ),
+    "pro_narrator": VoiceTemplate(
+        id="pro_narrator",
+        name_key="Voice Template Pro Narrator",
+        voice_name="zh-CN-YunyangNeural-Male",
+        voice_rate=1.0,
+        voice_volume=1.0,
+    ),
+    "energetic_seeding": VoiceTemplate(
+        id="energetic_seeding",
+        name_key="Voice Template Energetic",
+        voice_name="zh-CN-XiaoyiNeural-Female",
+        voice_rate=1.2,
+        voice_volume=1.2,
+    ),
+    "calm_boss": VoiceTemplate(
+        id="calm_boss",
+        name_key="Voice Template Calm Boss",
+        voice_name="zh-CN-YunjianNeural-Male",
+        voice_rate=0.9,
+        voice_volume=1.0,
+    ),
+}
+
+DEFAULT_SUBTITLE_TEMPLATE_ID = "classic"
+DEFAULT_VOICE_TEMPLATE_ID = "friendly_owner"
+
+
+def get_subtitle_template(template_id: str | None) -> SubtitleTemplate:
+    """按模板 ID 返回字幕模板；未知 ID 回退经典字幕。"""
+    key = str(template_id or "").strip().lower()
+    return SUBTITLE_TEMPLATES.get(key, SUBTITLE_TEMPLATES[DEFAULT_SUBTITLE_TEMPLATE_ID])
+
+
+def get_voice_template(template_id: str | None) -> VoiceTemplate:
+    """按模板 ID 返回配音模板；未知 ID 回退亲切店主。"""
+    key = str(template_id or "").strip().lower()
+    return VOICE_TEMPLATES.get(key, VOICE_TEMPLATES[DEFAULT_VOICE_TEMPLATE_ID])

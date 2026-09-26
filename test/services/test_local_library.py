@@ -12,6 +12,7 @@ from app.services.local_library import (
     build_work_restore_params,
     combine_script_requirements,
     default_database_path,
+    import_local_folder,
     record_generated_works,
 )
 
@@ -297,6 +298,22 @@ def test_removing_work_index_keeps_video_file(tmp_path):
     assert video_path.is_file()
 
 
+def test_rename_local_work_updates_title_and_rejects_blank(tmp_path):
+    library = LocalLibrary(tmp_path / "library.db")
+    video_path = _write_fake_video(tmp_path)
+    work = library.upsert_local_work(_work_draft(video_path))
+
+    renamed = library.rename_local_work(work.id, "  春季焕新精选  ")
+    assert renamed is not None
+    assert renamed.title == "春季焕新精选"
+    assert renamed.updated_at >= work.updated_at
+    assert renamed.script == work.script
+
+    with pytest.raises(ValueError, match="must not be empty"):
+        library.rename_local_work(work.id, "   ")
+    assert library.rename_local_work("missing", "新标题") is None
+
+
 def test_record_generated_works_keeps_only_successful_versions(tmp_path):
     library = LocalLibrary(tmp_path / "library.db")
     merchant = library.create_merchant_profile(_draft())
@@ -362,7 +379,12 @@ def test_build_work_restore_params_returns_full_video_params(tmp_path):
     work = library.upsert_local_work(
         _work_draft(
             video_path,
-            params={"video_subject": "主题", "video_count": 3},
+            params={
+                "video_subject": "主题",
+                "video_count": 3,
+                "industry_template": "renovation",
+                "creation_style": "cinematic",
+            },
         )
     )
 
@@ -371,6 +393,8 @@ def test_build_work_restore_params_returns_full_video_params(tmp_path):
     assert restored["video_subject"] == "主题"
     assert restored["video_count"] == 3
     assert restored["video_script"] == "这是一条视频文案。"
+    assert restored["industry_template"] == "renovation"
+    assert restored["creation_style"] == "cinematic"
 
 
 def test_build_work_restore_params_rejects_broken_snapshot(tmp_path):
@@ -381,3 +405,68 @@ def test_build_work_restore_params_rejects_broken_snapshot(tmp_path):
     )
 
     assert build_work_restore_params(work) is None
+
+
+def test_import_local_folder_indexes_media_and_skips_duplicates(tmp_path):
+    library = LocalLibrary(tmp_path / "library.db")
+    merchant = library.create_merchant_profile(_draft())
+    media_root = tmp_path / "media"
+    media_root.mkdir()
+    (media_root / "clip.mp4").write_bytes(b"fake-mp4")
+    (media_root / "photo.JPG").write_bytes(b"fake-jpg")
+    (media_root / "notes.txt").write_text("x", encoding="utf-8")
+    nested = media_root / "nested"
+    nested.mkdir()
+    (nested / "clip2.mp4").write_bytes(b"fake-mp4")
+
+    results = import_local_folder(
+        str(media_root),
+        library=library,
+        merchant_profile_id=merchant.id,
+        tags="门店, 自拍",
+        license_note="自有素材",
+    )
+    assert len(results["imported"]) == 3
+    assert results["skipped"] == []
+    assert results["unsupported"] == 1
+
+    assets = library.list_local_assets(merchant_profile_id=merchant.id)
+    assert len(assets) == 3
+    assert all(asset.tags == ["门店", "自拍"] for asset in assets)
+
+    # 重复导入只跳过，不产生重复索引。
+    second = import_local_folder(str(media_root), library=library)
+    assert second["imported"] == []
+    assert len(second["skipped"]) == 3
+    assert len(library.list_local_assets()) == 3
+
+
+def test_import_local_folder_respects_non_recursive_and_missing_folder(tmp_path):
+    library = LocalLibrary(tmp_path / "library.db")
+    media_root = tmp_path / "media"
+    media_root.mkdir()
+    (media_root / "clip.mp4").write_bytes(b"fake-mp4")
+    nested = media_root / "nested"
+    nested.mkdir()
+    (nested / "clip2.mp4").write_bytes(b"fake-mp4")
+
+    results = import_local_folder(str(media_root), library=library, recursive=False)
+    assert len(results["imported"]) == 1
+
+    with pytest.raises(ValueError, match="folder does not exist"):
+        import_local_folder(str(tmp_path / "missing"), library=library)
+    with pytest.raises(ValueError, match="folder does not exist"):
+        import_local_folder("", library=library)
+
+
+def test_storage_dir_override_redirects_release_data_directory(tmp_path, monkeypatch):
+    """发行版数据目录通过 INZIR_STORAGE_DIR 重定向，开发期默认不变。"""
+    from app.utils import utils
+
+    monkeypatch.setenv("INZIR_STORAGE_DIR", str(tmp_path / "user-data"))
+    redirected = utils.storage_dir("tasks", create=True)
+    assert str(tmp_path / "user-data" / "tasks") == redirected
+    assert (tmp_path / "user-data" / "tasks").is_dir()
+
+    monkeypatch.delenv("INZIR_STORAGE_DIR")
+    assert utils.storage_dir().startswith(utils.root_dir())

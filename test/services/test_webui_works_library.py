@@ -35,6 +35,8 @@ def test_works_library_dialog_supports_preview_download_and_regenerate(
         video_subject="春季焕新",
         video_script="这是一条视频文案。",
         merchant_profile_id=merchant.id,
+        industry_template="renovation",
+        creation_style="cinematic",
     )
     works = record_generated_works(
         task_id="works-app-task",
@@ -72,6 +74,7 @@ def test_works_library_dialog_supports_preview_download_and_regenerate(
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
         assert [str(item.value) for item in app.exception] == []
 
@@ -84,8 +87,26 @@ def test_works_library_dialog_supports_preview_download_and_regenerate(
         assert "春季焕新" in rendered_text
         assert "江城汽车托运" in rendered_text
 
+        # 改名：独立弹窗保存后回到作品库并立即展示新标题。
+        _widget_by_key(app.button, "rename_work").click().run()
+        assert [str(item.value) for item in app.exception] == []
+        _widget_by_key(app.text_input, "work_rename_title_input").set_value(
+            "改名后的作品"
+        ).run()
+        _widget_by_key(app.button, "work_rename_save_button").click().run()
+        assert [str(item.value) for item in app.exception] == []
+        renamed = library.get_local_work(works[0].id)
+        assert renamed is not None
+        assert renamed.title == "改名后的作品"
+        renamed_text = "\n".join(
+            str(getattr(item, "value", ""))
+            for item in list(app.markdown) + list(app.caption)
+        )
+        assert "改名后的作品" in renamed_text
+
         _widget_by_key(app.button, "regenerate_work").click().run()
         assert [str(item.value) for item in app.exception] == []
         assert app.session_state["video_subject"] == "春季焕新"
         assert app.session_state["video_script"] == "这是一条视频文案。"
         assert app.session_state["selected_merchant_profile_id"] == merchant.id
+        assert app.session_state["creation_style"] == "cinematic"

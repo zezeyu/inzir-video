@@ -952,6 +952,10 @@ SOCIAL_PLATFORMS = {
     "youtube_shorts": {"title_max": 100, "caption_max": 5000, "hashtag_count": 3},
     "instagram_reels": {"title_max": 125, "caption_max": 2200, "hashtag_count": 8},
     "facebook_reels": {"title_max": 125, "caption_max": 2200, "hashtag_count": 5},
+    # 国内平台按各自标题/正文习惯取保守上限；小红书标题短、话题多。
+    "douyin": {"title_max": 50, "caption_max": 1000, "hashtag_count": 5},
+    "xiaohongshu": {"title_max": 20, "caption_max": 1000, "hashtag_count": 8},
+    "wechat_channels": {"title_max": 30, "caption_max": 1000, "hashtag_count": 5},
 }
 DEFAULT_SOCIAL_PLATFORM = "tiktok"
 DEFAULT_SOCIAL_LANGUAGE = "auto"
@@ -964,6 +968,9 @@ SOCIAL_PLATFORM_LABELS = {
     "youtube_shorts": "YouTube Shorts",
     "instagram_reels": "Instagram Reels",
     "facebook_reels": "Facebook Reels",
+    "douyin": "抖音",
+    "xiaohongshu": "小红书",
+    "wechat_channels": "视频号",
 }
 
 # LLM 不可用时的通用兜底标签。这里故意不绑定某个国家或语种，保证 API
@@ -1090,6 +1097,7 @@ Write engaging publishing metadata for a short video that will be posted on {lab
 4. "caption": an engaging description that ends with a call to action, at most {spec["caption_max"]} characters. Do not put hashtags inside the caption.
 5. "hashtags": a JSON array of exactly {spec["hashtag_count"]} strings. Each must start with "#", contain no spaces, and be relevant to the topic and to {label}.
 6. {language_instruction}
+7. Do not invent prices, credentials, guarantees or case data. Avoid absolute superlatives such as "best" or "number one".
 
 ## Output Example
 {{"title":"...","caption":"...","hashtags":["#example","#video"]}}

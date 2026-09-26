@@ -26,6 +26,7 @@ def _new_app():
     # timeout above that one-time startup cost so targeted runs do not flake.
     app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
     app.session_state["ui_language"] = "en"
+    app.session_state["current_page"] = "create"
     app.run()
     assert [str(item.value) for item in app.exception] == []
     return app
@@ -264,7 +265,7 @@ def test_reusable_generation_settings_survive_a_new_webui_session():
         } == {
             "subtitle_enabled": True,
             "stroke_color": "#000000",
-            "stroke_width": 1.5,
+            "stroke_width": 1.0,
         }
 
 
@@ -333,7 +334,7 @@ def test_invalid_saved_generation_settings_fall_back_without_breaking_webui():
     assert _widget_by_key(app.selectbox, "bgm_volume_select").value == 0.2
     assert _widget_by_key(app.checkbox, "subtitle_enabled_checkbox").value is False
     assert _widget_by_key(app.color_picker, "stroke_color_picker").value == "#000000"
-    assert _widget_by_key(app.slider, "stroke_width_slider").value == 1.5
+    assert _widget_by_key(app.slider, "stroke_width_slider").value == 1.0
     assert app.session_state["loomloom_candidate_count"] == 1
     assert app.session_state["loomloom_script_duration_seconds"] == 600
     assert app.session_state["loomloom_video_scene_count"] == 1

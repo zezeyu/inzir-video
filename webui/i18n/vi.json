@@ -437,6 +437,25 @@
     "OFox Upstream Vendor Help": "Nhà cung cấp thượng nguồn phục vụ việc tạo video OFox. BytePlus (quốc tế) là mặc định với chính sách nội dung nhất quán; Volcano Engine là nhà cung cấp Trung Quốc đại lục; Tự động để gateway OFox cân bằng tải giữa các nhà cung cấp.",
     "OFox Vendor BytePlus": "BytePlus (quốc tế, mặc định)",
     "OFox Vendor Volcengine": "Volcano Engine (Trung Quốc đại lục)",
-    "OFox Vendor Auto": "Tự động (gateway cân bằng tải)"
+    "OFox Vendor Auto": "Tự động (gateway cân bằng tải)",
+    "Sidebar Tagline": "Making videos, the easy way",
+    "Sidebar Plan Hint": "Current plan: Pro",
+    "Home Greeting Morning": "Good morning! What shall we make today?",
+    "Home Greeting Noon": "Good afternoon! What shall we make today?",
+    "Home Greeting Afternoon": "Good afternoon! What shall we make today?",
+    "Home Greeting Evening": "Good evening! What shall we make today?",
+    "Home Quick Create": "Make a new video",
+    "Home Quick Create Hint": "Five simple steps, just follow the prompts",
+    "Home Quick Works": "See what's done",
+    "Home Quick Works Hint": "All your finished videos live here",
+    "Home Quick Shops": "Complete your shop profile",
+    "Home Quick Shops Hint": "The more you fill in, the more it sounds like your shop",
+    "Home In Progress": "In the making",
+    "Home Task Running Hint": "Almost done — feel free to do other things",
+    "Home No Running Task": "Nothing in the making right now",
+    "Home Recent Works": "Recent works",
+    "Home Go Works": "Go to My Works",
+    "Home No Works Yet": "No works yet — make your first one",
+    "Shops Page Hint": "Fill in your shop profile so videos sound like your business"
   }
 }

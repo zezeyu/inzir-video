@@ -1,0 +1,83 @@
+#!/bin/bash
+# 引知智影 macOS 销售版构建：内嵌 Python 运行时 + 依赖 + FFmpeg 的自包含 .app
+# 客户无需安装 Python/FFmpeg/依赖；双击即用。
+#
+# 策略：python-build-standalone（可重定位）+ pip --target 装入自带 site-packages
+#      + 静态 FFmpeg。避开 PyInstaller 打包 Streamlit 的资源收集问题。
+# 用法：bash packaging/macos/build_bundle.sh
+set -euo pipefail
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+PROJECT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
+CACHE_DIR="$PROJECT_DIR/packaging/macos/.cache"
+APP_NAME="引知智影"
+APP_PATH="$PROJECT_DIR/dist/$APP_NAME.app"
+STAGE="$APP_PATH/Contents/Resources"
+
+PY_VERSION="3.11.13"
+PY_RELEASE="20251016"
+PY_TARBALL="cpython-${PY_VERSION}+${PY_RELEASE}-aarch64-apple-darwin-install_only_stripped.tar.gz"
+PY_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PY_RELEASE}/${PY_TARBALL}"
+FFMPEG_URL="https://evermeet.cx/ffmpeg/getrelease/zip"
+
+log() { echo "[bundle] $*"; }
+
+mkdir -p "$CACHE_DIR"
+rm -rf "$APP_PATH"
+mkdir -p "$STAGE"
+
+# 1) Python 运行时（可重定位：直接用 uv 管理的 python-build-standalone）
+UV_PY_SRC="$HOME/.local/share/uv/python/cpython-3.11-macos-aarch64-none"
+if [ ! -d "$UV_PY_SRC" ]; then
+  log "本机缺少 uv 管理的 CPython 3.11，执行 uv python install 3.11 ..."
+  uv python install 3.11
+fi
+log "复制 Python 运行时（python-build-standalone）..."
+cp -R "$UV_PY_SRC" "$STAGE/runtime"
+
+# 2) 静态 FFmpeg
+if [ ! -f "$CACHE_DIR/ffmpeg.zip" ]; then
+  log "下载静态 FFmpeg..."
+  curl -L --fail -o "$CACHE_DIR/ffmpeg.zip" "$FFMPEG_URL"
+fi
+mkdir -p "$STAGE/bin"
+unzip -o -q "$CACHE_DIR/ffmpeg.zip" -d "$STAGE/bin"
+chmod +x "$STAGE/bin/ffmpeg"
+
+# 3) 依赖安装进自带 site-packages
+log "安装 Python 依赖（首次约 3-8 分钟）..."
+"$STAGE/runtime/bin/python3" -m pip install --no-cache-dir --disable-pip-version-check \
+  --target "$STAGE/runtime/lib/python3.11/site-packages" \
+  -r "$PROJECT_DIR/requirements.txt"
+
+# 4) 项目代码与资源
+log "复制项目代码与资源..."
+cp -R "$PROJECT_DIR/app" "$STAGE/app"
+cp -R "$PROJECT_DIR/webui" "$STAGE/webui"
+cp -R "$PROJECT_DIR/resource" "$STAGE/resource"
+cp "$PROJECT_DIR/requirements.txt" "$STAGE/requirements.txt"
+[ -f "$STAGE/config.toml" ] || cp "$PROJECT_DIR/config.example.toml" "$STAGE/config.toml"
+
+# 5) 启动器（bundle 内自包含：自带 python + 自带 ffmpeg + 用户数据目录）
+sed \
+  -e "s|@PROJECT_DIR@|$STAGE|g" \
+  -e "s|@PYTHON_BIN@|$STAGE/runtime/bin/python3|g" \
+  "$SCRIPT_DIR/bundle_launcher.template.sh" > "$SCRIPT_DIR/.bundle_launcher.sh"
+
+# 6) AppleScript .app 壳
+osacompile -o "$APP_PATH" "$SCRIPT_DIR/launcher.applescript"
+cp "$SCRIPT_DIR/.bundle_launcher.sh" "$APP_PATH/Contents/Resources/launcher.sh"
+chmod +x "$APP_PATH/Contents/Resources/launcher.sh"
+rm -f "$SCRIPT_DIR/.bundle_launcher.sh"
+
+/usr/libexec/PlistBuddy -c "Set :CFBundleName $APP_NAME" \
+  "$APP_PATH/Contents/Info.plist" 2>/dev/null || \
+/usr/libexec/PlistBuddy -c "Add :CFBundleName string $APP_NAME" \
+  "$APP_PATH/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.inzir.video" \
+  "$APP_PATH/Contents/Info.plist" 2>/dev/null || \
+/usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.inzir.video" \
+  "$APP_PATH/Contents/Info.plist"
+
+SIZE=$(du -sh "$APP_PATH" | cut -f1)
+log "构建完成：$APP_PATH（$SIZE）"

@@ -437,6 +437,25 @@
     "OFox Upstream Vendor Help": "OFox 영상 생성에 사용할 업스트림 공급사입니다. BytePlus(국제)가 기본값으로 콘텐츠 정책이 일관됩니다. Volcano Engine은 중국 본토 공급사이며, 자동은 OFox 게이트웨이가 공급사 간 부하를 분산합니다.",
     "OFox Vendor BytePlus": "BytePlus (국제, 기본값)",
     "OFox Vendor Volcengine": "Volcano Engine (중국 본토)",
-    "OFox Vendor Auto": "자동 (게이트웨이 부하 분산)"
+    "OFox Vendor Auto": "자동 (게이트웨이 부하 분산)",
+    "Sidebar Tagline": "Making videos, the easy way",
+    "Sidebar Plan Hint": "Current plan: Pro",
+    "Home Greeting Morning": "Good morning! What shall we make today?",
+    "Home Greeting Noon": "Good afternoon! What shall we make today?",
+    "Home Greeting Afternoon": "Good afternoon! What shall we make today?",
+    "Home Greeting Evening": "Good evening! What shall we make today?",
+    "Home Quick Create": "Make a new video",
+    "Home Quick Create Hint": "Five simple steps, just follow the prompts",
+    "Home Quick Works": "See what's done",
+    "Home Quick Works Hint": "All your finished videos live here",
+    "Home Quick Shops": "Complete your shop profile",
+    "Home Quick Shops Hint": "The more you fill in, the more it sounds like your shop",
+    "Home In Progress": "In the making",
+    "Home Task Running Hint": "Almost done — feel free to do other things",
+    "Home No Running Task": "Nothing in the making right now",
+    "Home Recent Works": "Recent works",
+    "Home Go Works": "Go to My Works",
+    "Home No Works Yet": "No works yet — make your first one",
+    "Shops Page Hint": "Fill in your shop profile so videos sound like your business"
   }
 }

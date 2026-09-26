@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>引知智影 · 桌面客户端原型 v2</title>
+<style>
+:root{
+  --accent:#2563EB; --accent-soft:#EAF1FF; --accent-deep:#1D4FD7;
+  --ink:#1E2430; --muted:#6B7280; --line:#EDEFF5;
+  --bg:#F4F6FB; --card:#FFFFFF;
+  --radius:20px; --radius-s:14px;
+  --shadow:0 6px 24px rgba(35,55,110,.07);
+  --shadow-lift:0 12px 32px rgba(35,55,110,.12);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--bg); color:var(--ink); font-size:15px; line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+/* ===== 桌面窗口 ===== */
+.window{max-width:1240px;margin:24px auto;background:var(--bg);border-radius:16px;
+  box-shadow:0 24px 64px rgba(30,50,90,.16);overflow:hidden;border:1px solid rgba(30,50,90,.08)}
+.titlebar{height:44px;display:flex;align-items:center;padding:0 16px;gap:8px;
+  background:#FBFCFE;border-bottom:1px solid var(--line)}
+.dot{width:12px;height:12px;border-radius:50%}
+.dot.r{background:#FF5F57}.dot.y{background:#FEBC2E}.dot.g{background:#28C840}
+.titlebar .app-name{flex:1;text-align:center;font-size:13px;color:var(--muted);font-weight:500}
+
+.layout{display:grid;grid-template-columns:216px 1fr;min-height:760px}
+
+/* ===== 侧边导航（无 emoji，线性图标 + 文字） ===== */
+.sidebar{background:#fff;border-right:1px solid var(--line);padding:28px 16px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 26px}
+.brand .logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#2563EB,#5B8DF6);
+  display:flex;align-items:center;justify-content:center}
+.brand .name{font-size:17px;font-weight:700;letter-spacing:.5px}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav-item{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;
+  color:var(--muted);cursor:pointer;font-size:15px;font-weight:500;transition:.18s;border:none;background:none;width:100%;text-align:left}
+.nav-item:hover{background:#F3F6FF;color:var(--accent)}
+.nav-item.active{background:var(--accent-soft);color:var(--accent-deep);font-weight:600}
+.nav-item svg{width:20px;height:20px;flex-shrink:0}
+.nav-badge{margin-left:auto;background:#FF6B5E;color:#fff;font-size:11px;border-radius:10px;padding:1px 7px;font-weight:600}
+.side-foot{margin-top:auto;padding:14px 10px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.side-foot .plan{color:var(--accent-deep);font-weight:600}
+
+/* ===== 主区域 ===== */
+.main{padding:36px 42px 56px;position:relative;overflow:hidden}
+.blob{position:absolute;border-radius:50%;filter:blur(60px);opacity:.5;pointer-events:none}
+.blob.b1{width:380px;height:380px;background:#DCE8FF;top:-140px;right:-120px}
+.blob.b2{width:300px;height:300px;background:#FFE9DF;bottom:-120px;left:-100px}
+.screen{display:none;position:relative;z-index:1}
+.screen.show{display:block;animation:fade .25s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+.page-title{font-size:26px;font-weight:700;letter-spacing:.5px}
+.page-sub{color:var(--muted);margin-top:6px;font-size:15px}
+.section-title{font-size:17px;font-weight:650;margin:32px 0 16px}
+
+/* ===== 卡片 ===== */
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:24px}
+.card-hover:hover{box-shadow:var(--shadow-lift);transform:translateY(-2px);transition:.2s}
+
+/* ===== 首页 ===== */
+.hero{background:linear-gradient(120deg,#2563EB 0%,#4E86F2 55%,#7BA8F8 100%);
+  border-radius:24px;padding:38px 40px;color:#fff;position:relative;overflow:hidden}
+.hero h1{font-size:28px;font-weight:700;letter-spacing:1px}
+.hero p{margin:10px 0 24px;opacity:.92;font-size:15.5px}
+.hero .btn-primary{background:#fff;color:var(--accent-deep);border:none;border-radius:14px;
+  padding:14px 34px;font-size:16px;font-weight:650;cursor:pointer;box-shadow:0 8px 20px rgba(20,40,90,.22)}
+.hero .btn-primary:hover{transform:translateY(-1px)}
+.hero .deco{position:absolute;right:-30px;top:-30px;width:260px;height:260px;border-radius:50%;
+  background:rgba(255,255,255,.12)}
+.hero .deco2{position:absolute;right:110px;bottom:-70px;width:170px;height:170px;border-radius:50%;
+  background:rgba(255,255,255,.10)}
+
+.quick-row{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.quick{background:#fff;border-radius:18px;padding:22px 24px;box-shadow:var(--shadow);cursor:pointer;transition:.2s;border:1px solid transparent}
+.quick:hover{border-color:#C9DBFF;box-shadow:var(--shadow-lift)}
+.quick .q-ic{width:44px;height:44px;border-radius:13px;display:flex;align-items:center;justify-content:center;margin-bottom:14px}
+.quick h3{font-size:16px;font-weight:650}
+.quick p{font-size:13px;color:var(--muted);margin-top:4px}
+
+.progress-card{display:flex;align-items:center;gap:18px}
+.thumb{width:118px;height:74px;border-radius:12px;flex-shrink:0;
+  background:linear-gradient(135deg,#B7CDF7,#DCE8FF)}
+.progress-card .info{flex:1}
+.progress-card .name{font-weight:600;font-size:15.5px}
+.bar{height:8px;border-radius:8px;background:#EDF1FA;margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;width:62%;border-radius:8px;background:linear-gradient(90deg,#2563EB,#6FA0F7)}
+.pct{font-size:13px;color:var(--muted);margin-top:6px}
+
+/* ===== 向导（做视频） ===== */
+.steps{display:flex;gap:8px;margin:26px 0 30px}
+.step{flex:1;text-align:center;font-size:13.5px;color:var(--muted);position:relative;padding-top:26px}
+.step::before{content:attr(data-n);position:absolute;top:0;left:50%;transform:translateX(-50%);
+  width:22px;height:22px;border-radius:50%;background:#E4E9F4;color:#fff;font-size:12px;
+  display:flex;align-items:center;justify-content:center;font-weight:600}
+.step.done::before{background:#9DBBF5}
+.step.now{color:var(--accent-deep);font-weight:650}
+.step.now::before{background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+
+.pick-row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.pick{border:2px solid var(--line);border-radius:16px;padding:20px 22px;cursor:pointer;transition:.18s;background:#fff}
+.pick:hover{border-color:#B9D0FA}
+.pick.sel{border-color:var(--accent);background:var(--accent-soft)}
+.pick .t{font-weight:650;font-size:15.5px;display:flex;align-items:center;gap:8px}
+.pick .d{font-size:13px;color:var(--muted);margin-top:4px}
+.auto-tag{display:inline-block;background:#E7F6EC;color:#2E9E5B;font-size:12px;
+  border-radius:8px;padding:2px 10px;font-weight:600;margin-top:10px}
+
+.big-input{width:100%;border:2px solid var(--line);border-radius:16px;padding:18px 20px;
+  font-size:15.5px;font-family:inherit;resize:vertical;min-height:130px;outline:none;transition:.18s;background:#fff}
+.big-input:focus{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.hint{font-size:13px;color:var(--muted);margin-top:10px;display:flex;align-items:center;gap:6px}
+.btn-ghost{background:#fff;border:1.5px solid #C9DBFF;color:var(--accent-deep);border-radius:12px;
+  padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer;margin-top:14px}
+.btn-ghost:hover{background:var(--accent-soft)}
+
+.style-row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.style-card{border:2px solid var(--line);border-radius:16px;overflow:hidden;cursor:pointer;transition:.18s;background:#fff}
+.style-card:hover{border-color:#B9D0FA}
+.style-card.sel{border-color:var(--accent)}
+.style-card .cover{height:86px;display:flex;align-items:center;justify-content:center;color:#fff;
+  font-size:15px;font-weight:650;letter-spacing:2px}
+.style-card .meta{padding:12px 14px}
+.style-card .meta .t{font-weight:650;font-size:14.5px}
+.style-card .meta .d{font-size:12px;color:var(--muted);margin-top:2px}
+
+.voice-row{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.voice{border:2px solid var(--line);border-radius:16px;padding:18px;display:flex;align-items:center;
+  gap:12px;cursor:pointer;transition:.18s;background:#fff}
+.voice:hover{border-color:#B9D0FA}
+.voice.sel{border-color:var(--accent);background:var(--accent-soft)}
+.voice .av{width:40px;height:40px;border-radius:50%;flex-shrink:0}
+.voice .t{font-weight:650;font-size:14.5px}
+.voice .d{font-size:12px;color:var(--muted)}
+.play{margin-left:auto;width:32px;height:32px;border-radius:50%;background:var(--accent-soft);
+  display:flex;align-items:center;justify-content:center}
+
+.sub-row{display:flex;gap:14px;margin-top:14px}
+.sub-style{flex:1;border:2px solid var(--line);border-radius:14px;overflow:hidden;cursor:pointer;transition:.18s;background:#fff}
+.sub-style.sel{border-color:var(--accent)}
+.sub-style .demo{height:64px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:10px}
+.sub-style .lbl{padding:8px 12px;font-size:13px;font-weight:600;text-align:center}
+.sub-white{background:linear-gradient(160deg,#3A4A6B,#5A6E96)}
+.sub-stroke{background:linear-gradient(160deg,#7A8CB8,#A7B6D8)}
+.sub-bottom{background:linear-gradient(160deg,#2C3A55,#46587C)}
+
+.summary-row{display:flex;justify-content:space-between;padding:14px 4px;border-bottom:1px solid var(--line);font-size:15px}
+.summary-row:last-child{border:none}
+.summary-row .k{color:var(--muted)}
+.summary-row .v{font-weight:600}
+
+.wizard-foot{display:flex;justify-content:space-between;margin-top:32px}
+.btn-back{background:#fff;border:1.5px solid var(--line);border-radius:13px;padding:13px 30px;
+  font-size:15px;font-weight:600;color:var(--muted);cursor:pointer}
+.btn-next{background:var(--accent);color:#fff;border:none;border-radius:13px;padding:13px 38px;
+  font-size:15.5px;font-weight:650;cursor:pointer;box-shadow:0 8px 20px rgba(37,99,235,.3)}
+.btn-next:hover{background:var(--accent-deep)}
+.btn-big{width:100%;background:var(--accent);color:#fff;border:none;border-radius:16px;
+  padding:18px;font-size:17px;font-weight:700;cursor:pointer;box-shadow:0 10px 26px rgba(37,99,235,.32)}
+
+/* ===== 作品库 ===== */
+.filter-row{display:flex;gap:10px;margin:22px 0}
+.chip{padding:8px 18px;border-radius:12px;background:#fff;border:1.5px solid var(--line);
+  font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer}
+.chip.sel{background:var(--accent);color:#fff;border-color:var(--accent)}
+.works{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.work{background:#fff;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);transition:.2s;cursor:pointer}
+.work:hover{box-shadow:var(--shadow-lift);transform:translateY(-3px)}
+.work .cover{height:150px;position:relative;display:flex;align-items:center;justify-content:center}
+.work .cover .dur{position:absolute;right:10px;bottom:10px;background:rgba(20,30,50,.65);color:#fff;
+  font-size:11.5px;border-radius:7px;padding:2px 8px}
+.work .cover .status{position:absolute;left:10px;top:10px;font-size:11.5px;border-radius:7px;
+  padding:3px 10px;font-weight:600}
+.st-done{background:#E7F6EC;color:#2E9E5B}
+.st-run{background:#FFF3E0;color:#D9822B}
+.work .body{padding:16px 18px}
+.work .body .t{font-weight:650;font-size:15px;display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden;min-height:48px}
+.work .body .time{font-size:12px;color:var(--muted);margin-top:8px}
+.work .acts{display:flex;gap:8px;padding:0 18px 18px}
+.mini-btn{flex:1;padding:9px 0;border-radius:10px;font-size:13px;font-weight:600;text-align:center;cursor:pointer}
+.mini-main{background:var(--accent-soft);color:var(--accent-deep)}
+.mini-plain{background:#F3F5FA;color:var(--muted)}
+
+/* ===== 素材 / 店铺 ===== */
+.drop{border:2.5px dashed #C6D5F2;border-radius:18px;padding:44px;text-align:center;background:#FAFCFF}
+.drop .t{font-size:16px;font-weight:650;color:var(--accent-deep)}
+.drop .d{font-size:13px;color:var(--muted);margin-top:6px}
+.tab-row{display:flex;gap:8px;margin:20px 0}
+.grid-asset{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:18px}
+.asset{border-radius:14px;overflow:hidden;background:#fff;box-shadow:var(--shadow)}
+.asset .ph{height:104px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:600}
+.asset .nm{padding:10px 12px;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asset .dt{padding:0 12px 12px;font-size:11.5px;color:var(--muted)}
+
+.shop-row{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.shop{border:2px solid var(--line);border-radius:18px;padding:24px;background:#fff;cursor:pointer;transition:.18s}
+.shop:hover{border-color:#B9D0FA}
+.shop.sel{border-color:var(--accent);background:var(--accent-soft)}
+.shop .t{font-size:17px;font-weight:700}
+.shop .d{font-size:13.5px;color:var(--muted);margin-top:6px}
+.shop .lines{margin-top:12px;font-size:13px;color:var(--muted);line-height:1.9}
+.add-shop{border:2.5px dashed #C6D5F2;border-radius:18px;display:flex;align-items:center;
+  justify-content:center;flex-direction:column;cursor:pointer;color:var(--accent-deep);min-height:170px;gap:10px}
+.add-shop .plus{width:46px;height:46px;border-radius:50%;background:var(--accent-soft);
+  display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:300}
+
+/* ===== 设置 ===== */
+.set-item{display:flex;align-items:center;justify-content:space-between;padding:18px 4px;border-bottom:1px solid var(--line)}
+.set-item:last-child{border:none}
+.set-item .t{font-weight:600;font-size:15px}
+.set-item .d{font-size:12.5px;color:var(--muted);margin-top:2px}
+.switch{width:46px;height:26px;border-radius:13px;background:#D8DFEC;position:relative;cursor:pointer}
+.switch.on{background:var(--accent)}
+.switch i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.18s}
+.switch.on i{left:23px}
+.chev{color:#C2C9D8;font-size:18px}
+
+/* 发布弹窗 */
+.mask{display:none;position:fixed;inset:0;background:rgba(25,35,60,.42);z-index:50;
+  align-items:center;justify-content:center}
+.mask.show{display:flex}
+.modal{background:#fff;border-radius:22px;padding:32px;width:440px;box-shadow:0 30px 80px rgba(20,35,70,.3)}
+.modal h2{font-size:20px;font-weight:700}
+.modal p{color:var(--muted);font-size:14px;margin-top:8px}
+.publish-target{display:flex;gap:10px;margin:20px 0}
+.pt{flex:1;border:2px solid var(--line);border-radius:14px;padding:14px 0;text-align:center;
+  font-size:13.5px;font-weight:650;cursor:pointer}
+.pt.sel{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-deep)}
+.modal .btn-big{padding:15px;font-size:15.5px}
+
+/* ===== v2 · 启动 / 激活 ===== */
+.launch{display:none;position:fixed;inset:0;z-index:80;
+  background:linear-gradient(160deg,#EAF1FF 0%,#FDF4EC 55%,#F4F6FB 100%);
+  align-items:center;justify-content:center}
+.launch.show{display:flex;animation:fade .3s ease}
+.launch-card{width:470px;background:#fff;border-radius:26px;padding:46px 46px 38px;text-align:center;
+  box-shadow:0 30px 80px rgba(20,35,70,.18)}
+.launch .logo-big{width:76px;height:76px;border-radius:22px;margin:0 auto 20px;
+  background:linear-gradient(135deg,#2563EB,#5B8DF6);display:flex;align-items:center;justify-content:center}
+.launch h1{font-size:23px;font-weight:700;letter-spacing:.5px}
+.launch .sub{color:var(--muted);margin-top:10px;font-size:14px;line-height:1.8}
+.code-input{width:100%;border:2px solid var(--line);border-radius:16px;padding:18px 20px;
+  font-size:17px;font-weight:600;letter-spacing:3px;text-align:center;outline:none;
+  margin-top:28px;font-family:inherit;background:#FBFCFE;transition:.18s}
+.code-input:focus{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft);background:#fff}
+.link-btn{background:none;border:none;color:var(--accent-deep);font-size:14px;font-weight:600;
+  cursor:pointer;margin-top:20px;padding:6px 10px;border-radius:10px}
+.link-btn:hover{background:var(--accent-soft);text-decoration:none}
+
+/* ===== v2 · 作品详情 ===== */
+.back-link{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13.5px;
+  font-weight:600;cursor:pointer;background:none;border:none;padding:6px 12px;border-radius:10px;margin-bottom:14px}
+.back-link:hover{background:#EDF2FD;color:var(--accent-deep)}
+.detail-wrap{display:grid;grid-template-columns:1.3fr 1fr;gap:22px;margin-top:22px;align-items:start}
+.preview{border-radius:22px;min-height:360px;display:flex;align-items:center;justify-content:center;
+  position:relative;overflow:hidden}
+.preview .play-big{width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.92);
+  display:flex;align-items:center;justify-content:center;box-shadow:0 14px 32px rgba(20,35,70,.25)}
+.preview .dur{position:absolute;right:14px;bottom:14px;background:rgba(20,30,50,.65);color:#fff;
+  font-size:12px;border-radius:8px;padding:3px 10px}
+.detail-title{font-size:19px;font-weight:700;margin-top:18px;line-height:1.6}
+.detail-meta{color:var(--muted);font-size:13px;margin-top:6px}
+.detail-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
+.btn-solid{background:var(--accent);color:#fff;border:none;border-radius:14px;padding:15px 18px;
+  font-size:15.5px;font-weight:650;cursor:pointer;box-shadow:0 8px 20px rgba(37,99,235,.28)}
+.btn-solid:hover{background:var(--accent-deep);transform:translateY(-1px)}
+.btn-soft{background:var(--accent-soft);color:var(--accent-deep);border:none;border-radius:14px;
+  padding:15px 18px;font-size:15px;font-weight:650;cursor:pointer}
+.btn-soft:hover{background:#DDE9FF}
+.btn-plain{background:#F3F5FA;color:var(--muted);border:none;border-radius:14px;
+  padding:15px 18px;font-size:15px;font-weight:650;cursor:pointer}
+.btn-plain:hover{background:#E9EDF6;color:var(--ink)}
+.copy-text{background:#FAFBFE;border:1.5px solid var(--line);border-radius:14px;padding:16px 18px;
+  font-size:14.5px;line-height:2;color:#3B4557}
+.topic{color:var(--accent-deep);font-weight:600}
+.copy-row{display:flex;justify-content:flex-end;margin-top:14px}
+
+/* ===== v2 · 空状态 ===== */
+.empty{padding:64px 20px 70px;text-align:center}
+.empty .art{width:210px;height:150px;margin:0 auto 28px}
+.empty h2{font-size:21px;font-weight:700}
+.empty p{color:var(--muted);margin:12px 0 30px;font-size:14.5px;line-height:1.9}
+.empty .btn-solid{padding:16px 46px;font-size:16.5px;border-radius:16px}
+
+/* ===== v2 · 没做好（失败）卡片 ===== */
+.st-fail{background:#FDECEC;color:#C9564B}
+.work.fail .cover{background:linear-gradient(150deg,#E7D6D2,#F3E6E2)}
+.fail-note{font-size:12.5px;color:#C9564B;background:#FDECEC;border-radius:9px;
+  padding:6px 10px;margin-top:10px;line-height:1.6}
+.retry-btn{flex:1;padding:9px 0;border-radius:10px;font-size:13px;font-weight:650;text-align:center;
+  cursor:pointer;background:#FDECEC;color:#C9564B}
+.retry-btn:hover{background:#F9DCDC}
+
+/* ===== v2 · 添加店铺表单 ===== */
+.form-card{margin-top:22px}
+.field{margin-bottom:20px}
+.field label{display:block;font-size:14.5px;font-weight:650;margin-bottom:9px}
+.field input{width:100%;border:2px solid var(--line);border-radius:14px;padding:15px 17px;
+  font-size:15.5px;font-family:inherit;outline:none;background:#fff;transition:.18s}
+.field input:focus{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.field .tip{font-size:12.5px;color:var(--muted);margin-top:7px}
+.form-ok{display:none;margin-top:18px;background:#F1FBF4;border:1.5px solid #CBE9D4;
+  border-radius:16px;padding:20px 22px}
+.form-ok.show{display:block;animation:fade .25s ease}
+.form-ok .t{font-weight:700;font-size:15.5px;color:#2E9E5B}
+.form-ok .d{font-size:13px;color:var(--muted);margin-top:6px;line-height:1.8}
+
+/* ===== v2 · 帮我想几句（候选） ===== */
+.modal.wide{width:540px}
+.idea{border:2px solid var(--line);border-radius:16px;padding:16px 18px;margin-top:12px;
+  display:flex;align-items:center;gap:16px;transition:.18s;background:#fff}
+.idea:hover{border-color:#B9D0FA;box-shadow:var(--shadow)}
+.idea .txt{flex:1;font-size:14.5px;line-height:1.9;color:#3B4557}
+.idea .use{background:var(--accent-soft);color:var(--accent-deep);border:none;border-radius:11px;
+  padding:10px 18px;font-size:13.5px;font-weight:650;cursor:pointer;white-space:nowrap}
+.idea .use:hover{background:#DDE9FF}
+
+/* ===== v2 · 我的套餐 ===== */
+.plan-card{background:linear-gradient(120deg,#2563EB 0%,#4E86F2 55%,#7BA8F8 100%);
+  border-radius:24px;padding:36px 40px;color:#fff;position:relative;overflow:hidden}
+.plan-card .deco{position:absolute;right:-30px;top:-40px;width:230px;height:230px;
+  border-radius:50%;background:rgba(255,255,255,.12)}
+.plan-card .deco2{position:absolute;right:120px;bottom:-80px;width:160px;height:160px;
+  border-radius:50%;background:rgba(255,255,255,.10)}
+.plan-card .tag-line{display:inline-block;background:rgba(255,255,255,.2);border-radius:9px;
+  padding:4px 14px;font-size:13px;font-weight:600}
+.plan-card h2{font-size:25px;font-weight:700;margin-top:14px;letter-spacing:.5px}
+.plan-card .num{font-size:42px;font-weight:800;margin-top:16px;line-height:1.2}
+.plan-card .num small{font-size:17px;font-weight:600;opacity:.9}
+.plan-card .exp{opacity:.92;font-size:14px;margin-top:10px}
+.plan-list{margin-top:22px}
+.plan-item{display:flex;align-items:center;gap:14px;padding:16px 4px;border-bottom:1px solid var(--line)}
+.plan-item:last-child{border:none}
+.plan-item .tick{width:26px;height:26px;border-radius:50%;background:#E7F6EC;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center}
+.plan-item .t{font-weight:600;font-size:15px}
+.plan-item .d{font-size:12.5px;color:var(--muted);margin-top:2px}
+.note-card{margin-top:22px;background:#FFF9F2;border:1.5px solid #F5E3CB;border-radius:18px;
+  padding:20px 24px;display:flex;gap:14px;align-items:flex-start}
+.note-card .ic{width:38px;height:38px;border-radius:11px;background:#FFEDD6;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center}
+.note-card .t{font-weight:650;font-size:15px}
+.note-card .d{font-size:13px;color:#8A6D45;margin-top:5px;line-height:1.9}
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar">
+    <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+    <div class="app-name">引知智影</div>
+    <div style="width:52px"></div>
+  </div>
+
+  <div class="layout">
+    <!-- ================= 侧边栏 ================= -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M9 7.5v9l8-4.5-8-4.5z" fill="#fff"/></svg>
+        </div>
+        <div class="name">引知智影</div>
+      </div>
+      <nav class="nav">
+        <button class="nav-item active" data-s="home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/></svg>
+          首页
+        </button>
+        <button class="nav-item" data-s="create">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5L10 9.5z" fill="currentColor" stroke="none"/></svg>
+          做视频
+        </button>
+        <button class="nav-item" data-s="works">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>
+          我的作品
+          <span class="nav-badge">1</span>
+        </button>
+        <button class="nav-item" data-s="assets">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8l4-4h8l4 4v10a2 2 0 01-2 2H6a2 2 0 01-2-2V8z"/><circle cx="12" cy="13" r="3.2"/></svg>
+          我的素材
+        </button>
+        <button class="nav-item" data-s="shops">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9l2-5h12l2 5"/><path d="M5 9v10h14V9"/><path d="M9 19v-6h6v6"/></svg>
+          我的店铺
+        </button>
+        <button class="nav-item" data-s="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
+          设置
+        </button>
+      </nav>
+      <div class="side-foot">
+        <div>当前套餐：<span class="plan">专业版</span></div>
+        <div>本月还能做 86 条视频</div>
+      </div>
+    </aside>
+
+    <!-- ================= 主内容 ================= -->
+    <main class="main">
+      <div class="blob b1"></div>
+      <div class="blob b2"></div>
+
+      <!-- ========== 首页 ========== -->
+      <section class="screen show" id="s-home">
+        <div class="hero">
+          <div class="deco"></div><div class="deco2"></div>
+          <h1>下午好，今天想做点什么？</h1>
+          <p>告诉我你的店铺和想说的内容，剩下的交给我。</p>
+          <button class="btn-primary" onclick="go('create')">开始做视频</button>
+        </div>
+
+        <div class="section-title">快速开始</div>
+        <div class="quick-row">
+          <div class="quick card-hover" onclick="go('create')">
+            <div class="q-ic" style="background:#EAF1FF">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+            </div>
+            <h3>做一条新视频</h3>
+            <p>五步就好，全程跟着提示走</p>
+          </div>
+          <div class="quick card-hover" onclick="go('works')">
+            <div class="q-ic" style="background:#FFF1E8">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E8813C" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+            </div>
+            <h3>看看做到哪了</h3>
+            <p>1 条视频正在制作中</p>
+          </div>
+          <div class="quick card-hover" onclick="go('shops')">
+            <div class="q-ic" style="background:#E9F7EE">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2E9E5B" stroke-width="1.8"><path d="M4 9l2-5h12l2 5"/><path d="M5 9v10h14V9"/></svg>
+            </div>
+            <h3>完善店铺资料</h3>
+            <p>填得越全，视频越像你的店</p>
+          </div>
+        </div>
+
+        <div class="section-title">正在制作</div>
+        <div class="card progress-card">
+          <div class="thumb"></div>
+          <div class="info">
+            <div class="name">五一轿车托运 · 武汉到全国</div>
+            <div class="bar"><i></i></div>
+            <div class="pct">快好了 · 还要大约 1 分钟</div>
+          </div>
+          <button class="btn-ghost" style="margin:0" onclick="go('works')">去看看</button>
+        </div>
+
+        <div class="section-title">最近的作品</div>
+        <div class="works">
+          <div class="work" onclick="openDetail()">
+            <div class="cover" style="background:linear-gradient(150deg,#6E8FD9,#A9C0F0)">
+              <span class="status st-done">已完成</span><span class="dur">00:28</span>
+            </div>
+            <div class="body"><div class="t">老房改造前后对比，72平小两居变敞亮</div>
+              <div class="time">昨天 18:42</div></div>
+            <div class="acts"><div class="mini-btn mini-main">发出去</div><div class="mini-btn mini-plain">保存到电脑</div></div>
+          </div>
+          <div class="work">
+            <div class="cover" style="background:linear-gradient(150deg,#D98A6E,#F0B79A)">
+              <span class="status st-done">已完成</span><span class="dur">00:32</span>
+            </div>
+            <div class="body"><div class="t">新车托运怎么收费？3分钟讲明白</div>
+              <div class="time">9月24日</div></div>
+            <div class="acts"><div class="mini-btn mini-main">发出去</div><div class="mini-btn mini-plain">再做一条</div></div>
+          </div>
+          <div class="work">
+            <div class="cover" style="background:linear-gradient(150deg,#6EAF9A,#A5D3C1)">
+              <span class="status st-done">已完成</span><span class="dur">00:25</span>
+            </div>
+            <div class="body"><div class="t">水电验收这3个坑，90%的业主都踩过</div>
+              <div class="time">9月23日</div></div>
+            <div class="acts"><div class="mini-btn mini-main">发出去</div><div class="mini-btn mini-plain">保存到电脑</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 做视频（五步向导） ========== -->
+      <section class="screen" id="s-create">
+        <div class="page-title">做一条新视频</div>
+        <div class="page-sub">跟着五步走，大约 3 分钟就能开始制作</div>
+
+        <div class="steps">
+          <div class="step now" data-n="1">选店铺</div>
+          <div class="step" data-n="2">说内容</div>
+          <div class="step" data-n="3">挑风格</div>
+          <div class="step" data-n="4">选声音</div>
+          <div class="step" data-n="5">开始做</div>
+        </div>
+
+        <!-- 步骤1 -->
+        <div class="card wizard-step" data-step="1">
+          <div style="font-size:18px;font-weight:700">这条视频是给哪家店做的？</div>
+          <div class="hint" style="margin-bottom:18px">选好店铺，行业门类会自动填好，你不用管</div>
+          <div class="pick-row">
+            <div class="pick sel" onclick="selPick(this)">
+              <div class="t">江城汽车托运</div>
+              <div class="d">武汉 · 全国轿车托运</div>
+              <div class="auto-tag">已自动识别：企业宣传</div>
+            </div>
+            <div class="pick" onclick="selPick(this)">
+              <div class="t">引知装饰</div>
+              <div class="d">武汉 · 老房改造 / 全案装修</div>
+              <div class="auto-tag">已自动识别：装修案例</div>
+            </div>
+          </div>
+          <button class="btn-ghost">＋ 还没有店铺？点这里添加</button>
+        </div>
+
+        <!-- 步骤2 -->
+        <div class="card wizard-step" data-step="2" style="display:none">
+          <div style="font-size:18px;font-weight:700">这条视频想说什么？</div>
+          <div class="hint" style="margin-bottom:14px">用大白话写就行，写个大概意思，我来帮你润色</div>
+          <textarea class="big-input">五一想推轿车托运，武汉发全国，上门取车，想讲一下价格透明、全程有保险</textarea>
+          <button class="btn-ghost" onclick="openIdeas()">✦ 不知道怎么写？帮我想几句</button>
+          <div class="hint">提示：写上活动、价格、服务范围这些，客户更容易心动</div>
+        </div>
+
+        <!-- 步骤3 -->
+        <div class="card wizard-step" data-step="3" style="display:none">
+          <div style="font-size:18px;font-weight:700">想要什么感觉？</div>
+          <div class="hint" style="margin-bottom:18px">选一个风格，画面和节奏都会跟着变</div>
+          <div class="style-row">
+            <div class="style-card sel" onclick="selPick(this)">
+              <div class="cover" style="background:linear-gradient(150deg,#4B6CB7,#8AA6DC)">简洁专业</div>
+              <div class="meta"><div class="t">简洁专业</div><div class="d">干净利落，适合讲服务</div></div>
+            </div>
+            <div class="style-card" onclick="selPick(this)">
+              <div class="cover" style="background:linear-gradient(150deg,#E8933C,#F5BE7E)">轻快活力</div>
+              <div class="meta"><div class="t">轻快活力</div><div class="d">节奏快，适合活动促销</div></div>
+            </div>
+            <div class="style-card" onclick="selPick(this)">
+              <div class="cover" style="background:linear-gradient(150deg,#B0765E,#DDA88B)">温暖叙事</div>
+              <div class="meta"><div class="t">温暖叙事</div><div class="d">讲故事的感觉，适合案例</div></div>
+            </div>
+            <div class="style-card" onclick="selPick(this)">
+              <div class="cover" style="background:linear-gradient(150deg,#37475F,#6E829E)">电影质感</div>
+              <div class="meta"><div class="t">电影质感</div><div class="d">大气，适合品牌形象</div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 步骤4 -->
+        <div class="card wizard-step" data-step="4" style="display:none">
+          <div style="font-size:18px;font-weight:700">用谁的声音来念？</div>
+          <div class="hint" style="margin-bottom:16px">点小三角可以先听一下</div>
+          <div class="voice-row">
+            <div class="voice sel" onclick="selPick(this)">
+              <div class="av" style="background:linear-gradient(135deg,#5B8DF6,#8FB4F8)"></div>
+              <div><div class="t">沉稳男声</div><div class="d">可信、有底气</div></div>
+              <div class="play"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#2563EB"/></svg></div>
+            </div>
+            <div class="voice" onclick="selPick(this)">
+              <div class="av" style="background:linear-gradient(135deg,#F09A76,#F6BFA5)"></div>
+              <div><div class="t">温柔女声</div><div class="d">亲切、像朋友聊天</div></div>
+              <div class="play"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#2563EB"/></svg></div>
+            </div>
+            <div class="voice" onclick="selPick(this)">
+              <div class="av" style="background:linear-gradient(135deg,#63B598,#93CFB7)"></div>
+              <div><div class="t">活力女声</div><div class="d">明快、有感染力</div></div>
+              <div class="play"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#2563EB"/></svg></div>
+            </div>
+          </div>
+
+          <div style="font-size:16px;font-weight:650;margin-top:26px">字幕长什么样？</div>
+          <div class="sub-row">
+            <div class="sub-style sel" onclick="selPick(this)">
+              <div class="demo sub-white"><span style="color:#fff;font-size:15px;font-weight:600">干净白字</span></div>
+              <div class="lbl">干净白字</div>
+            </div>
+            <div class="sub-style" onclick="selPick(this)">
+              <div class="demo sub-stroke"><span style="color:#fff;font-size:17px;font-weight:800;text-shadow:0 2px 4px rgba(0,0,0,.45)">大字更清楚</span></div>
+              <div class="lbl">大字更清楚</div>
+            </div>
+            <div class="sub-style" onclick="selPick(this)">
+              <div class="demo sub-bottom"><span style="background:rgba(255,255,255,.92);color:#222;font-size:13px;padding:2px 10px;border-radius:6px">清爽底色条</span></div>
+              <div class="lbl">清爽底色条</div>
+            </div>
+          </div>
+
+          <div style="font-size:16px;font-weight:650;margin-top:26px">背景音乐</div>
+          <div class="filter-row" style="margin:12px 0 0">
+            <div class="chip sel">轻快</div><div class="chip">舒缓</div><div class="chip">大气</div><div class="chip">不要音乐</div>
+          </div>
+        </div>
+
+        <!-- 步骤5 -->
+        <div class="card wizard-step" data-step="5" style="display:none">
+          <div style="font-size:18px;font-weight:700">看一眼，没问题就开始</div>
+          <div style="margin-top:18px">
+            <div class="summary-row"><span class="k">店铺</span><span class="v">江城汽车托运</span></div>
+            <div class="summary-row"><span class="k">想说的内容</span><span class="v">五一轿车托运，武汉发全国，上门取车…</span></div>
+            <div class="summary-row"><span class="k">风格</span><span class="v">简洁专业</span></div>
+            <div class="summary-row"><span class="k">声音</span><span class="v">沉稳男声</span></div>
+            <div class="summary-row"><span class="k">字幕</span><span class="v">干净白字 · 轻快音乐</span></div>
+            <div class="summary-row"><span class="k">时长</span><span class="v">大约 30 秒</span></div>
+          </div>
+          <button class="btn-big" style="margin-top:26px" onclick="go('works')">开始制作</button>
+          <div class="hint" style="justify-content:center;margin-top:12px">制作过程不耽误你干别的，做好了会提醒你</div>
+        </div>
+
+        <div class="wizard-foot">
+          <button class="btn-back" id="btnBack" onclick="stepMove(-1)" style="visibility:hidden">上一步</button>
+          <button class="btn-next" id="btnNext" onclick="stepMove(1)">下一步</button>
+        </div>
+      </section>
+
+      <!-- ========== 我的作品 ========== -->
+      <section class="screen" id="s-works">
+        <div class="page-title">我的作品</div>
+        <div class="page-sub">做好的视频都在这里，可以直接发出去或者保存到电脑</div>
+        <div style="margin-top:12px"><button class="btn-ghost" style="margin-top:0" onclick="go('works-empty')">看看「还没有作品」时是什么样</button></div>
+        <div class="filter-row">
+          <div class="chip sel">全部</div><div class="chip">制作中</div><div class="chip">已完成</div><div class="chip">最近一周</div>
+        </div>
+        <div class="works">
+          <div class="work">
+            <div class="cover" style="background:linear-gradient(150deg,#7A93C2,#B4C6E8)">
+              <span class="status st-run">制作中 62%</span><span class="dur">--:--</span>
+            </div>
+            <div class="body"><div class="t">五一轿车托运 · 武汉到全国</div><div class="time">刚刚</div></div>
+            <div class="acts"><div class="mini-btn mini-plain">再等等</div></div>
+          </div>
+          <div class="work fail">
+            <div class="cover" style="background:linear-gradient(150deg,#E7D6D2,#F3E6E2)">
+              <span class="status st-fail">这条没做好</span>
+            </div>
+            <div class="body"><div class="t">五一轿车托运 · 上门取车篇</div>
+              <div class="time">今天 10:05</div>
+              <div class="fail-note">别急，这条没做好，点右边一键重新做就行</div>
+            </div>
+            <div class="acts"><div class="retry-btn" onclick="go('create')">重新做</div><div class="mini-btn mini-plain" onclick="go('create')">改改再做</div></div>
+          </div>
+          <div class="work" onclick="openDetail()">
+            <div class="cover" style="background:linear-gradient(150deg,#6E8FD9,#A9C0F0)">
+              <span class="status st-done">已完成</span><span class="dur">00:28</span>
+            </div>
+            <div class="body"><div class="t">老房改造前后对比，72平小两居变敞亮</div><div class="time">昨天 18:42</div></div>
+            <div class="acts"><div class="mini-btn mini-main">发出去</div><div class="mini-btn mini-plain">保存到电脑</div></div>
+          </div>
+          <div class="work">
+            <div class="cover" style="background:linear-gradient(150deg,#D98A6E,#F0B79A)">
+              <span class="status st-done">已完成</span><span class="dur">00:32</span>
+            </div>
+            <div class="body"><div class="t">新车托运怎么收费？3分钟讲明白</div><div class="time">9月24日</div></div>
+            <div class="acts"><div class="mini-btn mini-main">发出去</div><div class="mini-btn mini-plain">再做一条</div></div>
+          </div>
+          <div class="work">
+            <div class="cover" style="background:linear-gradient(150deg,#6EAF9A,#A5D3C1)">
+              <span class="status st-done">已完成</span><span class="dur">00:25</span>
+            </div>
+            <div class="body"><div class="t">水电验收这3个坑，90%的业主都踩过</div><div class="time">9月23日</div></div>
+            <div class="acts"><div class="mini-btn mini-main">发出去</div><div class="mini-btn mini-plain">保存到电脑</div></div>
+          </div>
+          <div class="work">
+            <div class="cover" style="background:linear-gradient(150deg,#9B7BC0,#C3A9DE)">
+              <span class="status st-done">已完成</span><span class="dur">00:30</span>
+            </div>
+            <div class="body"><div class="t">全屋定制避坑指南，签合同前必看</div><div class="time">9月21日</div></div>
+            <div class="acts"><div class="mini-btn mini-main">发出去</div><div class="mini-btn mini-plain">再做一条</div></div>
+          </div>
+          <div class="work">
+            <div class="cover" style="background:linear-gradient(150deg,#5E8AAE,#9CBBD6)">
+              <span class="status st-done">已完成</span><span class="dur">00:27</span>
+            </div>
+            <div class="body"><div class="t">轿车托运流程详解，小白也能看懂</div><div class="time">9月20日</div></div>
+            <div class="acts"><div class="mini-btn mini-main">发出去</div><div class="mini-btn mini-plain">保存到电脑</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 我的素材 ========== -->
+      <section class="screen" id="s-assets">
+        <div class="page-title">我的素材</div>
+        <div class="page-sub">你上传的实拍视频、照片和店招，做视频时会自动用上</div>
+        <div style="margin-top:12px"><button class="btn-ghost" style="margin-top:0" onclick="go('assets-empty')">看看「还没有素材」时是什么样</button></div>
+        <div class="tab-row">
+          <div class="chip sel">全部</div><div class="chip">实拍视频</div><div class="chip">照片</div><div class="chip">店招 / Logo</div>
+        </div>
+        <div class="drop">
+          <div class="t">把文件拖进来，或者点这里选择</div>
+          <div class="d">支持手机拍的视频和照片，竖屏更好 · 只保存在你自己的电脑里，不外传</div>
+        </div>
+        <div class="grid-asset">
+          <div class="asset"><div class="ph" style="background:linear-gradient(150deg,#6E8FD9,#A9C0F0)">实拍视频</div><div class="nm">板车装车_01.mp4</div><div class="dt">今天 14:20</div></div>
+          <div class="asset"><div class="ph" style="background:linear-gradient(150deg,#D98A6E,#F0B79A)">实拍视频</div><div class="nm">高速运输_02.mp4</div><div class="dt">今天 14:18</div></div>
+          <div class="asset"><div class="ph" style="background:linear-gradient(150deg,#6EAF9A,#A5D3C1)">照片</div><div class="nm">交付现场.jpg</div><div class="dt">昨天</div></div>
+          <div class="asset"><div class="ph" style="background:linear-gradient(150deg,#9B7BC0,#C3A9DE)">店招</div><div class="nm">江城托运_logo.png</div><div class="dt">9月22日</div></div>
+        </div>
+      </section>
+
+      <!-- ========== 我的店铺 ========== -->
+      <section class="screen" id="s-shops">
+        <div class="page-title">我的店铺</div>
+        <div class="page-sub">填好店铺资料，做出来的视频更像你的生意</div>
+        <div class="shop-row" style="margin-top:24px">
+          <div class="shop sel">
+            <div class="t">江城汽车托运</div>
+            <div class="d">武汉 · 全国轿车托运</div>
+            <div class="lines">
+              服务：上门取车、全国托运、全程保险<br>
+              地址：武汉市东西湖区物流大道 88 号<br>
+              电话：138****6688
+            </div>
+            <div class="auto-tag">行业门类已自动填好：企业宣传</div>
+          </div>
+          <div class="shop">
+            <div class="t">引知装饰</div>
+            <div class="d">武汉 · 老房改造 / 全案装修</div>
+            <div class="lines">
+              服务：老房改造、全案设计、拎包入住<br>
+              地址：武汉市江汉区建设大道 568 号<br>
+              电话：027-8888****
+            </div>
+            <div class="auto-tag">行业门类已自动填好：装修案例</div>
+          </div>
+          <div class="add-shop" onclick="go('shop-form')">
+            <div class="plus">＋</div>
+            <div style="font-weight:650">添加一家店铺</div>
+            <div style="font-size:12.5px;opacity:.75">开店信息填一次，以后一直能用</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 设置 ========== -->
+      <section class="screen" id="s-settings">
+        <div class="page-title">设置</div>
+        <div class="page-sub">都给你调好了，一般不用动</div>
+        <div class="card" style="margin-top:24px">
+          <div class="set-item">
+            <div><div class="t">做好后自动保存到电脑</div><div class="d">保存在「文稿 / 引知智影」文件夹</div></div>
+            <div class="switch on"><i></i></div>
+          </div>
+          <div class="set-item">
+            <div><div class="t">做好了提醒我</div><div class="d">视频做完会弹窗告诉你</div></div>
+            <div class="switch on"><i></i></div>
+          </div>
+          <div class="set-item">
+            <div><div class="t">默认用「沉稳男声」</div><div class="d">做新视频时自动选好这个声音</div></div>
+            <div class="chev">›</div>
+          </div>
+          <div class="set-item" style="cursor:pointer" onclick="go('plan')">
+            <div><div class="t">我的套餐</div><div class="d">专业版 · 本月还能做 86 条</div></div>
+            <div class="chev">›</div>
+          </div>
+          <div class="set-item">
+            <div><div class="t">帮助与反馈</div><div class="d">不会用？点这里找真人客服</div></div>
+            <div class="chev">›</div>
+          </div>
+          <div class="set-item" style="cursor:pointer" onclick="go('activate')">
+            <div><div class="t">退出登录</div><div class="d">退出后回到开机激活那一页</div></div>
+            <div class="chev">›</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 作品详情（v2 新增） ========== -->
+      <section class="screen" id="s-work-detail">
+        <button class="back-link" onclick="go('works')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>
+          回到我的作品
+        </button>
+        <div class="page-title">作品详情</div>
+        <div class="page-sub">这条已经做好了，看看效果，没问题就发出去</div>
+
+        <div class="detail-wrap">
+          <div>
+            <div class="preview" style="background:linear-gradient(150deg,#6E8FD9,#A9C0F0)">
+              <div class="play-big">
+                <svg width="26" height="26" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#2563EB"/></svg>
+              </div>
+              <span class="dur">00:28</span>
+            </div>
+            <div class="detail-title">老房改造前后对比，72平小两居变敞亮</div>
+            <div class="detail-meta">昨天 18:42 做好 · 简洁专业 · 沉稳男声 · 大约 30 秒</div>
+            <div class="detail-actions">
+              <button class="btn-solid" onclick="openPublish()">发出去</button>
+              <button class="btn-soft" onclick="toast('已经保存到你的电脑了')">保存到电脑</button>
+              <button class="btn-plain" onclick="go('create')">再做一条</button>
+              <button class="btn-plain" onclick="toast('已经删掉了，找不回来了哦')">删掉这条</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="font-size:17px;font-weight:700">发布文案</div>
+            <div class="hint" style="margin:8px 0 14px">发视频的时候，把这段话一起贴上去就行</div>
+            <div class="copy-text">
+              72平老房子，改造前挤得转不开身，改造后朋友来了都问是不是换了套房！<br>
+              做旧房改造十几年，我们最懂老房子的毛病：墙面返潮、水管老化、采光不好，都能给你解决。<br>
+              同户型想改造的，评论区扣个 1，发你一份报价参考。
+              <br><span class="topic">#老房改造 #装修避坑 #武汉装修 #小户型改造</span>
+            </div>
+            <div class="copy-row">
+              <button class="btn-soft" onclick="copyText(this)">复制文案</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 我的作品 · 空状态（v2 新增） ========== -->
+      <section class="screen" id="s-works-empty">
+        <div class="page-title">我的作品</div>
+        <div class="page-sub">做好的视频都在这里，可以直接发出去或者保存到电脑</div>
+        <div class="card empty" style="margin-top:24px">
+          <div class="art">
+            <svg width="210" height="150" viewBox="0 0 210 150" fill="none">
+              <rect x="30" y="24" width="150" height="96" rx="16" fill="#EAF1FF" stroke="#B9C7E4" stroke-width="2.5" stroke-dasharray="9 8"/>
+              <circle cx="105" cy="72" r="24" fill="#fff" stroke="#8FB0E8" stroke-width="2.5"/>
+              <path d="M99 62v20l17-10-17-10z" fill="#8FB0E8"/>
+              <path d="M36 132h138" stroke="#D4DEEF" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="52" cy="18" r="3" fill="#B9C7E4"/>
+              <circle cx="162" cy="14" r="4" fill="#B9C7E4"/>
+              <circle cx="184" cy="46" r="3" fill="#B9C7E4"/>
+            </svg>
+          </div>
+          <h2>还没有作品，做第一条吧</h2>
+          <p>跟着五步走，选好店铺、说句想说的话，剩下的交给我。<br>做好了会提醒你，全程大约 3 分钟。</p>
+          <button class="btn-solid" onclick="go('create')">做第一条视频</button>
+          <div style="margin-top:18px"><button class="link-btn" onclick="go('works')">看看有作品时是什么样</button></div>
+        </div>
+      </section>
+
+      <!-- ========== 我的素材 · 空状态（v2 新增） ========== -->
+      <section class="screen" id="s-assets-empty">
+        <div class="page-title">我的素材</div>
+        <div class="page-sub">你上传的实拍视频、照片和店招，做视频时会自动用上</div>
+        <div class="card empty" style="margin-top:24px">
+          <div class="art">
+            <svg width="210" height="150" viewBox="0 0 210 150" fill="none">
+              <rect x="26" y="26" width="158" height="98" rx="18" fill="#FAFCFF" stroke="#B9C7E4" stroke-width="2.5" stroke-dasharray="10 9"/>
+              <path d="M105 88V54" stroke="#8FB0E8" stroke-width="3" stroke-linecap="round"/>
+              <path d="M92 65l13-13 13 13" stroke="#8FB0E8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M78 98h54" stroke="#8FB0E8" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="44" cy="18" r="3" fill="#B9C7E4"/>
+              <circle cx="172" cy="16" r="4" fill="#B9C7E4"/>
+              <circle cx="188" cy="52" r="3" fill="#B9C7E4"/>
+            </svg>
+          </div>
+          <h2>把拍好的视频、照片拖进来</h2>
+          <p>手机拍的就行，竖屏更好。拖到上面这个框里，或者点一下框选文件。<br>只保存在你自己的电脑里，不外传。</p>
+          <button class="btn-solid" onclick="toast('选好文件后会自动传上来')">点这里选文件</button>
+          <div style="margin-top:18px"><button class="link-btn" onclick="go('assets')">看看有素材时是什么样</button></div>
+        </div>
+      </section>
+
+      <!-- ========== 添加店铺表单（v2 新增） ========== -->
+      <section class="screen" id="s-shop-form">
+        <button class="back-link" onclick="go('shops')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>
+          回到我的店铺
+        </button>
+        <div class="page-title">添加一家店铺</div>
+        <div class="page-sub">填一次就行，以后做视频一直能用</div>
+
+        <div class="card form-card" style="max-width:620px">
+          <div class="field">
+            <label>店铺名称</label>
+            <input type="text" placeholder="比如：江城汽车托运">
+            <div class="tip">写招牌上的名字就好</div>
+          </div>
+          <div class="field">
+            <label>做什么的</label>
+            <input type="text" placeholder="比如：全国轿车托运、上门取车">
+            <div class="tip">一两句话说清楚，行业门类我会帮你自动填好</div>
+          </div>
+          <div class="field">
+            <label>服务内容</label>
+            <input type="text" placeholder="比如：上门取车、全国托运、全程保险">
+          </div>
+          <div class="field">
+            <label>地址</label>
+            <input type="text" placeholder="比如：武汉市东西湖区物流大道 88 号">
+          </div>
+          <div class="field">
+            <label>电话</label>
+            <input type="text" placeholder="比如：138****6688">
+            <div class="tip">视频里会念这个号码，客户好找你</div>
+          </div>
+          <button class="btn-big" onclick="submitShop()">保存这家店</button>
+
+          <div class="form-ok" id="shopOk">
+            <div class="t">保存好了</div>
+            <div class="auto-tag" style="margin-top:10px">行业门类已自动填好：企业宣传</div>
+            <div class="d">这家店现在可以用来做视频了，行业门类不用你操心，我会一直帮你填好。</div>
+            <button class="btn-ghost" onclick="go('shops')">回我的店铺看看</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 我的套餐（v2 新增） ========== -->
+      <section class="screen" id="s-plan">
+        <button class="back-link" onclick="go('settings')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>
+          回到设置
+        </button>
+        <div class="page-title">我的套餐</div>
+        <div class="page-sub">你现在用的是专业版，做视频不额外收钱</div>
+
+        <div class="plan-card" style="margin-top:22px">
+          <div class="deco"></div><div class="deco2"></div>
+          <div class="tag-line">当前套餐</div>
+          <h2>专业版</h2>
+          <div class="exp" style="margin-top:18px">本月还能做</div>
+          <div class="num" style="margin-top:2px">86 <small>条视频</small></div>
+          <div class="exp">本月 1 号到现在，已经做了 14 条</div>
+        </div>
+
+        <div class="card plan-list">
+          <div class="plan-item">
+            <div class="tick"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2E9E5B" stroke-width="3"><path d="M5 12.5l5 5L19 7"/></svg></div>
+            <div><div class="t">每月给足 100 条的量</div><div class="d">本月还剩 86 条，用完下个月 1 号重新来</div></div>
+          </div>
+          <div class="plan-item">
+            <div class="tick"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2E9E5B" stroke-width="3"><path d="M5 12.5l5 5L19 7"/></svg></div>
+            <div><div class="t">所有风格和声音随便挑</div><div class="d">四种风格、三种声音都不加钱</div></div>
+          </div>
+          <div class="plan-item">
+            <div class="tick"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2E9E5B" stroke-width="3"><path d="M5 12.5l5 5L19 7"/></svg></div>
+            <div><div class="t">做好了随时保存到电脑</div><div class="d">存多少条都行，不占你的地方</div></div>
+          </div>
+          <div class="plan-item">
+            <div class="tick"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2E9E5B" stroke-width="3"><path d="M5 12.5l5 5L19 7"/></svg></div>
+            <div><div class="t">不会用随时找真人客服</div><div class="d">工作日 9:00 - 21:00，点设置里的「帮助与反馈」就行</div></div>
+          </div>
+        </div>
+
+        <div class="note-card">
+          <div class="ic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D9822B" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5v.5"/></svg>
+          </div>
+          <div>
+            <div class="t">关于钱的事，说明白</div>
+            <div class="d">做视频用的是你自己绑定的 AI 账号，我们不额外收费。套餐里包含的是软件的使用，做多少条视频都不另外收钱。</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- 发布弹窗 -->
+<div class="mask" id="mask">
+  <div class="modal">
+    <h2>发到哪里？</h2>
+    <p>视频和文案会自动复制好，粘贴到平台就能发</p>
+    <div class="publish-target">
+      <div class="pt sel" onclick="selPick(this)">抖音</div>
+      <div class="pt" onclick="selPick(this)">视频号</div>
+      <div class="pt" onclick="selPick(this)">小红书</div>
+    </div>
+    <button class="btn-big" onclick="closePublish()">复制文案，去发布</button>
+    <button class="btn-ghost" style="width:100%;margin-top:12px" onclick="closePublish()">先保存到电脑</button>
+  </div>
+</div>
+
+<!-- 帮我想几句 · 候选弹窗（v2 新增） -->
+<div class="mask" id="ideaMask">
+  <div class="modal wide">
+    <h2>帮你想了 3 句，挑一句顺眼的</h2>
+    <p>点「就用这句」，这句话就会填进上面的框里，还能再改</p>
+    <div style="margin-top:18px">
+      <div class="idea">
+        <div class="txt">五一轿车托运，武汉发全国，上门取车，价格透明、全程有保险，这个假期把车交给我们，你就放心玩。</div>
+        <button class="use" onclick="useIdea(this)">就用这句</button>
+      </div>
+      <div class="idea">
+        <div class="txt">还在为异地用车发愁？武汉到全国轿车托运，上门取车一口价，路上走到哪都能问到哪，踏实。</div>
+        <button class="use" onclick="useIdea(this)">就用这句</button>
+      </div>
+      <div class="idea">
+        <div class="txt">五一想把车带回老家，又怕开长途太累？托运过去更省心：武汉出发、全国直达、全程有保险，比自己开省时省力。</div>
+        <button class="use" onclick="useIdea(this)">就用这句</button>
+      </div>
+    </div>
+    <button class="btn-ghost" style="width:100%;margin-top:18px" onclick="closeIdeas()">先不用，我自己写</button>
+  </div>
+</div>
+
+<!-- 启动 / 激活页（v2 新增） -->
+<div class="launch" id="launch">
+  <div class="launch-card">
+    <div class="logo-big">
+      <svg width="38" height="38" viewBox="0 0 24 24" fill="none"><path d="M9 7.5v9l8-4.5-8-4.5z" fill="#fff"/></svg>
+    </div>
+    <h1>引知智影</h1>
+    <div class="sub">给做生意的你，做视频这件事就交给我<br>输入卡密，开始使用</div>
+    <input class="code-input" type="text" placeholder="XXXX - XXXX - XXXX">
+    <button class="btn-big" style="margin-top:22px" onclick="closeLaunch()">激活，开始使用</button>
+    <div><button class="link-btn" onclick="closeLaunch()">已有账号，直接登录</button></div>
+  </div>
+</div>
+
+<!-- 轻提示 -->
+<div id="toast" style="display:none;position:fixed;left:50%;bottom:46px;transform:translateX(-50%);
+  background:rgba(30,42,66,.92);color:#fff;font-size:14px;font-weight:600;padding:12px 26px;
+  border-radius:14px;z-index:99;box-shadow:0 12px 30px rgba(20,35,70,.3)"></div>
+
+<script>
+const navMap={'work-detail':'works','works-empty':'works','assets-empty':'assets',
+  'shop-form':'shops','plan':'settings','activate':null};
+
+function go(id){
+  if(id==='activate'){openLaunch();return;}
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('show'));
+  const target=document.getElementById('s-'+id);
+  if(target){target.classList.add('show');}
+  const keep = (id in navMap) ? navMap[id] : id;
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.s===keep));
+  window.scrollTo({top:0});
+}
+document.querySelectorAll('.nav-item').forEach(n=>n.onclick=()=>go(n.dataset.s));
+
+let step=1;
+function renderStep(){
+  document.querySelectorAll('.wizard-step').forEach(el=>{
+    el.style.display = (+el.dataset.step===step)?'block':'none';
+  });
+  document.querySelectorAll('.steps .step').forEach((el,i)=>{
+    el.classList.toggle('now', i+1===step);
+    el.classList.toggle('done', i+1<step);
+  });
+  document.getElementById('btnBack').style.visibility = step>1?'visible':'hidden';
+  document.getElementById('btnNext').style.display = step<5?'block':'none';
+}
+function stepMove(d){
+  step=Math.min(5,Math.max(1,step+d));
+  renderStep();
+}
+function selPick(el){
+  const p=el.parentElement;
+  p.querySelectorAll('.pick,.style-card,.voice,.sub-style,.chip,.pt').forEach(x=>x.classList.remove('sel'));
+  el.classList.add('sel');
+}
+
+/* 发布 */
+function openPublish(){document.getElementById('mask').classList.add('show')}
+function closePublish(){document.getElementById('mask').classList.remove('show')}
+
+/* 作品详情 */
+function openDetail(){go('work-detail')}
+
+/* 帮我想几句 */
+function openIdeas(){document.getElementById('ideaMask').classList.add('show')}
+function closeIdeas(){document.getElementById('ideaMask').classList.remove('show')}
+function useIdea(btn){
+  const txt=btn.parentElement.querySelector('.txt').textContent.trim();
+  const box=document.querySelector('#s-create .big-input');
+  if(box){box.value=txt;}
+  closeIdeas();
+  toast('这句话填好了，还能再改');
+}
+
+/* 添加店铺 */
+function submitShop(){
+  document.getElementById('shopOk').classList.add('show');
+  toast('店铺保存好了');
+}
+
+/* 启动 / 激活 */
+function openLaunch(){document.getElementById('launch').classList.add('show')}
+function closeLaunch(){
+  document.getElementById('launch').classList.remove('show');
+  go('home');
+}
+
+/* 复制文案 */
+function copyText(btn){
+  const box=btn.closest('.card').querySelector('.copy-text');
+  const txt=box?box.innerText.trim():'';
+  let ok=false;
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt); ok=true;
+    }
+  }catch(e){ok=false;}
+  if(!ok){
+    try{
+      const ta=document.createElement('textarea');
+      ta.value=txt; ta.style.position='fixed'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy');
+      document.body.removeChild(ta); ok=true;
+    }catch(e){ok=false;}
+  }
+  const old=btn.textContent;
+  btn.textContent='复制好了';
+  toast('文案已经复制好了，粘贴就能用');
+  setTimeout(()=>{btn.textContent=old;},1800);
+}
+
+/* 轻提示 */
+let toastTimer=null;
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;
+  t.style.display='block';
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{t.style.display='none'},2200);
+}
+</script>
+</body>
+</html>

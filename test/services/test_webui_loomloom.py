@@ -232,6 +232,7 @@ def test_loomloom_webui_quotes_then_requires_confirmation_before_execute():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
         assert quote_call.call_count == 0
@@ -294,6 +295,7 @@ def test_generated_long_script_autofills_video_count_once_and_shows_shortfall():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
         _widget_by_key(app.text_area, "video_subject").set_value("Robot city").run()
@@ -361,6 +363,7 @@ def test_loomloom_video_source_quotes_then_passes_secret_in_confirmed_request():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
         _widget_by_key(app.text_area, "video_subject").set_value("AI office").run()
@@ -435,6 +438,7 @@ def test_loomloom_refresh_keeps_unavailable_selection_until_user_changes_it():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
         app.session_state["video_source_select_en"] = "loomloom"
@@ -489,6 +493,7 @@ def test_loomloom_zero_video_quote_warns_about_actual_charges():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
         _widget_by_key(app.text_area, "video_subject").set_value("AI office").run()
@@ -526,6 +531,7 @@ def test_selected_shengsuanyun_provider_hides_duplicate_loomloom_key_input():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "zh"
+        app.session_state["current_page"] = "create"
         app.run()
 
         assert all(item.key != "loomloom_user_api_token" for item in app.text_input)
@@ -573,6 +579,7 @@ def test_paused_script_run_keeps_remote_id_until_user_stops_tracking():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.session_state["loomloom_run_id"] = "paid-run-1"
         app.session_state["loomloom_run_error"] = "temporary network failure"
         app.session_state["loomloom_poll_paused"] = True

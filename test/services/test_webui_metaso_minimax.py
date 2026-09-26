@@ -36,6 +36,7 @@ def test_metaso_source_requires_confirmation_and_never_enters_task_params():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
         _widget_by_key(app.text_area, "video_subject").set_value("Space fleet").run()
@@ -84,6 +85,7 @@ def test_invalid_metaso_resolution_requires_an_explicit_replacement():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "zh"
+        app.session_state["current_page"] = "create"
         app.session_state["settings_dialog_open"] = True
         app.session_state["settings_dialog_target_tab"] = "material"
         app.run()
@@ -116,6 +118,7 @@ def test_metaso_upload_voiceover_uses_actual_audio_billing_copy():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
         billing_warnings = [

@@ -87,6 +87,7 @@ def test_tts_provider_inputs_render_the_standardized_labels():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "zh"
+        app.session_state["current_page"] = "create"
         app.run()
 
         for provider, (widget_key, label_key) in TTS_PROVIDER_WIDGETS.items():
@@ -123,6 +124,7 @@ def test_voxcpm_settings_render_model_and_endpoint_fields():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
     api_key_input = _widget_by_key(app.text_input, "voxcpm_api_key_input")
@@ -160,6 +162,7 @@ def test_voxcpm_settings_render_reference_audio_with_cloud_notice():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
     uploader = _widget_by_key(app.file_uploader, "voxcpm_reference_audio_uploader")
@@ -187,6 +190,7 @@ def test_voxcpm_reconnect_restores_saved_key_instead_of_clearing_it():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.session_state["voxcpm_api_key_input"] = ""
         app.run()
 
@@ -216,6 +220,7 @@ def test_elevenlabs_reconnect_restores_saved_key_before_loading_voices():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.session_state["elevenlabs_api_key_input"] = ""
         app.run()
 
@@ -245,6 +250,7 @@ def test_elevenlabs_environment_key_is_used_without_persisting_it():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
     assert test_config["api_key"] == ""
@@ -266,6 +272,7 @@ def test_minimax_reconnect_restores_saved_tts_key():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.session_state["minimax_tts_api_key_input"] = ""
         app.run()
 
@@ -292,6 +299,7 @@ def test_minimax_shared_llm_key_is_not_duplicated_in_tts_config():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
     api_key_input = _widget_by_key(app.text_input, "minimax_tts_api_key_input")
@@ -325,6 +333,7 @@ def test_minimax_voice_selector_accepts_a_custom_voice_id():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
         voice_select = _widget_by_key(
             app.selectbox,
@@ -375,6 +384,7 @@ def test_minimax_voices_load_only_on_demand_and_sync_the_selected_voice():
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "zh"
+        app.session_state["current_page"] = "create"
         app.run()
 
         # 普通页面 rerun 不能主动消耗 MiniMax API；只有点击按钮才查询。

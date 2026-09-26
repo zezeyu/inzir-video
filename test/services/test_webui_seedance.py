@@ -33,6 +33,7 @@ def test_seedance_source_requires_confirmation_then_submits_without_secret_in_pa
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
 
         _widget_by_key(app.text_area, "video_subject").set_value("AI office").run()

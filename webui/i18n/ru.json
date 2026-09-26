@@ -437,6 +437,25 @@
     "OFox Upstream Vendor Help": "Какой вышестоящий поставщик обслуживает генерацию видео OFox. BytePlus (международный) — значение по умолчанию с единой контентной политикой; Volcano Engine — поставщик материкового Китая; Авто — шлюз OFox сам распределяет нагрузку между поставщиками.",
     "OFox Vendor BytePlus": "BytePlus (международный, по умолчанию)",
     "OFox Vendor Volcengine": "Volcano Engine (материковый Китай)",
-    "OFox Vendor Auto": "Авто (балансировка шлюзом)"
+    "OFox Vendor Auto": "Авто (балансировка шлюзом)",
+    "Sidebar Tagline": "Making videos, the easy way",
+    "Sidebar Plan Hint": "Current plan: Pro",
+    "Home Greeting Morning": "Good morning! What shall we make today?",
+    "Home Greeting Noon": "Good afternoon! What shall we make today?",
+    "Home Greeting Afternoon": "Good afternoon! What shall we make today?",
+    "Home Greeting Evening": "Good evening! What shall we make today?",
+    "Home Quick Create": "Make a new video",
+    "Home Quick Create Hint": "Five simple steps, just follow the prompts",
+    "Home Quick Works": "See what's done",
+    "Home Quick Works Hint": "All your finished videos live here",
+    "Home Quick Shops": "Complete your shop profile",
+    "Home Quick Shops Hint": "The more you fill in, the more it sounds like your shop",
+    "Home In Progress": "In the making",
+    "Home Task Running Hint": "Almost done — feel free to do other things",
+    "Home No Running Task": "Nothing in the making right now",
+    "Home Recent Works": "Recent works",
+    "Home Go Works": "Go to My Works",
+    "Home No Works Yet": "No works yet — make your first one",
+    "Shops Page Hint": "Fill in your shop profile so videos sound like your business"
   }
 }

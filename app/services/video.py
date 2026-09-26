@@ -12,6 +12,7 @@ import time
 import unicodedata
 from contextlib import ExitStack, redirect_stdout
 from functools import lru_cache
+from pathlib import Path
 from typing import List
 from loguru import logger
 import numpy as np
@@ -1559,6 +1560,43 @@ def render_image_zoom_video(image_path: str, clip_duration: int = 5) -> str:
         close_clip(clip)
 
 
+def _indexed_local_material_paths() -> set[str]:
+    """素材中心已登记文件的规范化路径集合（用户明确授权的本地素材）。"""
+    try:
+        from app.services.local_library import LocalLibrary
+
+        return {
+            str(Path(asset.file_path).expanduser().resolve())
+            for asset in LocalLibrary().list_local_assets()
+            if asset.is_available
+        }
+    except Exception as exc:
+        logger.warning(f"failed to load local material index for trust check: {exc}")
+        return set()
+
+
+def resolve_local_material_path(
+    material_url, local_videos_dir: str, indexed_paths=None
+) -> str | None:
+    """返回允许进入生成的本地素材绝对路径，未授权返回 None。
+
+    授权来源有两个：专用 ``local_videos`` 目录（上传暂存）与素材中心索引
+    （用户明确导入的本地文件）。HTTP 调用方无法写入素材索引，因此该
+    白名单不会扩大 API 的文件读取面；索引不可用时按未授权处理。
+    """
+    try:
+        return file_security.resolve_path_within_directory(
+            local_videos_dir, str(material_url)
+        )
+    except ValueError:
+        pass
+    try:
+        candidate = str(Path(str(material_url)).expanduser().resolve())
+    except OSError:
+        return None
+    return candidate if candidate in set(indexed_paths or ()) else None
+
+
 def preprocess_video(materials: List[MaterialInfo], clip_duration=4):
     # WebUI 在某些二次生成场景下可能传入空素材列表，这里直接返回空结果，避免抛出 NoneType 异常。
     if not materials:
@@ -1567,22 +1605,24 @@ def preprocess_video(materials: List[MaterialInfo], clip_duration=4):
     # 仅返回通过预处理校验的素材，避免低分辨率图片继续进入后续的视频合成流程。
     valid_materials = []
     local_videos_dir = utils.storage_dir("local_videos", create=True)
+    indexed_material_paths = _indexed_local_material_paths()
 
     for material in materials:
         if not material.url:
             continue
 
-        try:
-            material_source_path = file_security.resolve_path_within_directory(
-                local_videos_dir, material.url
-            )
-        except ValueError as exc:
-            # local video_source 的素材路径来自 API 参数，必须限制在专用素材目录。
-            # 允许用户传文件名，也兼容历史返回的绝对路径，但不允许逃逸到系统
-            # 其他目录，避免任意文件读取或通过 MoviePy 探测本地敏感文件。
+        # local video_source 的素材路径来自 API 参数，必须限定在授权来源内：
+        # 专用素材目录或素材中心索引。允许用户传文件名，也兼容历史返回的
+        # 绝对路径，但不允许逃逸到系统其他目录，避免任意文件读取或通过
+        # MoviePy 探测本地敏感文件。
+        material_source_path = resolve_local_material_path(
+            material.url, local_videos_dir, indexed_material_paths
+        )
+        if material_source_path is None:
             logger.warning(
                 f"skip unsafe local material: {material.url}, "
-                f"local_videos_dir: {local_videos_dir}, error: {str(exc)}"
+                f"local_videos_dir: {local_videos_dir}, "
+                f"error: not uploaded or indexed in the material library"
             )
             continue
 

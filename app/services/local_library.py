@@ -551,6 +551,29 @@ class LocalLibrary:
             )
         return cursor.rowcount > 0
 
+    def rename_local_work(self, work_id: str, title: str) -> LocalWork | None:
+        """修改作品标题；作品不存在返回 None，标题非法抛 ValueError。"""
+        normalized = str(title or "").strip()
+        if not normalized:
+            raise ValueError("work title must not be empty")
+        if len(normalized) > 255:
+            raise ValueError("work title is too long")
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE local_works
+                SET title = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (normalized, utc_now_iso(), work_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+            row = connection.execute(
+                "SELECT * FROM local_works WHERE id = ?", (work_id,)
+            ).fetchone()
+        return self._row_to_work(row) if row else None
+
 
 def _work_params_snapshot(params) -> dict:
     """把生成参数转换为可 JSON 持久化的快照，未知对象降级为字符串。"""
@@ -660,3 +683,61 @@ def build_work_restore_params(work: LocalWork) -> dict | None:
             f"error={type(exc).__name__}, detail={exc}"
         )
         return None
+
+
+def import_local_folder(
+    folder_path: str,
+    *,
+    library: LocalLibrary,
+    merchant_profile_id: str | None = None,
+    tags=None,
+    license_note: str = "",
+    recursive: bool = True,
+    limit: int = 500,
+) -> dict:
+    """把文件夹中的视频/图片批量登记进素材中心。
+
+    只写索引：不移动、不复制、不删除原文件。已登记过的文件自动跳过，
+    单个文件被拒绝不影响其余文件导入。返回
+    ``{"imported": [...], "skipped": [...], "unsupported": int}``。
+    """
+    root = Path(str(folder_path or "")).expanduser()
+    if not str(folder_path or "").strip() or not root.is_dir():
+        raise ValueError("folder does not exist")
+    if limit <= 0:
+        raise ValueError("limit must be positive")
+
+    supported = set(SUPPORTED_VIDEO_EXTENSIONS) | set(SUPPORTED_IMAGE_EXTENSIONS)
+    candidates = root.rglob("*") if recursive else root.glob("*")
+    results: dict = {"imported": [], "skipped": [], "unsupported": 0}
+    considered = 0
+    for entry in sorted(candidates):
+        if considered >= limit:
+            break
+        try:
+            if not entry.is_file():
+                continue
+        except OSError:
+            continue
+        if entry.suffix.lower() not in supported:
+            results["unsupported"] += 1
+            continue
+        considered += 1
+        try:
+            asset = library.add_local_asset(
+                LocalAssetDraft(
+                    name=entry.stem or entry.name,
+                    file_path=str(entry),
+                    merchant_profile_id=merchant_profile_id,
+                    tags=tags or [],
+                    source_type="local",
+                    license_note=license_note,
+                )
+            )
+        except ValueError as exc:
+            # 已登记与单文件被拒绝都按跳过处理，批量导入不因个别文件中断。
+            logger.info(f"skip asset during folder import: {entry}, {exc}")
+            results["skipped"].append(str(entry))
+            continue
+        results["imported"].append(asset)
+    return results

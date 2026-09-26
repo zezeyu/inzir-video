@@ -437,6 +437,25 @@
     "OFox Upstream Vendor Help": "OFox video üretimini hangi üst akış sağlayıcısının sunacağı. BytePlus (uluslararası) tutarlı içerik politikasıyla varsayılandır; Volcano Engine Çin anakarası sağlayıcısıdır; Otomatik, OFox ağ geçidinin yükü sağlayıcılar arasında dengelemesine izin verir.",
     "OFox Vendor BytePlus": "BytePlus (uluslararası, varsayılan)",
     "OFox Vendor Volcengine": "Volcano Engine (Çin anakarası)",
-    "OFox Vendor Auto": "Otomatik (ağ geçidi yük dengeleme)"
+    "OFox Vendor Auto": "Otomatik (ağ geçidi yük dengeleme)",
+    "Sidebar Tagline": "Making videos, the easy way",
+    "Sidebar Plan Hint": "Current plan: Pro",
+    "Home Greeting Morning": "Good morning! What shall we make today?",
+    "Home Greeting Noon": "Good afternoon! What shall we make today?",
+    "Home Greeting Afternoon": "Good afternoon! What shall we make today?",
+    "Home Greeting Evening": "Good evening! What shall we make today?",
+    "Home Quick Create": "Make a new video",
+    "Home Quick Create Hint": "Five simple steps, just follow the prompts",
+    "Home Quick Works": "See what's done",
+    "Home Quick Works Hint": "All your finished videos live here",
+    "Home Quick Shops": "Complete your shop profile",
+    "Home Quick Shops Hint": "The more you fill in, the more it sounds like your shop",
+    "Home In Progress": "In the making",
+    "Home Task Running Hint": "Almost done — feel free to do other things",
+    "Home No Running Task": "Nothing in the making right now",
+    "Home Recent Works": "Recent works",
+    "Home Go Works": "Go to My Works",
+    "Home No Works Yet": "No works yet — make your first one",
+    "Shops Page Hint": "Fill in your shop profile so videos sound like your business"
   }
 }

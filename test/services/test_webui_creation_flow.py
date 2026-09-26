@@ -6,6 +6,8 @@ from streamlit.testing.v1 import AppTest
 
 from app.config import config
 from app.models.local_library import LocalAssetDraft
+from app.services import industry_inference
+from app.services.demo_content import get_demo_content
 from app.services.local_library import LocalLibrary
 from app.services import voice
 
@@ -46,13 +48,20 @@ def test_five_step_flow_applies_presets_without_overwriting_manual_changes():
             "get_all_azure_voices",
             return_value=["en-US-JennyNeural-Female"],
         ),
+        patch.object(
+            industry_inference,
+            "classify_industry",
+            return_value="renovation",
+        ),
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
         assert [str(item.value) for item in app.exception] == []
 
-        _widget_by_key(app.radio, "industry_template").set_value("renovation").run()
+        # 行业方向由商家档案自动推断（不再手动选择），推荐文案要求自动应用。
+        assert app.session_state["industry_template"] == "renovation"
         assert "改造前后对比" in _widget_by_key(
             app.text_area, "video_script_prompt"
         ).value
@@ -97,6 +106,7 @@ def test_merchant_profile_can_be_saved_from_beginner_flow(tmp_path, monkeypatch)
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
         assert [str(item.value) for item in app.exception] == []
 
@@ -154,6 +164,7 @@ def test_material_center_opens_and_renders_indexed_asset(tmp_path, monkeypatch):
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
         app.run()
         _widget_by_key(app.button, "open_material_center_button").click().run()
 
@@ -165,3 +176,99 @@ def test_material_center_opens_and_renders_indexed_asset(tmp_path, monkeypatch):
         if str(getattr(item, "key", "")).startswith("remove_asset_")
     )
     assert remove_button.disabled
+
+
+def test_load_demo_content_fills_subject_script_and_terms():
+    """首次进入可用演示内容填充表单，避免空白起步。"""
+    test_app_config = dict(
+        config.app,
+        video_source="pexels",
+        match_materials_to_script=False,
+    )
+    test_ui_config = dict(
+        config.ui,
+        language="en",
+        voice_mode="tts",
+        tts_server="azure-tts-v1",
+        voice_name="en-US-JennyNeural-Female",
+    )
+
+    with (
+        patch.object(config, "app", test_app_config),
+        patch.object(config, "ui", test_ui_config),
+        patch.object(config, "try_save_config", return_value=True),
+        patch.object(
+            voice,
+            "get_all_azure_voices",
+            return_value=["en-US-JennyNeural-Female"],
+        ),
+    ):
+        app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
+        app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
+        app.run()
+        assert [str(item.value) for item in app.exception] == []
+
+        _widget_by_key(app.button, "load_demo_content_button").click().run()
+        assert [str(item.value) for item in app.exception] == []
+        demo = get_demo_content("general")
+        assert _widget_by_key(app.text_area, "video_subject").value == demo.subject
+        assert _widget_by_key(app.text_area, "video_script").value == demo.script
+        assert _widget_by_key(app.text_area, "video_terms").value == ", ".join(
+            demo.search_terms
+        )
+
+
+def test_output_templates_apply_subtitle_and_voice_settings():
+    """字幕样式与配音风格模板会映射到现有专业控件。"""
+    test_app_config = dict(
+        config.app,
+        video_source="pexels",
+        match_materials_to_script=False,
+    )
+    test_ui_config = dict(
+        config.ui,
+        language="en",
+        voice_mode="tts",
+        tts_server="azure-tts-v1",
+        voice_name="en-US-JennyNeural-Female",
+    )
+
+    with (
+        patch.object(config, "app", test_app_config),
+        patch.object(config, "ui", test_ui_config),
+        patch.object(config, "try_save_config", return_value=True),
+        patch.object(
+            voice,
+            "get_all_azure_voices",
+            return_value=[
+                "en-US-JennyNeural-Female",
+                "zh-CN-XiaoxiaoNeural-Female",
+                "zh-CN-YunjianNeural-Male",
+            ],
+        ),
+    ):
+        app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
+        app.session_state["ui_language"] = "en"
+        app.session_state["current_page"] = "create"
+        app.run()
+        assert [str(item.value) for item in app.exception] == []
+
+        _widget_by_key(app.selectbox, "subtitle_template").set_value(
+            "bold_pop"
+        ).run()
+        assert [str(item.value) for item in app.exception] == []
+        assert _widget_by_key(app.slider, "font_size_slider").value == 52
+        assert (
+            _widget_by_key(app.selectbox, "subtitle_position_select").value
+            == "two_thirds_bottom"
+        )
+        assert (
+            _widget_by_key(app.selectbox, "subtitle_animation_select").value
+            == "pop_spring"
+        )
+
+        _widget_by_key(app.selectbox, "voice_template").set_value("calm_boss").run()
+        assert [str(item.value) for item in app.exception] == []
+        assert _widget_by_key(app.selectbox, "voice_rate_select").value == 0.9
+        assert _widget_by_key(app.selectbox, "voice_volume_select").value == 1.0
