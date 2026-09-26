@@ -61,3 +61,6 @@ outputs/
 *.wav
 *.mp3
 *.srt
+
+# 打包缓存（FFmpeg 二进制压缩包，不入库）
+packaging/**/.cache/
