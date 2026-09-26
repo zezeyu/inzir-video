@@ -608,3 +608,108 @@ h3 { font-size: 1.1rem !important; }
     font-weight: 600;
 }
 .inzir-muted { color: #6B7280; }
+
+/* ============================================================
+   2026-09-27 视觉修复（依据用户截图反馈）
+   主题已锁亮色（.streamlit/config.toml [theme] base=light）；
+   以下为防回退的对比度与一致性保障层。
+   ============================================================ */
+
+/* 正文与标签默认深色（具体元素交给主题；此处只兜底大面积容器） */
+.stApp {
+    color: #1E2430;
+}
+.stApp [data-testid="stMarkdownContainer"] {
+    color: #1E2430;
+}
+.stApp [data-testid="stCaptionContainer"],
+.stApp [data-testid="stWidgetLabel"] {
+    color: #4B5563 !important;
+}
+/* 主按钮白字兜底 */
+.stButton > button[kind="primary"] p,
+.stButton > button[kind="primary"] span {
+    color: #FFFFFF !important;
+}
+
+/* 卡片内文字层级：标题深、辅助灰，保证可读 */
+.inzir-card { color: #1E2430; }
+.inzir-card .inzir-muted { color: #6B7280 !important; }
+.inzir-card b,
+.inzir-card strong { color: #1E2430 !important; }
+
+/* hero 内文字永远白色（蓝底白字） */
+.inzir-hero, .inzir-hero h1, .inzir-hero p, .inzir-hero span {
+    color: #FFFFFF !important;
+}
+
+/* 侧边栏按钮：统一圆角与高度，选中态浅蓝底，不再一圆一方 */
+section[data-testid="stSidebar"] .stButton > button {
+    border-radius: 12px !important;
+    min-height: 44px !important;
+    border: none !important;
+    background: transparent !important;
+    color: #374151 !important;
+    justify-content: flex-start !important;
+}
+section[data-testid="stSidebar"] .stButton > button:hover {
+    background: #F3F6FF !important;
+    color: #1D4FD7 !important;
+}
+section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
+    background: #EAF1FF !important;
+    color: #1D4FD7 !important;
+    font-weight: 650 !important;
+}
+
+/* 弹窗（我的作品/我的素材/设置）：白卡片、大圆角，禁止近黑背景 */
+div[data-baseweb="modal"] {
+    background: #FFFFFF !important;
+    border-radius: 20px !important;
+}
+div[data-baseweb="modal"] [role="dialog"] {
+    background: #FFFFFF !important;
+    border-radius: 20px !important;
+    color: #1E2430 !important;
+}
+
+/* 下拉框、输入框统一白底深字、圆角 */
+div[data-baseweb="select"] > div {
+    background: #FFFFFF !important;
+    border: 2px solid #EDEFF5 !important;
+    border-radius: 12px !important;
+    color: #1E2430 !important;
+}
+div[data-baseweb="popover"] {
+    background: #FFFFFF !important;
+    border-radius: 14px !important;
+    box-shadow: 0 12px 32px rgba(35, 55, 110, .16) !important;
+}
+li[role="option"] { color: #1E2430 !important; }
+
+/* 折叠面板标题白底深字，去掉纯黑标题条 */
+[data-testid="stExpander"] details summary {
+    background: #FFFFFF !important;
+    color: #1E2430 !important;
+    border-radius: 16px !important;
+}
+
+/* 首页快速开始三按钮等高对齐 */
+div[data-testid="stHorizontalBlock"] .stButton > button {
+    min-height: 48px !important;
+}
+
+/* 分段控件：浅底、选中态品牌色 */
+[data-testid="stSegmentedControl"] {
+    background: #F3F5FA !important;
+    border-radius: 12px !important;
+    padding: 3px !important;
+}
+[data-testid="stSegmentedControl"] button {
+    border-radius: 9px !important;
+    color: #4B5563 !important;
+}
+[data-testid="stSegmentedControl"] button[aria-checked="true"] {
+    background: #2563EB !important;
+    color: #FFFFFF !important;
+}

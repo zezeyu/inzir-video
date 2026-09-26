@@ -3,6 +3,7 @@ import io
 import math
 import os
 import random
+import re
 import gc
 import subprocess
 import sys
@@ -40,6 +41,7 @@ from app.models.schema import (
     VideoTransitionMode,
 )
 from app.services import bgm as bgm_service
+from app.services import fancy_text
 from app.services.utils import video_effects
 from app.utils import file_security, utils
 
@@ -1151,6 +1153,78 @@ def _get_visible_center_position(
     return x, y
 
 
+def _subtitle_extra_terms(params: VideoParams) -> list[str]:
+    """把素材检索词归一化为列表，供花字引擎强调业务关键词。"""
+    raw = getattr(params, "video_terms", None)
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        return [part for part in re.split(r"[,，、;；\s]+", raw) if part]
+    return [str(item).strip() for item in raw if str(item).strip()]
+
+
+def _fancy_subtitle_clip(
+    phrase: str,
+    params: VideoParams,
+    font_path: str,
+    video_width: int,
+    bg_color: str | None,
+    rounded_bg_enabled: bool,
+    fancy_style: str,
+):
+    """花字字幕分支（高级模板 P1）：整句渲染为带关键词强调的位图再合成。
+
+    圆角卡片（marker 风格的白底卡片）和矩形底色复用既有背景逻辑；
+    色块花字（block）默认无背景，强调全部由花字位图自身完成。
+    """
+    style = fancy_text.FancyTextStyle(
+        highlight_style=fancy_style,
+        base_color=str(getattr(params, "text_fore_color", "#FFFFFF") or "#FFFFFF"),
+        keyword_color=getattr(params, "subtitle_keyword_color", None) or None,
+        highlight_color=getattr(params, "subtitle_highlight_color", None) or None,
+        stroke_color=str(getattr(params, "stroke_color", "#000000") or "#000000"),
+        stroke_width=float(getattr(params, "stroke_width", 0) or 0),
+    )
+    max_width = int(video_width * 0.9)
+    image = fancy_text.render_fancy_line(
+        phrase,
+        font_path,
+        int(params.font_size),
+        style,
+        max_width=max_width,
+        extra_terms=_subtitle_extra_terms(params),
+    )
+    text_clip = ImageClip(np.array(image), transparent=True)
+    if rounded_bg_enabled and bg_color:
+        pad_x = int(params.font_size * 0.4)
+        pad_y = int(params.font_size * 0.3)
+        box_w = image.width + 2 * pad_x
+        box_h = image.height + 2 * pad_y
+        bg_clip = _rounded_subtitle_background_clip(
+            width=box_w,
+            height=box_h,
+            color=bg_color,
+            # 花字卡片比旧圆角底板更实一些，保证浅色卡片上的深色文字对比度。
+            alpha=235,
+            radius=max(8, int(params.font_size * 0.4)),
+        )
+        return CompositeVideoClip(
+            [bg_clip, text_clip.with_position(("center", "center"))],
+            size=(box_w, box_h),
+        )
+    if bg_color:
+        width = max_width
+        height = image.height + int(params.font_size * 0.35)
+        bg_clip = _rounded_subtitle_background_clip(
+            width=width, height=height, color=bg_color, alpha=255, radius=0
+        )
+        return CompositeVideoClip(
+            [bg_clip, text_clip.with_position(("center", "center"))],
+            size=(width, height),
+        )
+    return text_clip
+
+
 def subtitle_colors_are_indistinguishable(params: VideoParams) -> bool:
     """判断字幕文字和背景是否同色，提醒用户可能无法看清字幕。"""
     if not params.subtitle_enabled or not params.text_background_color:
@@ -1301,7 +1375,22 @@ def generate_video(
             + stroke_padding
         )
 
-        if rounded_bg_enabled:
+        fancy_style = (
+            str(getattr(params, "subtitle_highlight_style", "") or "").strip().lower()
+        )
+        if fancy_style in ("block", "marker", "color") and phrase.strip():
+            # 花字字幕（高级模板 P1）：整句走位图渲染，后面的常规 TextClip
+            # 分支仅在未启用花字时使用；字幕时长/动画/位置沿用共享尾部逻辑。
+            _clip = _fancy_subtitle_clip(
+                phrase=phrase,
+                params=params,
+                font_path=font_path,
+                video_width=video_width,
+                bg_color=bg_color,
+                rounded_bg_enabled=rounded_bg_enabled,
+                fancy_style=fancy_style,
+            )
+        elif rounded_bg_enabled:
             # 圆角背景需要贴合文字宽度，而不是沿用 90% 视频宽度。这里先用
             # PIL 测量最长一行文字，再加水平内边距，避免短字幕出现过宽底板。
             try:

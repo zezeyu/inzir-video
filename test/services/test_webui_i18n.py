@@ -270,6 +270,8 @@ ENGLISH_FALLBACK_KEYS = frozenset(
         "Subtitle Template Bold Pop",
         "Subtitle Template Knowledge",
         "Subtitle Template Emotional",
+        "Subtitle Template Viral Seeding",
+        "Subtitle Template Knowledge Card",
         "Subtitle Template Marketing",
         "Voice Template Friendly Owner",
         "Voice Template Pro Narrator",

@@ -1626,6 +1626,15 @@ def _apply_restored_params(params):
     subtitle_template = str(params.get("subtitle_template") or "").strip()
     if subtitle_template in output_templates.SUBTITLE_TEMPLATES:
         _set_stable_widget_value("subtitle_template", subtitle_template)
+    # 花字强调参数随快照恢复，保证“再次生成”还原完整字幕风格。
+    for fancy_key in (
+        "subtitle_highlight_style",
+        "subtitle_keyword_color",
+        "subtitle_highlight_color",
+    ):
+        fancy_value = params.get(fancy_key)
+        if fancy_value:
+            _set_runtime_config("ui", fancy_key, fancy_value)
     voice_template = str(params.get("voice_template") or "").strip()
     if voice_template in output_templates.VOICE_TEMPLATES:
         _set_stable_widget_value("voice_template", voice_template)
@@ -6122,6 +6131,9 @@ def _apply_subtitle_template():
         "rounded_subtitle_background": values.get(
             "rounded_subtitle_background", False
         ),
+        "subtitle_highlight_style": values.get("subtitle_highlight_style"),
+        "subtitle_keyword_color": values.get("subtitle_keyword_color"),
+        "subtitle_highlight_color": values.get("subtitle_highlight_color"),
     }
     for config_key, config_value in config_values.items():
         if config_value is not None:
@@ -8906,6 +8918,18 @@ def _render_subtitle_settings(panel, params):
             _set_runtime_config(
                 "ui", "subtitle_animation", params.subtitle_animation
             )
+
+            # 花字字幕强调（高级模板 P1）：由字幕模板写入运行配置，随参数
+            # 快照流转到 Worker；高级设置暂不单独暴露，模板选择即整体风格。
+            params.subtitle_highlight_style = config.ui.get(
+                "subtitle_highlight_style"
+            ) or None
+            params.subtitle_keyword_color = config.ui.get(
+                "subtitle_keyword_color"
+            ) or None
+            params.subtitle_highlight_color = config.ui.get(
+                "subtitle_highlight_color"
+            ) or None
 
             if params.subtitle_position == "custom":
                 saved_custom_position = config.ui.get(

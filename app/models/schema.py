@@ -165,6 +165,12 @@ class VideoParams(BaseModel):
     font_size: int = 60
     stroke_color: Optional[str] = "#000000"
     stroke_width: float = 1.5
+    # 花字字幕（高级模板 P1）：关键词强调渲染。取值 none/block/marker/color，
+    # None 表示沿用普通字幕渲染，历史任务与 API 调用完全兼容。颜色字段为
+    # 可选覆盖，默认值由 fancy_text 按风格决定。
+    subtitle_highlight_style: Optional[str] = None
+    subtitle_keyword_color: Optional[str] = None
+    subtitle_highlight_color: Optional[str] = None
     n_threads: Optional[int] = 2
     paragraph_number: int = Field(default=1, ge=1, le=10)
     video_script_prompt: str = Field(default="", max_length=2000)

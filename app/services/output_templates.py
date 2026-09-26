@@ -28,6 +28,48 @@ class VoiceTemplate:
 
 
 SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
+    "viral_seeding": SubtitleTemplate(
+        id="viral_seeding",
+        name_key="Subtitle Template Viral Seeding",
+        params={
+            # 爆款种草：红块花字大字报 + 弹跳（高级模板 A，P1 花字引擎）
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiBold.ttc",
+            "subtitle_position": "two_thirds_bottom",
+            "subtitle_display_mode": "word_by_word",
+            "subtitle_animation": "pop_spring",
+            "text_fore_color": "#FFFFFF",
+            "font_size": 54,
+            "stroke_color": "#1A1A1A",
+            "stroke_width": 2.0,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+            "subtitle_highlight_style": "block",
+            "subtitle_keyword_color": "#FFFFFF",
+            "subtitle_highlight_color": "#FF3B30",
+        },
+    ),
+    "knowledge_card": SubtitleTemplate(
+        id="knowledge_card",
+        name_key="Subtitle Template Knowledge Card",
+        params={
+            # 知识干货：白色圆角卡片 + 荧光笔划重点（高级模板 C，P1 花字引擎）
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiNormal.ttc",
+            "subtitle_position": "bottom",
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "none",
+            "text_fore_color": "#17233B",
+            "font_size": 42,
+            "stroke_color": "#FFFFFF",
+            "stroke_width": 0.0,
+            "text_background_color": "#FFFFFF",
+            "rounded_subtitle_background": True,
+            "subtitle_highlight_style": "marker",
+            "subtitle_keyword_color": "#2563EB",
+            "subtitle_highlight_color": "#FFE066",
+        },
+    ),
     "classic": SubtitleTemplate(
         id="classic",
         name_key="Subtitle Template Classic",

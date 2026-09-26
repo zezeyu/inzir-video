@@ -27,6 +27,8 @@ def test_voice_template_values_fit_webui_options():
 
 def test_template_ids_are_stable_business_ids():
     assert set(output_templates.SUBTITLE_TEMPLATES) == {
+        "viral_seeding",
+        "knowledge_card",
         "classic",
         "bold_pop",
         "knowledge",
@@ -39,6 +41,24 @@ def test_template_ids_are_stable_business_ids():
         "energetic_seeding",
         "calm_boss",
     }
+
+
+def test_fancy_templates_enable_highlight_engine():
+    """高级模板 A/C（P1）必须开启花字强调并给出明确风格。"""
+    viral = output_templates.get_subtitle_template("viral_seeding")
+    assert viral.params["subtitle_highlight_style"] == "block"
+    assert viral.params["subtitle_highlight_color"] == "#FF3B30"
+    assert viral.params["subtitle_animation"] == "pop_spring"
+
+    knowledge = output_templates.get_subtitle_template("knowledge_card")
+    assert knowledge.params["subtitle_highlight_style"] == "marker"
+    assert knowledge.params["subtitle_highlight_color"] == "#FFE066"
+    assert knowledge.params["subtitle_keyword_color"] == "#2563EB"
+    assert knowledge.params["rounded_subtitle_background"] is True
+
+    for template in output_templates.SUBTITLE_TEMPLATES.values():
+        style = template.params.get("subtitle_highlight_style")
+        assert style in (None, "block", "marker", "color")
 
 
 def test_unknown_template_falls_back_to_defaults():
