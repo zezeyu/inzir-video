@@ -956,6 +956,7 @@ SOCIAL_PLATFORMS = {
     "douyin": {"title_max": 50, "caption_max": 1000, "hashtag_count": 5},
     "xiaohongshu": {"title_max": 20, "caption_max": 1000, "hashtag_count": 8},
     "wechat_channels": {"title_max": 30, "caption_max": 1000, "hashtag_count": 5},
+    "kuaishou": {"title_max": 30, "caption_max": 1000, "hashtag_count": 5},
 }
 DEFAULT_SOCIAL_PLATFORM = "tiktok"
 DEFAULT_SOCIAL_LANGUAGE = "auto"
@@ -971,6 +972,7 @@ SOCIAL_PLATFORM_LABELS = {
     "douyin": "抖音",
     "xiaohongshu": "小红书",
     "wechat_channels": "视频号",
+    "kuaishou": "快手",
 }
 
 # LLM 不可用时的通用兜底标签。这里故意不绑定某个国家或语种，保证 API

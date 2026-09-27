@@ -643,23 +643,29 @@ h3 { font-size: 1.1rem !important; }
     color: #FFFFFF !important;
 }
 
-/* 侧边栏按钮：统一圆角与高度，选中态浅蓝底，不再一圆一方 */
+/* 侧边栏导航项：常规可点击按钮形态，选中态浅蓝底蓝字 */
 section[data-testid="stSidebar"] .stButton > button {
     border-radius: 12px !important;
     min-height: 44px !important;
-    border: none !important;
-    background: transparent !important;
+    border: 1.5px solid #E4E9F4 !important;
+    background: #FFFFFF !important;
     color: #374151 !important;
-    justify-content: flex-start !important;
+    font-size: 15px !important;
 }
 section[data-testid="stSidebar"] .stButton > button:hover {
     background: #F3F6FF !important;
+    border-color: #B9D0FA !important;
     color: #1D4FD7 !important;
 }
 section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
     background: #EAF1FF !important;
+    border-color: #B9D0FA !important;
     color: #1D4FD7 !important;
     font-weight: 650 !important;
+}
+section[data-testid="stSidebar"] .stButton > button p,
+section[data-testid="stSidebar"] .stButton > button span {
+    color: inherit !important;
 }
 
 /* 弹窗（我的作品/我的素材/设置）：白卡片、大圆角，禁止近黑背景 */
@@ -694,9 +700,17 @@ li[role="option"] { color: #1E2430 !important; }
     border-radius: 16px !important;
 }
 
-/* 首页快速开始三按钮等高对齐 */
+/* 横排按钮等高对齐 */
 div[data-testid="stHorizontalBlock"] .stButton > button {
-    min-height: 48px !important;
+    min-height: 44px !important;
+}
+/* 按钮文字对比度兜底 */
+.stButton > button[kind="secondary"] p,
+.stButton > button[kind="secondary"] span {
+    color: #1E2430 !important;
+}
+.stButton > button[kind="primary"] {
+    color: #FFFFFF !important;
 }
 
 /* 分段控件：浅底、选中态品牌色 */
@@ -712,4 +726,263 @@ div[data-testid="stHorizontalBlock"] .stButton > button {
 [data-testid="stSegmentedControl"] button[aria-checked="true"] {
     background: #2563EB !important;
     color: #FFFFFF !important;
+}
+
+/* ============================================================
+   原型对齐组件层（2026-09-27，对照 desktop-prototype-v1.html）
+   页头 / 筛选胶囊 / 步骤条 / 彩色封面卡片 / 拖拽上传区 / 店铺卡片
+   ============================================================ */
+
+/* 页面头：大标题 + 弱化副标题 */
+.inzir-page-head h1 {
+    font-size: 1.95rem !important;
+    font-weight: 700 !important;
+    color: #1E2430 !important;
+    margin: 4px 0 6px !important;
+}
+.inzir-page-head p {
+    font-size: 1rem !important;
+    color: #6B7280 !important;
+    margin: 0 0 18px !important;
+}
+
+/* 筛选胶囊：白底圆角药丸，选中实心品牌蓝 */
+div[class*="st-key-inzir_chips"] [data-testid="stSegmentedControl"] {
+    background: transparent !important;
+    padding: 0 !important;
+    gap: 10px !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+}
+div[class*="st-key-inzir_chips"] [data-testid="stSegmentedControl"] button {
+    border-radius: 999px !important;
+    background: #FFFFFF !important;
+    border: 1.5px solid #E4E9F4 !important;
+    color: #374151 !important;
+    padding: 8px 22px !important;
+    font-size: 0.92rem !important;
+    font-weight: 600 !important;
+    margin: 0 !important;
+}
+div[class*="st-key-inzir_chips"] [data-testid="stSegmentedControl"] button[aria-checked="true"] {
+    background: #2563EB !important;
+    border-color: #2563EB !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, .28) !important;
+}
+
+/* 步骤条：编号圆点 + 连线 + 标签（做视频五步路线图） */
+.inzir-stepbar {
+    display: flex;
+    align-items: flex-start;
+    margin: 10px 0 26px;
+    padding: 0 8px;
+}
+.inzir-step {
+    flex: 1;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.inzir-step:not(:first-child)::before {
+    content: "";
+    position: absolute;
+    top: 15px;
+    right: 50%;
+    width: 100%;
+    height: 2px;
+    background: #E4E9F4;
+    z-index: 0;
+}
+.inzir-step-num {
+    position: relative;
+    z-index: 1;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #EDF0F6;
+    color: #9AA3B2;
+    font-size: 14px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.inzir-step.is-active .inzir-step-num {
+    background: #2563EB;
+    color: #FFFFFF;
+    box-shadow: 0 8px 18px rgba(37, 99, 235, .35);
+}
+.inzir-step.is-done .inzir-step-num {
+    background: #DCE8FF;
+    color: #2563EB;
+}
+.inzir-step-label {
+    font-size: 13px;
+    color: #9AA3B2;
+    font-weight: 600;
+    text-align: center;
+}
+.inzir-step.is-active .inzir-step-label {
+    color: #2563EB;
+}
+.inzir-step.is-done .inzir-step-label {
+    color: #4B5563;
+}
+
+/* 分步卡片（做视频）：未到步骤 CSS 隐藏但保留 DOM，兼容回归测试 */
+div[class*="st-key-create_step_card_"] {
+    background: #FFFFFF !important;
+    border: 1px solid #EDEFF5 !important;
+    border-radius: 20px !important;
+    box-shadow: 0 6px 24px rgba(35, 55, 110, .07) !important;
+    padding: 26px 30px !important;
+    margin-bottom: 18px !important;
+}
+div[class*="st-key-create_step_card_"][class*="_hidden"] {
+    display: none !important;
+}
+
+/* 彩色封面卡片（我的作品 / 我的素材） */
+div[class*="st-key-media_card_"] {
+    background: #FFFFFF !important;
+    border: 1px solid #EDEFF5 !important;
+    border-radius: 20px !important;
+    box-shadow: 0 6px 24px rgba(35, 55, 110, .07) !important;
+    padding: 12px 12px 16px !important;
+}
+div[class*="st-key-media_card_"]:hover {
+    box-shadow: 0 12px 32px rgba(35, 55, 110, .13) !important;
+    transform: translateY(-2px);
+}
+.inzir-cover {
+    position: relative;
+    height: 150px;
+    border-radius: 14px;
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+.inzir-cover--1 { background: linear-gradient(135deg, #7B9BD8 0%, #93AEE2 100%); }
+.inzir-cover--2 { background: linear-gradient(135deg, #E5A183 0%, #EFB99F 100%); }
+.inzir-cover--3 { background: linear-gradient(135deg, #7FBF9F 0%, #9BCDB4 100%); }
+.inzir-cover--4 { background: linear-gradient(135deg, #B79BD8 0%, #CBB2E2 100%); }
+.inzir-cover--5 { background: linear-gradient(135deg, #7E97B5 0%, #9AB0C9 100%); }
+.inzir-cover--6 { background: linear-gradient(135deg, #6FB3C4 0%, #95C7D4 100%); }
+.inzir-cover-word {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-shadow: 0 2px 8px rgba(31, 41, 55, .18);
+}
+.inzir-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: #FFFFFF;
+    border-radius: 8px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #2E9E5B;
+}
+.inzir-badge--warn { color: #D97706; }
+.inzir-cover-chip {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    background: rgba(31, 41, 55, .72);
+    color: #FFFFFF;
+    border-radius: 8px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+.inzir-card-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #1E2430;
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-height: 2.9em;
+    margin: 2px 4px 4px !important;
+}
+.inzir-card-sub {
+    font-size: 12.5px;
+    color: #6B7280;
+    margin: 0 4px 10px !important;
+}
+
+/* 拖拽上传区：大虚线框 */
+div[class*="st-key-inzir_drop"],
+[data-testid="stFileUploadDropzone"] {
+    border: 2px dashed #B9D0FA !important;
+    border-radius: 18px !important;
+    background: #F8FAFF !important;
+    padding: 26px 20px !important;
+}
+
+/* 店铺卡片（做视频第一步）：整行卡片，选中蓝边高亮 */
+.inzir-store-card {
+    background: #FFFFFF;
+    border: 1.5px solid #E4E9F4;
+    border-radius: 18px;
+    padding: 18px 20px;
+    margin-bottom: 12px;
+}
+.inzir-store-card.is-selected {
+    border-color: #2563EB;
+    background: #F3F7FF;
+    box-shadow: 0 8px 22px rgba(37, 99, 235, .14);
+}
+.inzir-store-name {
+    font-size: 16px;
+    font-weight: 700;
+    color: #1E2430;
+    margin: 0 0 4px !important;
+}
+.inzir-store-meta {
+    font-size: 13px;
+    color: #6B7280;
+    margin: 0 0 10px !important;
+}
+.inzir-tag-ok {
+    display: inline-block;
+    background: #E7F6EC;
+    color: #2E9E5B;
+    font-size: 12px;
+    border-radius: 8px;
+    padding: 2px 10px;
+    font-weight: 600;
+}
+.inzir-tag-info {
+    display: inline-block;
+    background: #EAF1FF;
+    color: #2563EB;
+    font-size: 12px;
+    border-radius: 8px;
+    padding: 2px 10px;
+    font-weight: 600;
+}
+.inzir-drop-cta {
+    display: inline-block;
+    border: 1.5px dashed #B9D0FA;
+    border-radius: 12px;
+    padding: 10px 20px;
+    color: #2563EB;
+    font-size: 14px;
+    font-weight: 600;
+    background: #FFFFFF;
+    margin-top: 4px;
 }

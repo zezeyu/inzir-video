@@ -8,25 +8,71 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 
-# 官方创作平台入口。只打开官方页面，由用户确认发布。
+# 官方创作平台的投稿/发布页。只打开官方页面，由用户确认发布。
 PUBLISH_PLATFORMS = {
     "douyin": {
         "label_key": "Publish Platform Douyin",
-        "url": "https://creator.douyin.com/",
+        "url": "https://creator.douyin.com/creator-micro/content/upload",
         "social": "douyin",
     },
     "channels": {
         "label_key": "Publish Platform Channels",
-        "url": "https://channels.weixin.qq.com/",
+        "url": "https://channels.weixin.qq.com/platform/post/create",
         "social": "wechat_channels",
     },
     "xiaohongshu": {
         "label_key": "Publish Platform Xiaohongshu",
-        "url": "https://creator.xiaohongshu.com/",
+        "url": "https://creator.xiaohongshu.com/publish/publish",
         "social": "xiaohongshu",
     },
+    "kuaishou": {
+        "label_key": "Publish Platform Kuaishou",
+        "url": "https://cp.kuaishou.com/article/publish/video",
+        "social": "kuaishou",
+    },
 }
+
+
+def copy_text_to_clipboard(text: str) -> bool:
+    """把发布文案复制到系统剪贴板。
+
+    三大桌面平台各用系统自带工具（macOS pbcopy / Windows clip /
+    Linux xclip 或 wl-copy），不引入第三方依赖。任何失败都返回 False，
+    调用方退回“手动复制”提示，不影响跳转发布页。
+    """
+    text = str(text or "")
+    if not text:
+        return False
+    try:
+        if sys.platform == "darwin":
+            command = ["pbcopy"]
+        elif sys.platform in ("win32", "cygwin"):
+            command = ["clip"]
+        else:
+            command = ["wl-copy"] if _has_command("wl-copy") else ["xclip", "-selection", "clipboard"]
+        subprocess.run(
+            command,
+            input=text.encode("utf-8"),
+            check=True,
+            capture_output=True,
+            timeout=5,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _has_command(name: str) -> bool:
+    try:
+        subprocess.run(
+            [name, "--version"], capture_output=True, timeout=5, check=False
+        )
+        return True
+    except Exception:
+        return False
 
 
 def _normalize_terms(video_terms) -> list[str]:

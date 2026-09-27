@@ -519,7 +519,7 @@ def test_generation_submit_skips_duplicate_config_save():
 
     submitted_assignment = next(
         node
-        for node in application.body
+        for node in ast.walk(application)
         if isinstance(node, ast.Assign)
         and any(
             isinstance(target, ast.Name) and target.id == "generation_submitted"

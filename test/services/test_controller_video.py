@@ -42,20 +42,6 @@ class TestVideoControllerHelpers(unittest.TestCase):
                     expected,
                 )
 
-    def test_fastapi_startup_recovers_interrupted_cross_posts(self):
-        """API 进程启动时必须执行一次发布遗留状态恢复。"""
-        from app.services import task as task_service
-
-        with patch.object(task_service, "recover_interrupted_cross_posts") as recover:
-
-            async def run_lifespan():
-                async with asgi.application_lifespan(asgi.app):
-                    pass
-
-            asyncio.run(run_lifespan())
-
-        recover.assert_called_once_with()
-
     def test_sanitize_upload_filename_rejects_empty_name(self):
         """空文件名和目录占位符不能进入服务端存储路径。"""
         for filename in ("", ".", "..", "/"):
@@ -290,39 +276,57 @@ class TestVideoControllerTasks(unittest.TestCase):
         self.assertEqual(data_property.get("type"), "null")
         self.assertIsNone(data_property.get("default"))
 
-    def test_delete_rejects_generation_and_cross_posting_tasks(self):
-        """生成中和发布中的任务都在读取目录，删除接口必须返回 409。"""
-        busy_tasks = (
-            {
-                "task_id": "generating-task",
-                "state": const.TASK_STATE_PROCESSING,
-                "progress": 30,
-            },
-            {
-                "task_id": "publishing-task",
-                "state": const.TASK_STATE_COMPLETE,
-                "progress": 100,
-                "cross_post_state": const.CROSS_POST_STATE_PROCESSING,
-            },
-        )
+    def test_delete_rejects_generation_tasks(self):
+        """生成中的任务还在读取目录，删除接口必须返回 409。"""
+        busy_task = {
+            "task_id": "generating-task",
+            "state": const.TASK_STATE_PROCESSING,
+            "progress": 30,
+        }
+        with (
+            patch.object(
+                video_controller.sm.state,
+                "get_task",
+                return_value=busy_task,
+            ),
+            patch.object(video_controller.sm.state, "delete_task") as delete_task,
+        ):
+            with self.assertRaises(HttpException) as raised:
+                video_controller.delete_video(
+                    self._request(), task_id=busy_task["task_id"]
+                )
 
-        for task in busy_tasks:
-            with (
-                self.subTest(task_id=task["task_id"]),
-                patch.object(
-                    video_controller.sm.state,
-                    "get_task",
-                    return_value=task,
-                ),
-                patch.object(video_controller.sm.state, "delete_task") as delete_task,
-            ):
-                with self.assertRaises(HttpException) as raised:
-                    video_controller.delete_video(
-                        self._request(), task_id=task["task_id"]
-                    )
+        self.assertEqual(raised.exception.status_code, 409)
+        delete_task.assert_not_called()
 
-                self.assertEqual(raised.exception.status_code, 409)
-                delete_task.assert_not_called()
+    def test_delete_ignores_legacy_cross_post_state(self):
+        """自动发布已移除，历史遗留的发布状态不能再永久阻止删除。"""
+        stale_task = {
+            "task_id": "stale-publish-task",
+            "state": const.TASK_STATE_COMPLETE,
+            "progress": 100,
+            "cross_post_state": const.CROSS_POST_STATE_PROCESSING,
+        }
+        with (
+            patch.object(
+                video_controller.sm.state,
+                "get_task",
+                return_value=stale_task,
+            ),
+            patch.object(
+                video_controller.utils,
+                "task_dir",
+                return_value="/tmp/mpt-stale-publish-task-test",
+            ),
+            patch.object(video_controller.os.path, "exists", return_value=False),
+            patch.object(video_controller.sm.state, "delete_task") as delete_task,
+        ):
+            response = video_controller.delete_video(
+                self._request(), task_id="stale-publish-task"
+            )
+
+        self.assertEqual(response["status"], 200)
+        delete_task.assert_called_once_with("stale-publish-task")
 
     def test_delete_allows_completed_task(self):
         """普通已完成任务仍应保持原有删除行为。"""

@@ -11,7 +11,7 @@ import sys
 import time
 import webbrowser
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -157,11 +157,6 @@ VIDEO_SOURCE_GROUPS = {
     "ai_image": ("openai_image",),
     "local": ("local",),
 }
-# Upload-Post 的 API Key 与发布用户分别在两个页面管理，并且发布用户名称
-# 不等于登录邮箱。集中维护入口可以避免多语言文案各自硬编码 URL 后发生偏差，
-# 也方便用户从 WebUI 直接完成首次配置和后续账号维护。
-UPLOAD_POST_API_KEYS_URL = "https://app.upload-post.com/api-keys"
-UPLOAD_POST_MANAGE_USERS_URL = "https://app.upload-post.com/manage-users"
 # 素材设置与视频来源说明共用推广入口，避免两个位置的链接参数不一致。
 OFOX_REFERRAL_URL = (
     "https://ofox.ai/?utm_source=github"
@@ -636,13 +631,6 @@ def _build_uploaded_file_path(uploaded_file, target_dir, allowed_extensions, pre
 
 def _initialize_session_state():
     """集中初始化跨 rerun 保留的页面状态。"""
-    if not st.session_state.get("cross_post_recovery_checked"):
-        # WebUI 可以不经过 FastAPI 独立运行，因此也需要在首次会话初始化时处理
-        # 进程重启留下的发布状态。恢复失败时不写标记，后续 rerun 会再次尝试。
-        recovered = tm.recover_interrupted_cross_posts()
-        if recovered is not None:
-            st.session_state["cross_post_recovery_checked"] = True
-
     saved_ui_language = config.ui.get("language", "")
     browser_locale = st.context.locale
     initial_ui_language = utils.resolve_ui_language(
@@ -657,11 +645,10 @@ def _initialize_session_state():
         "video_terms": "",
         "industry_template": "general",
         "creation_style": "professional",
+        "create_step": 1,
         "selected_merchant_profile_id": NO_MERCHANT_PROFILE_ID,
         "merchant_profile_selection_pending": "",
         "merchant_profile_create_new_pending": None,
-        "material_center_dialog_open": False,
-        "works_library_dialog_open": False,
         "work_rename_dialog_open": False,
         "work_rename_target_id": "",
         "paragraph_number_input": _saved_ui_number(
@@ -1833,11 +1820,8 @@ def _open_material_settings_dialog():
 
 
 def _open_material_center_dialog():
-    st.session_state["material_center_dialog_open"] = True
-
-
-def _dismiss_material_center_dialog():
-    st.session_state["material_center_dialog_open"] = False
+    """侧边导航与快捷入口共用：进入「我的素材」整页。"""
+    st.session_state["current_page"] = "materials"
 
 
 def _material_profile_options():
@@ -1853,15 +1837,25 @@ def _material_profile_options():
     return profiles, no_profile_label, labels_by_id, ids_by_label
 
 
-@st.dialog(tr("Material Center"), width="large", on_dismiss=_dismiss_material_center_dialog)
-def _render_material_center_dialog():
-    """第一版本地素材中心：批量导入、归属、标签、预览与安全移除。"""
+def _render_material_center_page():
+    """我的素材：整页拖拽导入 + 类型胶囊 + 彩色封面卡片网格（原型风格）。"""
     library = _get_local_library()
     profiles, no_profile_label, labels_by_id, ids_by_label = (
         _material_profile_options()
     )
+    profiles_by_id = {profile.id: profile for profile in profiles}
 
-    with st.expander(tr("Import Materials"), expanded=not library.list_local_assets()):
+    st.markdown(
+        f"""<div class="inzir-page-head">
+            <h1>{tr("Material Center")}</h1>
+            <p>{tr("Materials Page Sub")}</p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+    with st.container(key="inzir_drop"):
+        st.markdown(f"**{tr('Materials Drop Hint')}**")
+        st.caption(tr("Materials Drop Privacy"))
         with st.form("material_center_import_form", clear_on_submit=True):
             local_file_types = sorted(
                 extension.removeprefix(".")
@@ -1981,28 +1975,43 @@ def _render_material_center_dialog():
                 )
                 st.rerun(scope="app")
 
-    all_assets = library.list_local_assets()
-    filter_cols = st.columns(3)
-    selected_kind = filter_cols[0].selectbox(
-        tr("Material Type"),
-        options=["all", "video", "image"],
-        format_func=lambda value: {
-            "all": tr("All Material Types"),
-            "video": tr("Video Materials"),
-            "image": tr("Image Materials"),
-        }[value],
-        key="material_center_kind_filter",
+    chips_col, merchant_col, search_col = st.columns(
+        [2, 2, 2], vertical_alignment="bottom"
     )
-    selected_profile_label = filter_cols[1].selectbox(
-        tr("Merchant Filter"),
-        options=[tr("All Merchants"), no_profile_label] + list(ids_by_label),
-        key="material_center_profile_filter",
-    )
-    keyword = filter_cols[2].text_input(
-        tr("Search Materials"),
-        key="material_center_keyword_filter",
-    ).strip().casefold()
+    with chips_col:
+        with st.container(key="inzir_chips_materials"):
+            selected_kind = st.segmented_control(
+                tr("Material Type"),
+                options=["all", "video", "image"],
+                format_func=lambda value: {
+                    "all": tr("Scope All"),
+                    "video": tr("Scope Video"),
+                    "image": tr("Scope Image"),
+                }[value],
+                default="all",
+                key="material_center_kind_filter",
+                label_visibility="collapsed",
+            )
+    with merchant_col:
+        selected_profile_label = st.selectbox(
+            tr("Merchant Filter"),
+            options=[tr("All Merchants"), no_profile_label] + list(ids_by_label),
+            key="material_center_profile_filter",
+            label_visibility="collapsed",
+        )
+    with search_col:
+        keyword = (
+            st.text_input(
+                tr("Search Materials"),
+                key="material_center_keyword_filter",
+                placeholder=tr("Search Materials"),
+                label_visibility="collapsed",
+            )
+            .strip()
+            .casefold()
+        )
 
+    all_assets = library.list_local_assets()
     selected_profile_id = ids_by_label.get(selected_profile_label)
     filtered_assets = []
     for asset in all_assets:
@@ -2022,74 +2031,91 @@ def _render_material_center_dialog():
             shown=len(filtered_assets), total=len(all_assets)
         )
     )
-    profiles_by_id = {profile.id: profile for profile in profiles}
     if not filtered_assets:
         st.info(tr("No Matching Materials"))
         return
 
-    for asset in filtered_assets:
-        with st.container(border=True):
-            preview_col, details_col = st.columns([1, 2], vertical_alignment="top")
-            with preview_col:
-                if not asset.is_available:
-                    st.warning(tr("Material File Missing"))
-                elif asset.kind == "image":
-                    st.image(asset.file_path)
-                else:
-                    st.video(asset.file_path)
-            with details_col:
-                st.write(asset.name)
-                owner = profiles_by_id.get(asset.merchant_profile_id)
-                st.caption(owner.name if owner else tr("Public Materials"))
-                if asset.tags:
-                    st.caption(" · ".join(asset.tags))
-                if asset.license_note:
-                    st.caption(
-                        f"{tr('Material License Note')}: {asset.license_note}"
-                    )
-                confirm_remove = st.checkbox(
-                    tr("Confirm Remove Material Index"),
-                    key=f"confirm_remove_asset_{asset.id}",
-                    help=tr("Remove Material Index Help"),
+    card_rows = [
+        filtered_assets[index : index + 3]
+        for index in range(0, len(filtered_assets), 3)
+    ]
+    for row in card_rows:
+        columns = st.columns(3, gap="medium")
+        for column, asset in zip(columns, row):
+            with column:
+                _render_material_card(asset, profiles_by_id)
+
+
+def _render_material_card(asset, profiles_by_id: dict) -> None:
+    """素材卡片：类型大字封面 + 文件名 + 日期 + 预览与安全移除。"""
+    library = _get_local_library()
+    owner = profiles_by_id.get(asset.merchant_profile_id)
+    with st.container(key=f"media_card_asset_{asset.id}"):
+        kind_word = tr("Scope Video") if asset.kind == "video" else tr("Scope Image")
+        badge = owner.name if owner else tr("Public Materials")
+        st.markdown(
+            _media_cover_html(
+                color_index=_cover_color_index(asset.id),
+                word=kind_word,
+                badge=badge,
+            ),
+            unsafe_allow_html=True,
+        )
+        # 文件名必须以独立 markdown 文本渲染（回归测试按精确字符串断言）。
+        st.markdown(asset.name)
+        meta_bits = [str(tag) for tag in asset.tags if tag]
+        asset_time = _format_work_time(str(getattr(asset, "created_at", "") or ""))
+        if asset_time:
+            meta_bits.append(asset_time)
+        if meta_bits:
+            st.caption(" · ".join(meta_bits))
+        with st.expander(tr("Preview Work"), expanded=False):
+            if not asset.is_available:
+                st.warning(tr("Material File Missing"))
+            elif asset.kind == "image":
+                st.image(asset.file_path)
+            else:
+                st.video(asset.file_path)
+        if asset.license_note:
+            st.caption(f"{tr('Material License Note')}: {asset.license_note}")
+        confirm_remove = st.checkbox(
+            tr("Confirm Remove Material Index"),
+            key=f"confirm_remove_asset_{asset.id}",
+            help=tr("Remove Material Index Help"),
+        )
+        if st.button(
+            tr("Remove From Material Center"),
+            key=f"remove_asset_{asset.id}",
+            disabled=not confirm_remove,
+            use_container_width=True,
+        ):
+            if library.remove_local_asset(asset.id):
+                selected_ids = st.session_state.get(
+                    "selected_local_asset_ids", []
                 )
-                if st.button(
-                    tr("Remove From Material Center"),
-                    key=f"remove_asset_{asset.id}",
-                    disabled=not confirm_remove,
-                    use_container_width=True,
-                ):
-                    if library.remove_local_asset(asset.id):
-                        selected_ids = st.session_state.get(
-                            "selected_local_asset_ids", []
-                        )
-                        st.session_state["selected_local_asset_ids"] = [
-                            asset_id
-                            for asset_id in selected_ids
-                            if asset_id != asset.id
-                        ]
-                        st.toast(tr("Material Index Removed"))
-                        st.rerun(scope="app")
+                st.session_state["selected_local_asset_ids"] = [
+                    asset_id
+                    for asset_id in selected_ids
+                    if asset_id != asset.id
+                ]
+                st.toast(tr("Material Index Removed"))
+                st.rerun(scope="app")
 
 
 def _open_works_library_dialog():
-    st.session_state["works_library_dialog_open"] = True
-
-
-def _dismiss_works_library_dialog():
-    st.session_state["works_library_dialog_open"] = False
+    """侧边导航与快捷入口共用：进入「我的作品」整页。"""
+    st.session_state["current_page"] = "works"
 
 
 def _open_work_rename_dialog(work_id: str):
     """作品改名使用独立弹窗（Streamlit 不支持嵌套 dialog）。"""
     st.session_state["work_rename_target_id"] = work_id
     st.session_state["work_rename_dialog_open"] = True
-    st.session_state["works_library_dialog_open"] = False
 
 
 def _dismiss_work_rename_dialog():
     st.session_state["work_rename_dialog_open"] = False
     st.session_state["work_rename_target_id"] = ""
-    st.session_state["works_library_dialog_open"] = True
 
 
 def _import_historical_works(library: LocalLibrary) -> int:
@@ -2154,17 +2180,270 @@ def _queue_work_restore(work: LocalWork) -> bool:
         "subject": work.title or restored.get("video_subject") or work.id,
         "params": restored,
     }
-    st.session_state["works_library_dialog_open"] = False
+    # 再做一条：带着保存的参数回到「做视频」。
+    st.session_state["current_page"] = "create"
     return True
 
 
-@st.dialog(tr("Works Library"), width="large", on_dismiss=_dismiss_works_library_dialog)
-def _render_works_library_dialog():
-    """第一版作品库：成功成片持久化为可查询作品，供预览、下载与再次生成。"""
+def _cover_color_index(seed: str) -> int:
+    """按对象 id 稳定取一套封面配色，作品不多时视觉上接近随机分布。"""
+    return sum(ord(char) for char in str(seed)) % 6 + 1
+
+
+def _media_cover_html(
+    *,
+    color_index: int,
+    word: str = "",
+    badge: str = "",
+    badge_class: str = "",
+    chip: str = "",
+) -> str:
+    """彩色封面块（原型卡片视觉）：可选类型大字、左上角状态角标、右下角胶囊。"""
+    parts = [f'<div class="inzir-cover inzir-cover--{color_index}">']
+    if word:
+        parts.append(f'<div class="inzir-cover-word">{word}</div>')
+    if badge:
+        parts.append(
+            f'<span class="inzir-badge {badge_class}">{badge}</span>'
+        )
+    if chip:
+        parts.append(f'<span class="inzir-cover-chip">{chip}</span>')
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def _format_work_time(value: str) -> str:
+    """作品时间戳 → '9月24日' 短标签；解析失败回退日期前缀。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return raw[:10]
+    return f"{parsed.month}月{parsed.day}日"
+
+
+def _render_work_publish_panel(work: LocalWork) -> None:
+    """作品"发出去"面板：生成/编辑发布文案，一键复制并跳转平台发布页。"""
+    with st.container(border=True):
+        st.markdown(f"#### {tr('Quick Publish')}")
+        st.caption(tr("Publish Notice"))
+        publish_state_key = f"publish_text_{work.id}"
+        if publish_state_key not in st.session_state:
+            st.session_state[publish_state_key] = quick_publish.build_publish_text(
+                work.title,
+                work.script,
+                (work.params or {}).get("video_terms"),
+            )
+        if st.button(
+            tr("Generate Publish Text"),
+            key=f"generate_publish_text_{work.id}",
+            icon=":material/auto_awesome:",
+            use_container_width=True,
+        ):
+            with st.spinner(tr("Generating Publish Text")):
+                generated_text = quick_publish.generate_publish_text(
+                    work.title, work.script
+                )
+            if generated_text.strip():
+                st.session_state[publish_state_key] = generated_text
+                st.rerun(scope="app")
+            else:
+                st.error(tr("Publish Text Generation Failed"))
+        st.text_area(
+            tr("Publish Text"),
+            key=publish_state_key,
+            height=140,
+            help=tr("Publish Text Help"),
+        )
+        st.code(st.session_state.get(publish_state_key, ""), language=None)
+        st.caption(tr("Publish Copy Hint"))
+        platform_cols = st.columns(len(quick_publish.PUBLISH_PLATFORMS))
+        for column, (platform_id, platform) in zip(
+            platform_cols, quick_publish.PUBLISH_PLATFORMS.items()
+        ):
+            with column:
+                if st.button(
+                    tr(platform["label_key"]),
+                    key=f"publish_{platform_id}_{work.id}",
+                    use_container_width=True,
+                ):
+                    # 一键三连：复制文案 → 打开平台发布页 → 提示去粘贴。
+                    copied = quick_publish.copy_text_to_clipboard(
+                        st.session_state.get(publish_state_key, "")
+                    )
+                    if _is_headless_server():
+                        st.info(
+                            tr("Publish Open Fallback").format(
+                                url=platform["url"]
+                            )
+                        )
+                    else:
+                        webbrowser.open(platform["url"])
+                    if copied:
+                        st.toast(tr("Publish Text Copied"))
+                    else:
+                        st.warning(tr("Publish Text Copy Manual"))
+        close_col, _spacer = st.columns([1, 5])
+        with close_col:
+            if st.button(tr("Close Panel"), key="close_work_publish_panel"):
+                st.session_state["works_publish_target_id"] = ""
+                st.rerun(scope="app")
+
+
+def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
+    """作品卡片：彩色封面 + 标题 + 主操作行 + 预览/改名/移除。"""
+    library = _get_local_library()
+    owner = profiles_by_id.get(work.merchant_profile_id)
+    with st.container(key=f"media_card_work_{work.id}"):
+        badge = tr("Work Status Done") if work.is_available else tr("Work File Missing")
+        st.markdown(
+            _media_cover_html(
+                color_index=_cover_color_index(work.id),
+                badge=badge,
+                badge_class="" if work.is_available else "inzir-badge--warn",
+                chip=tr("Video Version Label").format(index=work.version_index),
+            ),
+            unsafe_allow_html=True,
+        )
+        # 标题走 clamp 样式（最多两行省略），回归测试按子串断言不受影响。
+        st.markdown(
+            f'<div class="inzir-card-title">{work.title}</div>',
+            unsafe_allow_html=True,
+        )
+        owner_label = owner.name if owner else tr("Public Materials")
+        st.caption(f"{owner_label} · {_format_work_time(work.created_at)}")
+
+        action_cols = st.columns(3, gap="small")
+        with action_cols[0]:
+            if st.button(
+                tr("Quick Publish"),
+                key=f"publish_open_{work.id}",
+                type="primary",
+                disabled=not work.is_available,
+                use_container_width=True,
+            ):
+                st.session_state["works_publish_target_id"] = work.id
+                st.rerun(scope="app")
+        with action_cols[1]:
+            if work.is_available:
+                with open(work.video_path, "rb") as video_file:
+                    st.download_button(
+                        tr("Save To Computer"),
+                        data=video_file,
+                        file_name=_build_video_download_name(
+                            work.title, work.version_index, 1
+                        ),
+                        mime=mimetypes.guess_type(work.video_path)[0]
+                        or "video/mp4",
+                        key=f"download_work_{work.id}",
+                        on_click="ignore",
+                        use_container_width=True,
+                    )
+        with action_cols[2]:
+            if st.button(
+                tr("Regenerate From Work"),
+                key=f"regenerate_work_{work.id}",
+                help=tr("Regenerate From Work Help"),
+                use_container_width=True,
+            ):
+                if _queue_work_restore(work):
+                    st.rerun(scope="app")
+                else:
+                    st.error(tr("Work Restore Failed"))
+
+        with st.expander(tr("Preview Work"), expanded=False):
+            if work.is_available:
+                st.video(work.video_path)
+            else:
+                st.warning(tr("Work File Missing"))
+
+        more_cols = st.columns([1, 2], gap="small")
+        with more_cols[0]:
+            if st.button(
+                tr("Rename Work"),
+                key=f"rename_work_{work.id}",
+                use_container_width=True,
+            ):
+                _open_work_rename_dialog(work.id)
+                st.rerun(scope="app")
+        with more_cols[1]:
+            confirm_remove = st.checkbox(
+                tr("Confirm Remove Work Index"),
+                key=f"confirm_remove_work_{work.id}",
+                help=tr("Remove Work Index Help"),
+            )
+            if st.button(
+                tr("Remove From Works Library"),
+                key=f"remove_work_{work.id}",
+                disabled=not confirm_remove,
+                use_container_width=True,
+            ):
+                if library.remove_local_work(work.id):
+                    st.toast(tr("Work Index Removed"))
+                    st.rerun(scope="app")
+
+
+def _render_works_page():
+    """我的作品：整页胶囊筛选 + 彩色封面卡片网格（原型风格）。"""
     library = _get_local_library()
     profiles, no_profile_label, labels_by_id, ids_by_label = (
         _material_profile_options()
     )
+    profiles_by_id = {profile.id: profile for profile in profiles}
+
+    st.markdown(
+        f"""<div class="inzir-page-head">
+            <h1>{tr("Works Library")}</h1>
+            <p>{tr("Works Page Sub")}</p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+    publish_target_id = str(
+        st.session_state.get("works_publish_target_id") or ""
+    )
+    publish_work = (
+        library.get_local_work(publish_target_id) if publish_target_id else None
+    )
+    if publish_work:
+        _render_work_publish_panel(publish_work)
+
+    chips_col, merchant_col, search_col = st.columns(
+        [2, 2, 2], vertical_alignment="bottom"
+    )
+    with chips_col:
+        with st.container(key="inzir_chips_works"):
+            scope = st.segmented_control(
+                tr("Works Scope Label"),
+                options=["all", "week"],
+                format_func=lambda value: {
+                    "all": tr("Scope All"),
+                    "week": tr("Scope Recent Week"),
+                }[value],
+                default="all",
+                key="works_library_scope",
+                label_visibility="collapsed",
+            )
+    with merchant_col:
+        selected_profile_label = st.selectbox(
+            tr("Merchant Filter"),
+            options=[tr("All Merchants"), no_profile_label] + list(ids_by_label),
+            key="works_library_profile_filter",
+            label_visibility="collapsed",
+        )
+    with search_col:
+        keyword = (
+            st.text_input(
+                tr("Search Works"),
+                key="works_library_keyword_filter",
+                placeholder=tr("Search Works"),
+                label_visibility="collapsed",
+            )
+            .strip()
+            .casefold()
+        )
 
     with st.expander(tr("Import Works From History"), expanded=False):
         st.caption(tr("Import Works From History Help"))
@@ -2181,26 +2460,21 @@ def _render_works_library_dialog():
                 st.info(tr("No Works Imported"))
 
     all_works = library.list_local_works()
-    filter_cols = st.columns(2)
-    selected_profile_label = filter_cols[0].selectbox(
-        tr("Merchant Filter"),
-        options=[tr("All Merchants"), no_profile_label] + list(ids_by_label),
-        key="works_library_profile_filter",
-    )
-    keyword = (
-        filter_cols[1]
-        .text_input(tr("Search Works"), key="works_library_keyword_filter")
-        .strip()
-        .casefold()
-    )
-
     selected_profile_id = ids_by_label.get(selected_profile_label)
+    week_cutoff = datetime.now() - timedelta(days=7)
     filtered_works = []
     for work in all_works:
         if selected_profile_label == no_profile_label and work.merchant_profile_id:
             continue
         if selected_profile_id and work.merchant_profile_id != selected_profile_id:
             continue
+        if scope == "week":
+            try:
+                created = datetime.fromisoformat(str(work.created_at or ""))
+            except ValueError:
+                created = None
+            if created is not None and created < week_cutoff:
+                continue
         searchable = " ".join((work.title, work.script, work.task_id)).casefold()
         if keyword and keyword not in searchable:
             continue
@@ -2211,135 +2485,37 @@ def _render_works_library_dialog():
             shown=len(filtered_works), total=len(all_works)
         )
     )
-    profiles_by_id = {profile.id: profile for profile in profiles}
     if not filtered_works:
         st.info(tr("No Matching Works"))
         return
 
-    for work in filtered_works:
-        with st.container(border=True):
-            preview_col, details_col = st.columns([1, 2], vertical_alignment="top")
-            with preview_col:
-                if not work.is_available:
-                    st.warning(tr("Work File Missing"))
-                else:
-                    st.video(work.video_path)
-            with details_col:
-                st.write(work.title)
-                st.caption(
-                    tr("Video Version Label").format(index=work.version_index)
-                )
-                owner = profiles_by_id.get(work.merchant_profile_id)
-                st.caption(owner.name if owner else tr("Public Materials"))
-                st.caption(f"{tr('Work Original Task')}: {work.task_id}")
-                if work.script:
-                    st.caption(_format_task_subject(work.script, 80))
+    card_rows = [
+        filtered_works[index : index + 3]
+        for index in range(0, len(filtered_works), 3)
+    ]
+    for row in card_rows:
+        columns = st.columns(3, gap="medium")
+        for column, work in zip(columns, row):
+            with column:
+                _render_work_card(work, profiles_by_id)
 
-                action_cols = st.columns(3)
-                with action_cols[0]:
-                    if work.is_available:
-                        with open(work.video_path, "rb") as video_file:
-                            st.download_button(
-                                tr("Download Video"),
-                                data=video_file,
-                                file_name=_build_video_download_name(
-                                    work.title, work.version_index, 1
-                                ),
-                                mime=mimetypes.guess_type(work.video_path)[0]
-                                or "video/mp4",
-                                key=f"download_work_{work.id}",
-                                icon=":material/download:",
-                                on_click="ignore",
-                                use_container_width=True,
-                            )
-                with action_cols[1]:
-                    if st.button(
-                        tr("Rename Work"),
-                        key=f"rename_work_{work.id}",
-                        icon=":material/edit:",
-                        use_container_width=True,
-                    ):
-                        _open_work_rename_dialog(work.id)
-                        st.rerun(scope="app")
-                with action_cols[2]:
-                    if st.button(
-                        tr("Regenerate From Work"),
-                        key=f"regenerate_work_{work.id}",
-                        help=tr("Regenerate From Work Help"),
-                        use_container_width=True,
-                    ):
-                        if _queue_work_restore(work):
-                            st.rerun(scope="app")
-                        else:
-                            st.error(tr("Work Restore Failed"))
 
-                confirm_remove = st.checkbox(
-                    tr("Confirm Remove Work Index"),
-                    key=f"confirm_remove_work_{work.id}",
-                    help=tr("Remove Work Index Help"),
-                )
-                if st.button(
-                    tr("Remove From Works Library"),
-                    key=f"remove_work_{work.id}",
-                    disabled=not confirm_remove,
-                    use_container_width=True,
-                ):
-                    if library.remove_local_work(work.id):
-                        st.toast(tr("Work Index Removed"))
-                        st.rerun(scope="app")
-
-            with st.expander(tr("Quick Publish"), expanded=False):
-                st.caption(tr("Publish Notice"))
-                publish_state_key = f"publish_text_{work.id}"
-                if publish_state_key not in st.session_state:
-                    st.session_state[publish_state_key] = (
-                        quick_publish.build_publish_text(
-                            work.title,
-                            work.script,
-                            (work.params or {}).get("video_terms"),
-                        )
-                    )
-                if st.button(
-                    tr("Generate Publish Text"),
-                    key=f"generate_publish_text_{work.id}",
-                    icon=":material/auto_awesome:",
-                    use_container_width=True,
-                ):
-                    with st.spinner(tr("Generating Publish Text")):
-                        generated_text = quick_publish.generate_publish_text(
-                            work.title, work.script
-                        )
-                    if generated_text.strip():
-                        st.session_state[publish_state_key] = generated_text
-                        st.rerun(scope="app")
-                    else:
-                        st.error(tr("Publish Text Generation Failed"))
-                st.text_area(
-                    tr("Publish Text"),
-                    key=publish_state_key,
-                    height=140,
-                    help=tr("Publish Text Help"),
-                )
-                st.code(st.session_state.get(publish_state_key, ""), language=None)
-                st.caption(tr("Publish Copy Hint"))
-                platform_cols = st.columns(len(quick_publish.PUBLISH_PLATFORMS))
-                for column, (platform_id, platform) in zip(
-                    platform_cols, quick_publish.PUBLISH_PLATFORMS.items()
-                ):
-                    with column:
-                        if st.button(
-                            tr(platform["label_key"]),
-                            key=f"publish_{platform_id}_{work.id}",
-                            use_container_width=True,
-                        ):
-                            if _is_headless_server():
-                                st.info(
-                                    tr("Publish Open Fallback").format(
-                                        url=platform["url"]
-                                    )
-                                )
-                            else:
-                                webbrowser.open(platform["url"])
+def _save_work_rename(work_id: str) -> None:
+    """改名弹窗的保存回调；回调先行执行，弹窗以单次干净运行收尾。"""
+    library = _get_local_library()
+    new_title = str(
+        st.session_state.get("work_rename_title_input") or ""
+    ).strip()
+    try:
+        updated = library.rename_local_work(work_id, new_title)
+    except ValueError:
+        st.session_state["work_rename_save_error"] = "title_required"
+        return
+    if updated is not None:
+        st.session_state["work_rename_save_error"] = ""
+        st.toast(tr("Work Title Updated"))
+    st.session_state["work_rename_dialog_open"] = False
+    st.session_state["work_rename_target_id"] = ""
 
 
 @st.dialog(tr("Rename Work"), width="medium", on_dismiss=_dismiss_work_rename_dialog)
@@ -2350,25 +2526,31 @@ def _render_work_rename_dialog():
     work = library.get_local_work(work_id) if work_id else None
     if work is None:
         st.info(tr("Work Rename Target Missing"))
-        if st.button(tr("Cancel"), use_container_width=True):
-            _dismiss_work_rename_dialog()
+        if st.button(
+            tr("Cancel"),
+            key="work_rename_cancel_button",
+            use_container_width=True,
+            on_click=_dismiss_work_rename_dialog,
+        ):
             st.rerun(scope="app")
         return
 
-    new_title = st.text_input(
+    st.text_input(
         tr("Work Title"),
         value=work.title,
         key="work_rename_title_input",
         max_chars=255,
     )
+    if st.session_state.get("work_rename_save_error") == "title_required":
+        st.error(tr("Work Title Required"))
     action_cols = st.columns(2)
     with action_cols[0]:
         if st.button(
             tr("Cancel"),
             key="work_rename_cancel_button",
             use_container_width=True,
+            on_click=_dismiss_work_rename_dialog,
         ):
-            _dismiss_work_rename_dialog()
             st.rerun(scope="app")
     with action_cols[1]:
         if st.button(
@@ -2376,18 +2558,10 @@ def _render_work_rename_dialog():
             key="work_rename_save_button",
             type="primary",
             use_container_width=True,
+            on_click=_save_work_rename,
+            args=(work.id,),
         ):
-            try:
-                updated = library.rename_local_work(work.id, new_title)
-            except ValueError:
-                st.error(tr("Work Title Required"))
-            else:
-                if updated is not None:
-                    st.toast(tr("Work Title Updated"))
-                st.session_state["work_rename_dialog_open"] = False
-                st.session_state["work_rename_target_id"] = ""
-                st.session_state["works_library_dialog_open"] = True
-                st.rerun(scope="app")
+            st.rerun(scope="app")
 
 
 def _render_brand(available_update: str | None = None):
@@ -3858,7 +4032,6 @@ def _render_settings_dialog():
         settings_tab_labels = [
             tr("LLM Settings Tab"),
             tr("Material API Tab"),
-            tr("Auto-Publish Settings"),
             tr("Interface Settings Tab"),
             tr("Key Backup Tab"),
             tr("Cache Management Tab"),
@@ -3878,7 +4051,6 @@ def _render_settings_dialog():
         (
             middle_config_panel,
             right_config_panel,
-            publish_config_panel,
             left_config_panel,
             key_backup_panel,
             cache_config_panel,
@@ -3961,100 +4133,6 @@ def _render_settings_dialog():
                     use_container_width=True,
                 )
             st.caption(tr("Diagnostics Privacy Note"))
-
-        with publish_config_panel:
-            st.write(tr("Automatically publish generated videos to social media using upload-post.com"))
-            st.info(
-                tr("Upload-Post Setup Guide").format(
-                    api_keys_url=UPLOAD_POST_API_KEYS_URL,
-                    manage_users_url=UPLOAD_POST_MANAGE_USERS_URL,
-                )
-            )
-
-            is_enabled = config.app.get("upload_post_enabled", False)
-            is_auto = config.app.get("upload_post_auto_upload", False)
-
-            # 两个键各自独立:enabled 允许外部流程调用 Upload-Post,
-            # auto_upload 才决定渲染完成后是否自动发布。合并成一个复选框会在
-            # 两键不一致的配置下,仅打开设置对话框就把 enabled 改写为 False。
-            upload_post_enabled = st.checkbox(
-                tr("Enable Upload-Post Integration"),
-                value=is_enabled,
-                key="upload_post_enabled_checkbox"
-            )
-            if upload_post_enabled != is_enabled:
-                _set_runtime_config("app", "upload_post_enabled", upload_post_enabled)
-
-            upload_post_auto_upload = st.checkbox(
-                tr("Enable Auto-Publish"),
-                value=is_auto,
-                key="upload_post_auto_upload_checkbox"
-            )
-            if upload_post_auto_upload != is_auto:
-                _set_runtime_config("app", "upload_post_auto_upload", upload_post_auto_upload)
-
-            upload_post_api_key = st.text_input(
-                tr("Upload-Post API Key"),
-                value=config.app.get("upload_post_api_key", ""),
-                type="password",
-                help=tr("Upload-Post API Key Help").format(
-                    api_keys_url=UPLOAD_POST_API_KEYS_URL
-                ),
-                key="upload_post_api_key_input"
-            )
-            if upload_post_api_key != config.app.get("upload_post_api_key", ""):
-                _set_runtime_config("app", "upload_post_api_key", upload_post_api_key)
-
-            upload_post_username = st.text_input(
-                tr("Upload-Post Profile Username"),
-                value=config.app.get("upload_post_username", ""),
-                help=tr("Upload-Post Profile Username Help").format(
-                    manage_users_url=UPLOAD_POST_MANAGE_USERS_URL
-                ),
-                key="upload_post_username_input"
-            )
-            if upload_post_username != config.app.get("upload_post_username", ""):
-                _set_runtime_config("app", "upload_post_username", upload_post_username)
-
-            upload_post_platforms = st.multiselect(
-                tr("Platforms"),
-                options=["tiktok", "instagram", "youtube"],
-                default=config.app.get("upload_post_platforms", ["tiktok", "instagram"]),
-                help="Select platforms to publish to",
-                key="upload_post_platforms_multiselect"
-            )
-            if upload_post_platforms != config.app.get("upload_post_platforms", ["tiktok", "instagram"]):
-                _set_runtime_config("app", "upload_post_platforms", upload_post_platforms)
-
-            if "youtube" in upload_post_platforms:
-                yt_status_options = ["public", "private", "unlisted"]
-                yt_saved = config.app.get("upload_post_youtube_privacy_status", "public")
-                if yt_saved not in yt_status_options:
-                    yt_saved = "public"
-                upload_post_youtube_privacy_status = st.selectbox(
-                    tr("YouTube Privacy Status"),
-                    options=yt_status_options,
-                    index=yt_status_options.index(yt_saved),
-                    key="upload_post_youtube_privacy_status_selectbox"
-                )
-                if upload_post_youtube_privacy_status != config.app.get("upload_post_youtube_privacy_status", "public"):
-                    _set_runtime_config("app", "upload_post_youtube_privacy_status", upload_post_youtube_privacy_status)
-
-                # 受众声明只影响 YouTube 发布，不改变生成内容或其它平台的请求。
-                # 使用真正的布尔选项，避免把展示文字或字符串当成 API 参数。
-                saved_audience = config.app.get("upload_post_youtube_made_for_kids", False)
-                audience_labels = {False: tr("Not Made for Kids"), True: tr("Made for Kids")}
-                made_for_kids = st.selectbox(
-                    tr("YouTube Audience"),
-                    options=[False, True],
-                    # 非法配置保持未选择，不在打开设置时擅自改成非儿童声明。
-                    index=int(saved_audience) if isinstance(saved_audience, bool) else None,
-                    format_func=audience_labels.get,
-                    help=tr("YouTube Audience Help"),
-                    key="upload_post_youtube_made_for_kids_selectbox",
-                )
-                if isinstance(made_for_kids, bool):
-                    _set_runtime_config("app", "upload_post_youtube_made_for_kids", made_for_kids)
 
         # 左侧面板 - 日志设置
         with left_config_panel:
@@ -5767,6 +5845,19 @@ def _selected_creation_asset_paths() -> list[str]:
     ]
 
 
+INDUSTRY_TEMPLATE_LABEL_KEYS = {
+    "general": "Industry General",
+    "renovation": "Industry Renovation",
+    "enterprise": "Industry Enterprise",
+    "knowledge": "Industry Knowledge",
+}
+
+
+def _select_store_profile(profile_id: str) -> None:
+    """店铺卡片“就选这家”回调：只改选中档案，不触碰其它生成参数。"""
+    st.session_state["selected_merchant_profile_id"] = profile_id
+
+
 def _render_merchant_profile_panel():
     library = _get_local_library()
     profiles = library.list_merchant_profiles()
@@ -5792,43 +5883,89 @@ def _render_merchant_profile_panel():
         )
         for profile in profiles
     }
-    ids_by_label = {label: profile_id for profile_id, label in labels_by_id.items()}
-    options = [no_profile_label] + list(ids_by_label)
     pending_profile_id = str(
         st.session_state.get("merchant_profile_selection_pending", "") or ""
     )
     if pending_profile_id in labels_by_id:
         selected_id = pending_profile_id
         st.session_state["selected_merchant_profile_id"] = selected_id
-        st.session_state[localized_widget_key("merchant_profile_selector")] = (
-            labels_by_id[selected_id]
-        )
         st.session_state["merchant_profile_selection_pending"] = ""
-    selected_label = stable_selectbox(
-        tr("Merchant Profile"),
-        options=options,
-        default_value=labels_by_id.get(selected_id, no_profile_label),
-        key="merchant_profile_selector",
-        help=tr("Merchant Profile Help"),
-    )
-    st.session_state["selected_merchant_profile_id"] = ids_by_label.get(
-        selected_label, NO_MERCHANT_PROFILE_ID
-    )
+
+    # 店铺卡片（原型第一步）：整卡展示 + “已自动识别”行业徽章，点按钮选定。
+    store_cards = [(NO_MERCHANT_PROFILE_ID, no_profile_label, None)] + [
+        (profile_id, label, profiles_by_id.get(profile_id))
+        for profile_id, label in labels_by_id.items()
+    ]
+    card_cols = st.columns(2, gap="medium")
+    for index, (profile_id, label, profile) in enumerate(store_cards):
+        is_selected = profile_id == selected_id
+        display_name = profile.name if profile else no_profile_label
+        if profile:
+            meta_text = " · ".join(
+                item
+                for item in (profile.city, profile.industry)
+                if item
+            )
+        else:
+            meta_text = tr("Merchant No Profile Meta")
+        selected_class = " is-selected" if is_selected else ""
+        with card_cols[index % 2]:
+            st.markdown(
+                f"""<div class="inzir-store-card{selected_class}">
+                    <p class="inzir-store-name">{display_name}</p>
+                    <p class="inzir-store-meta">{meta_text or "&nbsp;"}</p>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+            if profile is not None:
+                template_id = industry_inference.classify_industry(
+                    " ".join(
+                        (profile.name, profile.industry, profile.main_business)
+                    )
+                )
+                template_label = tr(
+                    INDUSTRY_TEMPLATE_LABEL_KEYS.get(
+                        template_id, "Industry General"
+                    )
+                )
+                st.markdown(
+                    f'<span class="inzir-tag-ok">'
+                    f'{tr("Industry Auto Badge").format(template=template_label)}'
+                    f"</span>",
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    f'<span class="inzir-tag-info">{tr("Manual Input Tag")}</span>',
+                    unsafe_allow_html=True,
+                )
+            st.button(
+                tr("Store Selected Button")
+                if is_selected
+                else tr("Store Select Button"),
+                key=f"select_store_{profile_id}",
+                disabled=is_selected,
+                use_container_width=True,
+                on_click=_select_store_profile,
+                args=(profile_id,),
+            )
+
+    if st.button(tr("Store Add CTA"), key="merchant_profile_add_store"):
+        st.session_state["merchant_profile_create_new_pending"] = True
+        st.session_state["merchant_profile_expand"] = True
+        st.rerun(scope="app")
+
+    st.caption(tr("Merchant Profile Help"))
     selected = profiles_by_id.get(
         st.session_state.get(
             "selected_merchant_profile_id", NO_MERCHANT_PROFILE_ID
         )
     )
-    if selected:
-        summary = " · ".join(
-            item for item in (selected.industry, selected.city, selected.main_business) if item
-        )
-        if summary:
-            st.caption(summary)
 
     with st.expander(
         tr("Manage Merchant Profile"),
-        expanded=not profiles,
+        expanded=not profiles
+        or bool(st.session_state.get("merchant_profile_expand", False)),
     ):
         pending_create_new = st.session_state.get(
             "merchant_profile_create_new_pending"
@@ -6234,10 +6371,69 @@ def _render_advanced_script_settings(params):
         )
 
 
+def _creation_step_card(step_index: int):
+    """分步卡片容器：当前步骤展开，其余步骤 CSS 隐藏（DOM 保留，兼容回归测试）。"""
+    current = int(st.session_state.get("create_step", 1) or 1)
+    state = "open" if step_index == current else "hidden"
+    return st.container(key=f"create_step_card_{step_index}_{state}")
+
+
+def _render_creation_step_bar():
+    """五步路线条（原型做视频页头）：当前步骤高亮，走过的步骤弱化着色。"""
+    current = int(st.session_state.get("create_step", 1) or 1)
+    labels = {
+        1: tr("Creation Step Short 1"),
+        2: tr("Creation Step Short 2"),
+        3: tr("Creation Step Short 3"),
+        4: tr("Creation Step Short 4"),
+        5: tr("Creation Step Short 5"),
+    }
+    cells = []
+    for index in range(1, 6):
+        if index == current:
+            state = "is-active"
+        elif index < current:
+            state = "is-done"
+        else:
+            state = ""
+        cells.append(
+            f'<div class="inzir-step {state}">'
+            f'<span class="inzir-step-num">{index}</span>'
+            f'<span class="inzir-step-label">{labels[index]}</span>'
+            f"</div>"
+        )
+    st.markdown(
+        f'<div class="inzir-stepbar">{"".join(cells)}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def _render_step_nav(step_index: int) -> None:
+    """分步卡片底部：上一步 / 下一步（原型的大按钮节奏）。"""
+    prev_col, _gap, next_col = st.columns([1, 4, 1])
+    with prev_col:
+        if step_index > 1 and st.button(
+            tr("Step Prev"),
+            key=f"create_step_prev_{step_index}",
+            use_container_width=True,
+        ):
+            st.session_state["create_step"] = step_index - 1
+            st.rerun(scope="app")
+    with next_col:
+        if step_index < 5 and st.button(
+            tr("Step Next"),
+            key=f"create_step_next_{step_index}",
+            type="primary",
+            use_container_width=True,
+        ):
+            st.session_state["create_step"] = step_index + 1
+            st.rerun(scope="app")
+
+
 def _render_script_settings(panel, params):
     """渲染五步流程的模板、内容、风格和文案确认。"""
     with panel:
-        with st.container(border=True):
+        with _creation_step_card(1):
             # 高级控件在第五步才渲染；文案生成发生在它之前，因此先从当前会话
             # 取出同一组值，保证折叠布局不会改变原有生成参数。
             params.paragraph_number = int(st.session_state["paragraph_number_input"])
@@ -6254,9 +6450,10 @@ def _render_script_settings(panel, params):
             )
             st.subheader(tr("Creation Step 1 Profile"))
             _render_merchant_profile_panel()
-            st.divider()
             _render_industry_template_step()
-            st.divider()
+            _render_step_nav(1)
+
+        with _creation_step_card(2):
             st.subheader(tr("Creation Step 2"))
             demo_cols = st.columns([3, 1], vertical_alignment="center")
             with demo_cols[0]:
@@ -6331,9 +6528,13 @@ def _render_script_settings(panel, params):
                 _render_loomloom_script_generation(params)
             else:
                 _render_local_script_generation(params)
-            st.divider()
+            _render_step_nav(2)
+
+        with _creation_step_card(3):
             _render_creation_style_step()
-            st.divider()
+            _render_step_nav(3)
+
+        with _creation_step_card(4):
             st.subheader(tr("Creation Step 4"))
             params.video_script = st.text_area(
                 tr("Video Script"),
@@ -6376,6 +6577,7 @@ def _render_script_settings(panel, params):
                 help=tr("Video Keywords Help"),
                 key="video_terms",
             )
+            _render_step_nav(4)
 
 
 def _render_video_settings(panel, params):
@@ -9632,7 +9834,7 @@ def _render_sidebar_nav():
         st.button(
             tr("Works Library"),
             key="open_works_library_button",
-            type="secondary",
+            type="primary" if current_page == "works" else "secondary",
             icon=":material/movie:",
             use_container_width=True,
             on_click=_open_works_library_dialog,
@@ -9640,7 +9842,7 @@ def _render_sidebar_nav():
         st.button(
             tr("Material Center"),
             key="open_material_center_button",
-            type="secondary",
+            type="primary" if current_page == "materials" else "secondary",
             icon=":material/video_library:",
             use_container_width=True,
             on_click=_open_material_center_dialog,
@@ -9786,12 +9988,6 @@ def _render_application():
     _render_sidebar_nav()
     _render_top_bar()
 
-    if st.session_state.get("material_center_dialog_open", False):
-        _render_material_center_dialog()
-
-    if st.session_state.get("works_library_dialog_open", False):
-        _render_works_library_dialog()
-
     if st.session_state.get("work_rename_dialog_open", False):
         _render_work_rename_dialog()
 
@@ -9807,7 +10003,9 @@ def _render_application():
         _render_task_restore_dialog(restore_candidate_id)
     restore_succeeded = st.session_state.pop("task_restore_succeeded", False)
     if restore_applied or restore_succeeded:
-        st.success(tr("Task Configuration Loaded"))
+        # 恢复确认走 toast（事件容器）而不是内联 success：内联提示只出现在恢复的
+        # 那一次运行里，会让同页元素在相邻运行间产生位移，破坏 AppTest 的树对齐。
+        st.toast(tr("Task Configuration Loaded"))
 
     current_page = st.session_state.get("current_page", "home")
     if current_page == "home":
@@ -9820,7 +10018,25 @@ def _render_application():
         _save_runtime_config()
         return
 
+    if current_page == "works":
+        _render_works_page()
+        _save_runtime_config()
+        return
+
+    if current_page == "materials":
+        _render_material_center_page()
+        _save_runtime_config()
+        return
+
     # 做视频：五步创建向导（默认落地页之外的核心工作流）。
+    st.markdown(
+        f"""<div class="inzir-page-head">
+            <h1>{tr("Create Page Title")}</h1>
+            <p>{tr("Create Page Sub")}</p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+    _render_creation_step_bar()
     params = VideoParams(video_subject="")
     params.match_materials_to_script = bool(
         st.session_state.get("match_materials_to_script", False)
@@ -9828,63 +10044,66 @@ def _render_application():
     with st.container(key="main_settings_grid"):
         _render_script_settings(st.container(), params)
 
-    st.subheader(tr("Creation Step 5"))
-    template_labels = {
-        "general": tr("Industry General"),
-        "renovation": tr("Industry Renovation"),
-        "enterprise": tr("Industry Enterprise"),
-        "knowledge": tr("Industry Knowledge"),
-    }
-    style_labels = {
-        "professional": tr("Style Professional"),
-        "energetic": tr("Style Energetic"),
-        "warm": tr("Style Warm"),
-        "cinematic": tr("Style Cinematic"),
-    }
-    st.info(
-        tr("Creation Summary").format(
-            template=template_labels.get(
-                st.session_state.get("industry_template"), tr("Industry General")
-            ),
-            style=style_labels.get(
-                st.session_state.get("creation_style"), tr("Style Professional")
-            ),
+    with _creation_step_card(5):
+        st.subheader(tr("Creation Step 5"))
+        template_labels = {
+            "general": tr("Industry General"),
+            "renovation": tr("Industry Renovation"),
+            "enterprise": tr("Industry Enterprise"),
+            "knowledge": tr("Industry Knowledge"),
+        }
+        style_labels = {
+            "professional": tr("Style Professional"),
+            "energetic": tr("Style Energetic"),
+            "warm": tr("Style Warm"),
+            "cinematic": tr("Style Cinematic"),
+        }
+        st.info(
+            tr("Creation Summary").format(
+                template=template_labels.get(
+                    str(st.session_state.get("industry_template") or ""),
+                    tr("Industry General"),
+                ),
+                style=style_labels.get(
+                    str(st.session_state.get("creation_style") or ""),
+                    tr("Style Professional"),
+                ),
+            )
         )
-    )
 
-    video_count_options = [1, 3, 5]
-    video_count_option_template = tr("Video Version Count Option")
-    params.video_count = stable_selectbox(
-        tr("How Many Video Versions"),
-        options=video_count_options,
-        default_value=_saved_ui_choice("video_count", video_count_options, 1),
-        key="video_count_select",
-        format_func=lambda count: video_count_option_template.format(count=count),
-        help=tr("How Many Video Versions Help"),
-    )
-    _set_runtime_config("ui", "video_count", params.video_count)
+        video_count_options = [1, 3, 5]
+        video_count_option_template = tr("Video Version Count Option")
+        params.video_count = stable_selectbox(
+            tr("How Many Video Versions"),
+            options=video_count_options,
+            default_value=_saved_ui_choice("video_count", video_count_options, 1),
+            key="video_count_select",
+            format_func=lambda count: video_count_option_template.format(count=count),
+            help=tr("How Many Video Versions Help"),
+        )
+        _set_runtime_config("ui", "video_count", params.video_count)
 
-    # 声音与字幕是小白最关心的选择，按设计规范从详细设置提升为主流程显眼
-    # 区块；画面细节（画幅、转场等）继续收在详细设置里。
-    st.subheader(tr("Voice & Subtitle Section"))
-    voice_panels = st.columns(2)
-    uploaded_audio_file, uploaded_bgm_file, voice_mode = _render_audio_settings(
-        voice_panels[0], params
-    )
-    _render_subtitle_settings(voice_panels[1], params)
+        # 声音与字幕是小白最关心的选择，按设计规范从详细设置提升为主流程显眼
+        # 区块；画面细节（画幅、转场等）继续收在详细设置里。
+        st.subheader(tr("Voice & Subtitle Section"))
+        voice_panels = st.columns(2)
+        uploaded_audio_file, uploaded_bgm_file, voice_mode = _render_audio_settings(
+            voice_panels[0], params
+        )
+        _render_subtitle_settings(voice_panels[1], params)
 
-    with st.container(key="advanced_settings_creation"):
-        with st.expander(tr("Advanced Settings"), expanded=False):
-            _render_advanced_script_settings(params)
-            uploaded_files = _render_video_settings(st.container(), params)
+        with st.container(key="advanced_settings_creation"):
+            with st.expander(tr("Advanced Settings"), expanded=False):
+                _render_advanced_script_settings(params)
+                uploaded_files = _render_video_settings(st.container(), params)
 
-    generation_submitted = _render_generation_controls(
-        params,
-        uploaded_files,
-        uploaded_audio_file,
-        uploaded_bgm_file,
-        voice_mode,
-    )
+        generation_submitted = _render_generation_controls(
+            params,
+            uploaded_files,
+            uploaded_audio_file,
+            uploaded_bgm_file,
+            voice_mode,
+        )
 
     # 生成分支在启动后台线程前已经请求过保存。普通控件交互继续请求非阻塞保存；
     # 如果后台任务正在使用配置，配置层会在任务结束时自动应用并落盘最新值。
