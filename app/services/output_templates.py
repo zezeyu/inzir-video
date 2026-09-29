@@ -155,6 +155,27 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "rounded_subtitle_background": False,
         },
     ),
+    "hot_quote": SubtitleTemplate(
+        # 爆款报价：整句白字粗黑描边 + 关键词亮黄（对照 2026-09-29 参考片提取）
+        id="hot_quote",
+        name_key="Subtitle Template Hot Quote",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiBold.ttc",
+            "subtitle_position": "bottom",
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "pop_spring",
+            "text_fore_color": "#FFFFFF",
+            "stroke_color": "#000000",
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+            "subtitle_highlight_style": "color",
+            "subtitle_keyword_color": "#FFD400",
+            "subtitle_highlight_color": "#FFD400",
+            "font_size": 96,
+            "stroke_width": 5,
+        },
+    ),
 }
 
 VOICE_TEMPLATES: dict[str, VoiceTemplate] = {
@@ -186,6 +207,22 @@ VOICE_TEMPLATES: dict[str, VoiceTemplate] = {
         voice_rate=0.9,
         voice_volume=1.0,
     ),
+}
+
+VOICE_TEMPLATES["hot_pitch"] = VoiceTemplate(
+    id="hot_pitch",
+    name_key="Voice Template Hot Pitch",
+    voice_name="zh-CN-YunxiNeural-Male",
+    voice_rate=1.2,
+    voice_volume=1.2,
+)
+
+# 模板包：AI 自动匹配的落点（文案类型 → 花字字幕 + 配音腔 + 标题条）
+TEMPLATE_PACKAGES: dict[str, dict[str, str]] = {
+    "quote": {"subtitle": "hot_quote", "voice": "hot_pitch", "title_style": "red_ribbon"},
+    "seeding": {"subtitle": "viral_seeding", "voice": "energetic_seeding", "title_style": ""},
+    "knowledge": {"subtitle": "knowledge_card", "voice": "pro_narrator", "title_style": ""},
+    "story": {"subtitle": "classic", "voice": "calm_boss", "title_style": ""},
 }
 
 DEFAULT_SUBTITLE_TEMPLATE_ID = "classic"

@@ -827,6 +827,9 @@ def generate_final_videos(
                 max_clip_duration=params.video_clip_duration,
                 threads=params.n_threads,
                 clip_speed=params.video_clip_speed,
+                clip_durations=video.phrase_durations_from_srt(
+                    path.join(utils.task_dir(task_id), "subtitle.srt")
+                ),
                 **batch_options,
             )
         except Exception as exc:
@@ -1154,6 +1157,12 @@ def _run_pipeline(
         return {"audio_file": audio_file, "audio_duration": audio_duration}
 
     # 4. Generate subtitle
+    # 配音拉响到广播响度（爆款片 -14 LUFS 标准）
+    try:
+        video.loudness_normalize_audio(audio_file)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"loudness normalize skipped: {exc}")
+
     subtitle_path = generate_subtitle(
         task_id, params, video_script, sub_maker, audio_file
     )
@@ -1278,6 +1287,32 @@ def _run_pipeline(
     return kwargs
 
 
+def _resolve_auto_template(params: VideoParams) -> None:
+    """subtitle_template=auto 时由 AI 配模板包（花字字幕 + 配音腔 + 标题条）。"""
+    if str(getattr(params, "subtitle_template", "") or "").strip().lower() != "auto":
+        return
+    try:
+        from app.services import template_matcher
+
+        recommendation = template_matcher.match_template(
+            params.video_script or "", params.video_subject or ""
+        )
+        template_matcher.apply_package(params, recommendation)
+        logger.info(
+            f"auto template matched: category={recommendation['category']} "
+            f"subtitle={params.subtitle_template} voice={params.voice_template} "
+            f"title_lines={params.title_lines}"
+        )
+    except Exception as e:
+        logger.warning(f"auto template matching failed, fallback to classic: {e}")
+        from app.services.output_templates import get_subtitle_template
+
+        classic = get_subtitle_template(None)
+        for key, value in classic.params.items():
+            setattr(params, key, value)
+        params.subtitle_template = classic.id
+
+
 def start(
     task_id,
     params: VideoParams,
@@ -1295,6 +1330,8 @@ def start(
     ``allow_server_file_input`` 只供本机 CLI 使用。HTTP API 和 WebUI 必须保持
     默认值，让自定义音频始终受当前任务目录约束。
     """
+    _resolve_auto_template(params)
+
     try:
         return _run_pipeline(
             task_id,

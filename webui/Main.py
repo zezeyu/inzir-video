@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import html
 import json
@@ -58,6 +59,7 @@ from app.services.local_library import (
     record_generated_works,
 )
 from app.services import quick_publish
+from app.services import thumbnail
 from app.services import diagnostics as diagnostics_service
 from app.services import demo_content
 from app.services import output_templates
@@ -1821,7 +1823,7 @@ def _open_material_settings_dialog():
 
 def _open_material_center_dialog():
     """侧边导航与快捷入口共用：进入「我的素材」整页。"""
-    st.session_state["current_page"] = "materials"
+    _goto_page("materials")
 
 
 def _material_profile_options():
@@ -2046,6 +2048,21 @@ def _render_material_center_page():
                 _render_material_card(asset, profiles_by_id)
 
 
+def _media_file_status(file_path: str) -> str:
+    """本地媒体可用性：missing（找不到）/ unreadable（在但读不了）/ ok。
+
+    打包 App 读桌面等目录会被 macOS 权限拦截，文件"存在但打不开"同样要
+    当成不可用，否则 st.image/st.video 抛异常会把整页炸掉（实测事故）。
+    """
+    try:
+        with open(str(file_path or ""), "rb"):
+            return "ok"
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return "unreadable"
+
+
 def _render_material_card(asset, profiles_by_id: dict) -> None:
     """素材卡片：类型大字封面 + 文件名 + 日期 + 预览与安全移除。"""
     library = _get_local_library()
@@ -2056,6 +2073,11 @@ def _render_material_card(asset, profiles_by_id: dict) -> None:
         st.markdown(
             _media_cover_html(
                 color_index=_cover_color_index(asset.id),
+                image_data_uri=(
+                    _media_cover_data_uri(asset.file_path, asset.id)
+                    if asset.is_available
+                    else ""
+                ),
                 word=kind_word,
                 badge=badge,
             ),
@@ -2070,23 +2092,28 @@ def _render_material_card(asset, profiles_by_id: dict) -> None:
         if meta_bits:
             st.caption(" · ".join(meta_bits))
         with st.expander(tr("Preview Work"), expanded=False):
-            if not asset.is_available:
+            status = _media_file_status(asset.file_path)
+            if status == "missing":
                 st.warning(tr("Material File Missing"))
+            elif status == "unreadable":
+                st.warning(tr("Media File Unreadable"))
+                st.caption(tr("Media File Permission Hint"))
             elif asset.kind == "image":
-                st.image(asset.file_path)
+                try:
+                    st.image(asset.file_path)
+                except Exception:
+                    st.warning(tr("Media File Unreadable"))
             else:
-                st.video(asset.file_path)
+                try:
+                    st.video(asset.file_path)
+                except Exception:
+                    st.warning(tr("Media File Unreadable"))
         if asset.license_note:
             st.caption(f"{tr('Material License Note')}: {asset.license_note}")
-        confirm_remove = st.checkbox(
-            tr("Confirm Remove Material Index"),
-            key=f"confirm_remove_asset_{asset.id}",
-            help=tr("Remove Material Index Help"),
-        )
         if st.button(
             tr("Remove From Material Center"),
             key=f"remove_asset_{asset.id}",
-            disabled=not confirm_remove,
+            help=tr("Remove Material Index Help"),
             use_container_width=True,
         ):
             if library.remove_local_asset(asset.id):
@@ -2104,7 +2131,7 @@ def _render_material_card(asset, profiles_by_id: dict) -> None:
 
 def _open_works_library_dialog():
     """侧边导航与快捷入口共用：进入「我的作品」整页。"""
-    st.session_state["current_page"] = "works"
+    _goto_page("works")
 
 
 def _open_work_rename_dialog(work_id: str):
@@ -2181,13 +2208,45 @@ def _queue_work_restore(work: LocalWork) -> bool:
         "params": restored,
     }
     # 再做一条：带着保存的参数回到「做视频」。
-    st.session_state["current_page"] = "create"
+    _goto_page("create")
     return True
 
 
 def _cover_color_index(seed: str) -> int:
     """按对象 id 稳定取一套封面配色，作品不多时视觉上接近随机分布。"""
     return sum(ord(char) for char in str(seed)) % 6 + 1
+
+
+def _cover_data_uri_cached(
+    source_path: str, source_mtime: float, source_size: int, cache_key: str
+) -> str:
+    """（缓存）源媒体 → 封面 JPEG 的 data URI；失败返回空字符串走纯色封面。"""
+    cover_path = thumbnail.ensure_media_cover(source_path, cache_key)
+    if not cover_path:
+        return ""
+    try:
+        payload = Path(cover_path).read_bytes()
+    except OSError:
+        return ""
+    return "data:image/jpeg;base64," + base64.b64encode(payload).decode("ascii")
+
+
+_cover_data_uri_cached = st.cache_data(
+    show_spinner=False, max_entries=256
+)(_cover_data_uri_cached)
+
+
+def _media_cover_data_uri(source_path: str, cache_key: str) -> str:
+    """真实封面（视频首帧/图片缩略图）的 data URI，源文件缺失时返回空。"""
+    if not source_path:
+        return ""
+    try:
+        source_stat = os.stat(source_path)
+    except OSError:
+        return ""
+    return _cover_data_uri_cached(
+        str(source_path), source_stat.st_mtime, source_stat.st_size, cache_key
+    )
 
 
 def _media_cover_html(
@@ -2197,10 +2256,13 @@ def _media_cover_html(
     badge: str = "",
     badge_class: str = "",
     chip: str = "",
+    image_data_uri: str = "",
 ) -> str:
-    """彩色封面块（原型卡片视觉）：可选类型大字、左上角状态角标、右下角胶囊。"""
+    """彩色封面块（原型卡片视觉）：真实画面优先，可选类型大字、左上角状态角标、右下角胶囊。"""
     parts = [f'<div class="inzir-cover inzir-cover--{color_index}">']
-    if word:
+    if image_data_uri:
+        parts.append(f'<img class="inzir-cover-img" src="{image_data_uri}" alt="">')
+    elif word:
         parts.append(f'<div class="inzir-cover-word">{word}</div>')
     if badge:
         parts.append(
@@ -2224,72 +2286,100 @@ def _format_work_time(value: str) -> str:
     return f"{parsed.month}月{parsed.day}日"
 
 
-def _render_work_publish_panel(work: LocalWork) -> None:
-    """作品"发出去"面板：生成/编辑发布文案，一键复制并跳转平台发布页。"""
-    with st.container(border=True):
-        st.markdown(f"#### {tr('Quick Publish')}")
-        st.caption(tr("Publish Notice"))
-        publish_state_key = f"publish_text_{work.id}"
-        if publish_state_key not in st.session_state:
-            st.session_state[publish_state_key] = quick_publish.build_publish_text(
-                work.title,
-                work.script,
-                (work.params or {}).get("video_terms"),
-            )
+def _render_work_publish_page(work: LocalWork, all_works: list) -> None:
+    """作品"发出去"独立整页：编辑文案、一键复制并跳转平台发布页，支持页间导航。"""
+    st.markdown(
+        f"""<div class="inzir-page-head">
+            <h1>{tr("Quick Publish")}</h1>
+            <p>{work.title}</p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+    nav_back, _nav_spacer, nav_next = st.columns([1, 4, 1])
+    with nav_back:
         if st.button(
-            tr("Generate Publish Text"),
-            key=f"generate_publish_text_{work.id}",
-            icon=":material/auto_awesome:",
+            tr("Back To Works"),
+            key="publish_back_to_works",
+            icon=":material/arrow_back:",
             use_container_width=True,
         ):
-            with st.spinner(tr("Generating Publish Text")):
-                generated_text = quick_publish.generate_publish_text(
-                    work.title, work.script
-                )
-            if generated_text.strip():
-                st.session_state[publish_state_key] = generated_text
-                st.rerun(scope="app")
-            else:
-                st.error(tr("Publish Text Generation Failed"))
-        st.text_area(
-            tr("Publish Text"),
-            key=publish_state_key,
-            height=140,
-            help=tr("Publish Text Help"),
-        )
-        st.code(st.session_state.get(publish_state_key, ""), language=None)
-        st.caption(tr("Publish Copy Hint"))
-        platform_cols = st.columns(len(quick_publish.PUBLISH_PLATFORMS))
-        for column, (platform_id, platform) in zip(
-            platform_cols, quick_publish.PUBLISH_PLATFORMS.items()
+            st.session_state["works_publish_target_id"] = ""
+            st.rerun(scope="app")
+    with nav_next:
+        available_ids = [
+            candidate.id for candidate in all_works if candidate.is_available
+        ]
+        can_next = work.id in available_ids and len(available_ids) > 1
+        if st.button(
+            tr("Next Work"),
+            key="publish_next_work",
+            icon=":material/arrow_forward:",
+            disabled=not can_next,
+            use_container_width=True,
         ):
-            with column:
-                if st.button(
-                    tr(platform["label_key"]),
-                    key=f"publish_{platform_id}_{work.id}",
-                    use_container_width=True,
-                ):
-                    # 一键三连：复制文案 → 打开平台发布页 → 提示去粘贴。
-                    copied = quick_publish.copy_text_to_clipboard(
-                        st.session_state.get(publish_state_key, "")
-                    )
-                    if _is_headless_server():
-                        st.info(
-                            tr("Publish Open Fallback").format(
-                                url=platform["url"]
-                            )
+            next_id = available_ids[
+                (available_ids.index(work.id) + 1) % len(available_ids)
+            ]
+            st.session_state["works_publish_target_id"] = next_id
+            st.rerun(scope="app")
+
+    st.caption(tr("Publish Notice"))
+    publish_state_key = f"publish_text_{work.id}"
+    if publish_state_key not in st.session_state:
+        st.session_state[publish_state_key] = quick_publish.build_publish_text(
+            work.title,
+            work.script,
+            (work.params or {}).get("video_terms"),
+        )
+    if st.button(
+        tr("Generate Publish Text"),
+        key=f"generate_publish_text_{work.id}",
+        icon=":material/auto_awesome:",
+        use_container_width=True,
+    ):
+        with st.spinner(tr("Generating Publish Text")):
+            generated_text = quick_publish.generate_publish_text(
+                work.title, work.script
+            )
+        if generated_text.strip():
+            st.session_state[publish_state_key] = generated_text
+            st.rerun(scope="app")
+        else:
+            st.error(tr("Publish Text Generation Failed"))
+    st.text_area(
+        tr("Publish Text"),
+        key=publish_state_key,
+        height=140,
+        help=tr("Publish Text Help"),
+    )
+    st.code(st.session_state.get(publish_state_key, ""), language=None)
+    st.caption(tr("Publish Copy Hint"))
+    platform_cols = st.columns(len(quick_publish.PUBLISH_PLATFORMS))
+    for column, (platform_id, platform) in zip(
+        platform_cols, quick_publish.PUBLISH_PLATFORMS.items()
+    ):
+        with column:
+            if st.button(
+                tr(platform["label_key"]),
+                key=f"publish_{platform_id}_{work.id}",
+                use_container_width=True,
+            ):
+                # 一键三连：复制文案 → 打开平台发布页 → 提示去粘贴。
+                copied = quick_publish.copy_text_to_clipboard(
+                    st.session_state.get(publish_state_key, "")
+                )
+                if _is_headless_server():
+                    st.info(
+                        tr("Publish Open Fallback").format(
+                            url=platform["url"]
                         )
-                    else:
-                        webbrowser.open(platform["url"])
-                    if copied:
-                        st.toast(tr("Publish Text Copied"))
-                    else:
-                        st.warning(tr("Publish Text Copy Manual"))
-        close_col, _spacer = st.columns([1, 5])
-        with close_col:
-            if st.button(tr("Close Panel"), key="close_work_publish_panel"):
-                st.session_state["works_publish_target_id"] = ""
-                st.rerun(scope="app")
+                    )
+                else:
+                    webbrowser.open(platform["url"])
+                if copied:
+                    st.toast(tr("Publish Text Copied"))
+                else:
+                    st.warning(tr("Publish Text Copy Manual"))
 
 
 def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
@@ -2301,6 +2391,11 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
         st.markdown(
             _media_cover_html(
                 color_index=_cover_color_index(work.id),
+                image_data_uri=(
+                    _media_cover_data_uri(work.video_path, work.id)
+                    if work.is_available
+                    else ""
+                ),
                 badge=badge,
                 badge_class="" if work.is_available else "inzir-badge--warn",
                 chip=tr("Video Version Label").format(index=work.version_index),
@@ -2328,19 +2423,20 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
                 st.rerun(scope="app")
         with action_cols[1]:
             if work.is_available:
-                with open(work.video_path, "rb") as video_file:
-                    st.download_button(
-                        tr("Save To Computer"),
-                        data=video_file,
-                        file_name=_build_video_download_name(
-                            work.title, work.version_index, 1
-                        ),
-                        mime=mimetypes.guess_type(work.video_path)[0]
-                        or "video/mp4",
-                        key=f"download_work_{work.id}",
-                        on_click="ignore",
-                        use_container_width=True,
-                    )
+                # 延迟读取：只在用户点"保存到电脑"时才读成片文件，
+                # 避免每次页面刷新把全部作品视频整段读进内存。
+                video_source_path = work.video_path
+                st.download_button(
+                    tr("Save To Computer"),
+                    data=lambda path=video_source_path: open(path, "rb"),
+                    file_name=_build_video_download_name(
+                        work.title, work.version_index, 1
+                    ),
+                    mime=mimetypes.guess_type(work.video_path)[0] or "video/mp4",
+                    key=f"download_work_{work.id}",
+                    on_click="ignore",
+                    use_container_width=True,
+                )
         with action_cols[2]:
             if st.button(
                 tr("Regenerate From Work"),
@@ -2354,10 +2450,17 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
                     st.error(tr("Work Restore Failed"))
 
         with st.expander(tr("Preview Work"), expanded=False):
-            if work.is_available:
-                st.video(work.video_path)
-            else:
+            status = _media_file_status(work.video_path)
+            if status == "missing":
                 st.warning(tr("Work File Missing"))
+            elif status == "unreadable":
+                st.warning(tr("Media File Unreadable"))
+                st.caption(tr("Media File Permission Hint"))
+            else:
+                try:
+                    st.video(work.video_path)
+                except Exception:
+                    st.warning(tr("Media File Unreadable"))
 
         more_cols = st.columns([1, 2], gap="small")
         with more_cols[0]:
@@ -2393,14 +2496,6 @@ def _render_works_page():
     )
     profiles_by_id = {profile.id: profile for profile in profiles}
 
-    st.markdown(
-        f"""<div class="inzir-page-head">
-            <h1>{tr("Works Library")}</h1>
-            <p>{tr("Works Page Sub")}</p>
-        </div>""",
-        unsafe_allow_html=True,
-    )
-
     publish_target_id = str(
         st.session_state.get("works_publish_target_id") or ""
     )
@@ -2408,7 +2503,17 @@ def _render_works_page():
         library.get_local_work(publish_target_id) if publish_target_id else None
     )
     if publish_work:
-        _render_work_publish_panel(publish_work)
+        # 发布是独立整页：进入后不再显示作品列表，靠页内导航前进/返回。
+        _render_work_publish_page(publish_work, library.list_local_works())
+        return
+
+    st.markdown(
+        f"""<div class="inzir-page-head">
+            <h1>{tr("Works Library")}</h1>
+            <p>{tr("Works Page Sub")}</p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
 
     chips_col, merchant_col, search_col = st.columns(
         [2, 2, 2], vertical_alignment="bottom"
@@ -2770,13 +2875,25 @@ def tr_optional(key, fallback_language=""):
 def render_onboarding_tour():
     # 引导只覆盖三个稳定入口，不尝试控制 Dialog、Tabs 或业务表单。这样既能让
     # 新用户理解完整流程，也不会把引导状态与 Streamlit 的动态组件生命周期耦合。
+    # 只在首次启动展示：落盘标记防止"每次打开都弹"；会话内用状态保持渲染，
+    # 避免引导走到一半被下一次运行卸载。
+    marker = os.path.join(utils.storage_dir(), "onboarding_done.marker")
+    if not st.session_state.get("onboarding_active"):
+        if os.path.exists(marker):
+            return
+        st.session_state["onboarding_active"] = True
+        try:
+            with open(marker, "w", encoding="utf-8") as f:
+                f.write("done")
+        except Exception:
+            pass
     steps = [
         Tour.bind(
             "open_settings_dialog_button",
             title=tr("Onboarding Model Settings Title"),
             desc=tr("Onboarding Model Settings Description"),
-            side="bottom",
-            align="end",
+            side="right",
+            align="start",
         ),
         Tour.bind(
             "main_settings_grid",
@@ -6182,8 +6299,11 @@ def _render_creation_style_step():
     st.caption(tr("Content Style Help"))
     template_cols = st.columns(2)
     subtitle_template_labels = {
-        template_id: tr(template.name_key)
-        for template_id, template in output_templates.SUBTITLE_TEMPLATES.items()
+        "auto": tr("Subtitle Template Auto"),
+        **{
+            template_id: tr(template.name_key)
+            for template_id, template in output_templates.SUBTITLE_TEMPLATES.items()
+        },
     }
     voice_template_labels = {
         template_id: tr(template.name_key)
@@ -6192,11 +6312,11 @@ def _render_creation_style_step():
     with template_cols[0]:
         stable_selectbox(
             tr("Subtitle Style Template"),
-            options=list(output_templates.SUBTITLE_TEMPLATES),
+            options=["auto"] + list(output_templates.SUBTITLE_TEMPLATES),
             default_value=_saved_ui_choice(
                 "subtitle_template",
-                list(output_templates.SUBTITLE_TEMPLATES),
-                output_templates.DEFAULT_SUBTITLE_TEMPLATE_ID,
+                ["auto"] + list(output_templates.SUBTITLE_TEMPLATES),
+                "auto",
             ),
             key="subtitle_template",
             format_func=subtitle_template_labels.get,
@@ -9796,9 +9916,47 @@ def _render_generation_controls(
     return start_button
 
 
+def _render_uploader_locale_style() -> None:
+    """上传控件内置英文提示（Upload / 200MB per file）替换为当前语言文案。"""
+    btn = tr("Uploader Button Text").replace('"', "'")
+    tip = tr("Uploader Limit Text").replace('"', "'")
+    st.markdown(
+        f"""<style>
+[data-testid="stFileUploaderDropzone"] button p {{ font-size: 0 !important; }}
+[data-testid="stFileUploaderDropzone"] button p::after {{ content: "{btn}"; font-size: 15px; }}
+[data-testid="stFileUploaderDropzoneInstructions"] span {{ font-size: 0 !important; }}
+[data-testid="stFileUploaderDropzoneInstructions"] span::after {{ content: "{tip}"; font-size: 13px; }}
+</style>""",
+        unsafe_allow_html=True,
+    )
+
+
 def _goto_page(page_name):
-    """侧边导航切换主页面（首页 / 做视频 / 我的店铺）。"""
+    """切换主页面并记录来路，供"返回上一页"导航使用。"""
+    current = st.session_state.get("current_page", "home")
+    history = list(st.session_state.get("page_history") or [])
+    if current != page_name and (not history or history[-1] != current):
+        history.append(current)
+    st.session_state["page_history"] = history[-10:]
     st.session_state["current_page"] = page_name
+
+
+def _render_back_bar() -> None:
+    """子页面顶部统一"返回上一页"：跳到下一页时必须能回到上一页。"""
+    history = list(st.session_state.get("page_history") or [])
+    if not history:
+        return
+    # 发布子页有自己的整页导航（返回我的作品 / 下一条），不再叠加通用返回。
+    if st.session_state.get("works_publish_target_id"):
+        return
+    if st.button(
+        tr("Back To Previous"),
+        key="nav_back_to_previous",
+        icon=":material/arrow_back:",
+    ):
+        st.session_state["current_page"] = history[-1]
+        st.session_state["page_history"] = history[:-1]
+        st.rerun(scope="app")
 
 
 def _render_sidebar_nav():
@@ -10007,7 +10165,17 @@ def _render_application():
         # 那一次运行里，会让同页元素在相邻运行间产生位移，破坏 AppTest 的树对齐。
         st.toast(tr("Task Configuration Loaded"))
 
+    _render_uploader_locale_style()
     current_page = st.session_state.get("current_page", "home")
+    # 引导浮层只属于做视频页：离开后残留的浮层会压住内容，统一清掉。
+    if current_page != "create":
+        st.markdown(
+            "<style>.driver-popover, .driver-overlay, .driver-active-element"
+            " { display: none !important; }</style>",
+            unsafe_allow_html=True,
+        )
+    if current_page != "home":
+        _render_back_bar()
     if current_page == "home":
         _render_home_page()
         _save_runtime_config()
@@ -10096,6 +10264,9 @@ def _render_application():
             with st.expander(tr("Advanced Settings"), expanded=False):
                 _render_advanced_script_settings(params)
                 uploaded_files = _render_video_settings(st.container(), params)
+
+        # 第五步也要能退回上一步（用户要求：跳页必须可返回）。
+        _render_step_nav(5)
 
         generation_submitted = _render_generation_controls(
             params,

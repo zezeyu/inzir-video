@@ -21,6 +21,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 # 促销/转化情绪词：出现即强调（与价格数字同级优先）。
 _BOOST_WORDS = (
+    "什么价",
+    "多少钱",
+    "报价",
+    "底价",
+    "到手价",
+    "价格",
     "买一送一",
     "免费",
     "免单",

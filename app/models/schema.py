@@ -169,6 +169,8 @@ class VideoParams(BaseModel):
     # None 表示沿用普通字幕渲染，历史任务与 API 调用完全兼容。颜色字段为
     # 可选覆盖，默认值由 fancy_text 按风格决定。
     subtitle_highlight_style: Optional[str] = None
+    title_lines: Optional[List[str]] = None  # 顶部标题条文字（1-2 行），空=不显示
+    title_style: Optional[str] = ""  # 标题条样式：red_ribbon（红底白字斜条）等
     subtitle_keyword_color: Optional[str] = None
     subtitle_highlight_color: Optional[str] = None
     n_threads: Optional[int] = 2

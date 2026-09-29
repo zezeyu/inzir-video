@@ -13,7 +13,20 @@ from loguru import logger
 from app import __version__
 
 root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-config_file = f"{root_dir}/config.toml"
+_default_config_file = f"{root_dir}/config.toml"
+# 客户的配置（含 AI 密钥）必须放在 App 包外（如 ~/Documents/引知智影/config.toml），
+# 否则升级替换 .app 会把配置连同密钥一起丢掉。INZIR_CONFIG_FILE 由启动器指向数据目录；
+# 开发环境不设置该变量，仍用仓库根 config.toml。
+config_file = os.environ.get("INZIR_CONFIG_FILE") or _default_config_file
+if config_file != _default_config_file and not os.path.exists(config_file):
+    if os.path.exists(_default_config_file):
+        try:
+            os.makedirs(os.path.dirname(config_file), exist_ok=True)
+            import shutil
+
+            shutil.copy(_default_config_file, config_file)
+        except Exception:
+            config_file = _default_config_file  # 迁移失败回退旧路径，不阻断启动
 _CONTAINER_CGROUP_MARKERS = ("docker", "containerd", "kubepods", "libpod", "podman")
 _DOCKER_HOST_GATEWAY_NAME = "host.docker.internal"
 _config_save_lock = threading.RLock()

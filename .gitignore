@@ -38,6 +38,9 @@ streamlit.log
 coverage.xml
 htmlcov/
 .codegraph
+# 分析抽帧草稿与打包临时启动器
+.analysis/
+packaging/macos/.bundle_launcher.sh
 /docs/superpowers
 .understand-anything
 # Claude Code 订阅令牌（docker compose 自动读取），禁止提交

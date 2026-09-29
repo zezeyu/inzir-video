@@ -66,7 +66,6 @@ ENGLISH_FALLBACK_KEYS = frozenset(
         "Material Count",
         "No Matching Materials",
         "Material File Missing",
-        "Confirm Remove Material Index",
         "Remove Material Index Help",
         "Remove From Material Center",
         "Material Index Removed",

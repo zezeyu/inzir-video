@@ -34,12 +34,14 @@ def test_template_ids_are_stable_business_ids():
         "knowledge",
         "emotional",
         "marketing",
+        "hot_quote",
     }
     assert set(output_templates.VOICE_TEMPLATES) == {
         "friendly_owner",
         "pro_narrator",
         "energetic_seeding",
         "calm_boss",
+        "hot_pitch",
     }
 
 

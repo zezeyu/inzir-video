@@ -175,7 +175,8 @@ def test_material_center_opens_and_renders_indexed_asset(tmp_path, monkeypatch):
         for item in app.button
         if str(getattr(item, "key", "")).startswith("remove_asset_")
     )
-    assert remove_button.disabled
+    # 移除按钮直接可点：不再要求勾选"只移除记录"确认。
+    assert not remove_button.disabled
 
 
 def test_load_demo_content_fills_subject_script_and_terms():

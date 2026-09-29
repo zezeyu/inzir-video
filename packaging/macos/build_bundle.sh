@@ -12,7 +12,10 @@ PROJECT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 CACHE_DIR="$PROJECT_DIR/packaging/macos/.cache"
 APP_NAME="引知智影"
 APP_PATH="$PROJECT_DIR/dist/$APP_NAME.app"
-STAGE="$APP_PATH/Contents/Resources"
+FINAL_RES="$APP_PATH/Contents/Resources"
+# staging 必须独立于 .app：osacompile 无法写入已有内容的 .app（errOSASystemError -1750），
+# 因此先把依赖装进外部 staging，编译出 .app 壳后再并入 Resources。
+STAGE="$PROJECT_DIR/dist/.bundle-stage"
 
 PY_VERSION="3.11.13"
 PY_RELEASE="20251016"
@@ -23,7 +26,7 @@ FFMPEG_URL="https://evermeet.cx/ffmpeg/getrelease/zip"
 log() { echo "[bundle] $*"; }
 
 mkdir -p "$CACHE_DIR"
-rm -rf "$APP_PATH"
+rm -rf "$APP_PATH" "$STAGE"
 mkdir -p "$STAGE"
 
 # 1) Python 运行时（可重定位：直接用 uv 管理的 python-build-standalone）
@@ -48,27 +51,32 @@ chmod +x "$STAGE/bin/ffmpeg"
 log "安装 Python 依赖（首次约 3-8 分钟）..."
 "$STAGE/runtime/bin/python3" -m pip install --no-cache-dir --disable-pip-version-check \
   --target "$STAGE/runtime/lib/python3.11/site-packages" \
-  -r "$PROJECT_DIR/requirements.txt"
+  -r "$PROJECT_DIR/requirements.txt" \
+  pywebview pyobjc-framework-Cocoa pyobjc-framework-WebKit
 
 # 4) 项目代码与资源
 log "复制项目代码与资源..."
 cp -R "$PROJECT_DIR/app" "$STAGE/app"
 cp -R "$PROJECT_DIR/webui" "$STAGE/webui"
 cp -R "$PROJECT_DIR/resource" "$STAGE/resource"
+if [ -d "$PROJECT_DIR/models" ]; then
+  cp -R "$PROJECT_DIR/models" "$STAGE/models"
+fi
 cp "$PROJECT_DIR/requirements.txt" "$STAGE/requirements.txt"
 [ -f "$STAGE/config.toml" ] || cp "$PROJECT_DIR/config.example.toml" "$STAGE/config.toml"
 
 # 5) 启动器（bundle 内自包含：自带 python + 自带 ffmpeg + 用户数据目录）
-sed \
-  -e "s|@PROJECT_DIR@|$STAGE|g" \
-  -e "s|@PYTHON_BIN@|$STAGE/runtime/bin/python3|g" \
-  "$SCRIPT_DIR/bundle_launcher.template.sh" > "$SCRIPT_DIR/.bundle_launcher.sh"
+cp "$SCRIPT_DIR/bundle_launcher.template.sh" "$SCRIPT_DIR/.bundle_launcher.sh"
+cp "$SCRIPT_DIR/native_window.py" "$STAGE/native_window.py"
 
-# 6) AppleScript .app 壳
+# 6) AppleScript .app 壳：先编壳，再把 staging 内容并入 Resources
 osacompile -o "$APP_PATH" "$SCRIPT_DIR/launcher.applescript"
-cp "$SCRIPT_DIR/.bundle_launcher.sh" "$APP_PATH/Contents/Resources/launcher.sh"
-chmod +x "$APP_PATH/Contents/Resources/launcher.sh"
+mkdir -p "$FINAL_RES"
+cp -R "$STAGE"/. "$FINAL_RES"/
+cp "$SCRIPT_DIR/.bundle_launcher.sh" "$FINAL_RES/launcher.sh"
+chmod +x "$FINAL_RES/launcher.sh"
 rm -f "$SCRIPT_DIR/.bundle_launcher.sh"
+rm -rf "$STAGE"
 
 /usr/libexec/PlistBuddy -c "Set :CFBundleName $APP_NAME" \
   "$APP_PATH/Contents/Info.plist" 2>/dev/null || \

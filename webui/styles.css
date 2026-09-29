@@ -516,6 +516,12 @@ section[data-testid="stSidebar"] {
     border-right: 1px solid #EDEFF5 !important;
 }
 
+/* 侧边栏收起按钮隐藏：导航是客户唯一的路，收走后展开按钮常被裁掉导致"出不来"。
+   产品决策：侧边栏常驻，不提供收起。 2026-09-27 */
+div[data-testid="stSidebarCollapseButton"] {
+    display: none !important;
+}
+
 /* 按钮：大圆角、柔和态 */
 .stButton > button {
     border-radius: 13px !important;
@@ -668,15 +674,22 @@ section[data-testid="stSidebar"] .stButton > button span {
     color: inherit !important;
 }
 
-/* 弹窗（我的作品/我的素材/设置）：白卡片、大圆角，禁止近黑背景 */
-div[data-baseweb="modal"] {
+/* 弹窗（我的作品/我的素材/设置）：白卡片、大圆角，禁止近黑背景。
+   2026-09-28：Streamlit 1.59 弹窗 DOM 是 div[data-testid="stDialog"]，
+   老的 data-baseweb="modal" 选择器保留兼容；补上限高+滚动，小窗口不再截断底部。 */
+div[data-baseweb="modal"],
+div[data-testid="stDialog"] {
     background: #FFFFFF !important;
     border-radius: 20px !important;
 }
-div[data-baseweb="modal"] [role="dialog"] {
+div[data-baseweb="modal"] [role="dialog"],
+div[data-testid="stDialog"] [role="dialog"] {
     background: #FFFFFF !important;
     border-radius: 20px !important;
     color: #1E2430 !important;
+    max-height: min(760px, calc(100vh - 60px)) !important;
+    overflow-y: auto !important;
+    padding-bottom: 32px !important;
 }
 
 /* 下拉框、输入框统一白底深字、圆角 */
@@ -871,6 +884,13 @@ div[class*="st-key-media_card_"]:hover {
 .inzir-cover--4 { background: linear-gradient(135deg, #B79BD8 0%, #CBB2E2 100%); }
 .inzir-cover--5 { background: linear-gradient(135deg, #7E97B5 0%, #9AB0C9 100%); }
 .inzir-cover--6 { background: linear-gradient(135deg, #6FB3C4 0%, #95C7D4 100%); }
+.inzir-cover-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
 .inzir-cover-word {
     position: absolute;
     inset: 0;
@@ -985,4 +1005,25 @@ div[class*="st-key-inzir_drop"],
     font-weight: 600;
     background: #FFFFFF;
     margin-top: 4px;
+}
+
+/* ===== 2026-09-27 视觉收尾：弹层滚动与卡片操作区 ===== */
+/* 弹层底部内容截断：限制高度并允许滚动，底部留白避免贴边被裁 */
+div[data-baseweb="modal"] [role="dialog"] {
+    max-height: 86vh;
+    overflow-y: auto;
+    padding-bottom: 28px !important;
+}
+div[data-baseweb="modal"] [role="dialog"]::-webkit-scrollbar { width: 8px; }
+div[data-baseweb="modal"] [role="dialog"]::-webkit-scrollbar-thumb {
+    background: #D6DCEA;
+    border-radius: 8px;
+}
+
+/* 弹层内作品卡片操作区：按钮轻量化，避免一排五个挤成一团 */
+div[data-baseweb="modal"] div[data-testid="stHorizontalBlock"] .stButton > button {
+    min-height: 38px !important;
+    padding: 4px 8px !important;
+    font-size: 13px !important;
+    white-space: nowrap;
 }
