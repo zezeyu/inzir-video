@@ -1230,3 +1230,32 @@ upload-post.com 是国外服务（只支持 TikTok/Instagram），对国内客�
 - 全量 1351 passed、17 skipped、12037 subtests；ruff 全过；测试后
   config.toml 零污染。
 - 打包 App 真机：点「保存商家档案」→「商家档案已保存」toast 正常弹出。
+
+---
+
+## 2026-10-01（第十三批）：「克隆我自己的声音」一等配音入口
+
+### 需求
+用户需要克隆自己的声音给视频配音。后端 VoxCPM 参考音频（零样本克隆）链路
+本就存在，但埋在设置页的 VoxCPM TTS 配置里（要填 API Key/模型/URL + 上传
+参考音频），普通商家根本找不到。
+
+### 修改
+- `webui/Main.py`
+  - 配音服务下拉新增「克隆我自己的声音」选项（新增
+    `_render_clone_my_voice_panel`）：录音（st.audio_input）/ 上传样本
+    二选一，复用设置页 VoxCPM 参考音频的校验与暂存逻辑
+    （`_sync_voxcpm_reference_audio`）；样本就绪显示 success，未提供显示
+    warning，凭证缺失显示配置引导（凭证仍在设置页承载）。
+  - 选中克隆时：音色自动绑定 VoxCPM 音色（提交链路只要 voice_name 是
+    voxcpm 音色就自动带参考音频，无需改 webui_task）；克隆面板只在克隆
+    模式清高保真 prompt 状态，且仅在新样本到来或两个入口都清空时同步
+    暂存（不误清设置页样本）。
+  - 设置页 VoxCPM 参考音频上传块在克隆模式下隐藏（避免重复入口），
+    高保真子块一并门控。
+- `webui/i18n/*.json`（13 语言）：新增 Clone My Voice 系列 key。
+- 新增 `test/services/test_webui_clone_voice.py`：服务下拉出现克隆选项、
+  选中后显示克隆面板与样本就绪提示、音频暂存读到样本字节。
+
+### 验证
+- 克隆相关 3 条 + 创作流程 + AI 助手 12 passed；ruff 全过；全量见下。

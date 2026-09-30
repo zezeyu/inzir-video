@@ -7724,6 +7724,96 @@ def _get_voxcpm_preview_validation_error(
     return _get_voxcpm_prompt_validation_error()
 
 
+CLONE_MY_VOICE_TOGGLE_KEY = "clone_my_voice_toggle"
+CLONE_MY_VOICE_RECORD_KEY = "clone_my_voice_record"
+CLONE_MY_VOICE_UPLOAD_KEY = "clone_my_voice_upload"
+CLONE_MY_VOICE_LAST_SOURCE_KEY = "clone_my_voice_last_source"
+
+
+def _as_voxcpm_reference_upload(recorded_audio):
+    """把 st.audio_input 的返回值适配成参考音频校验需要的上传文件对象。
+
+    录音控件返回的是 WAV 字节流；统一补一个 .wav 文件名，让
+    prepare_voxcpm_reference_audio 走明确的 WAV 转换路径。
+    """
+
+    class _NamedRecording:
+        def __init__(self, payload):
+            self._payload = payload
+
+        @property
+        def name(self) -> str:
+            return "my-voice-recording.wav"
+
+        @property
+        def size(self) -> int:
+            return len(self.getvalue())
+
+        def getvalue(self) -> bytes:
+            return bytes(self._payload.getvalue())
+
+    if recorded_audio is None:
+        return None
+    return _NamedRecording(recorded_audio)
+
+
+def _render_clone_my_voice_panel() -> None:
+    """创作流程内的「克隆我自己的声音」面板：录音或上传一段自己的声音。
+
+    走 VoxCPM 参考音频链路（ref_audio），复用设置页的校验与暂存逻辑。
+    录音和上传二选一，后提供的覆盖先前的；两个入口都为空时不主动清空
+    已有样本（可能来自设置页或上一轮录音），只有用户明确清掉控件时才
+    同步清除。这里不暴露 Provider、模型等专业概念——凭证配置仍由下方
+    VoxCPM 设置块承载。
+    """
+    # 克隆模式只用 ref_audio：清掉设置页可能遗留的高保真提示对，否则提交
+    # 时会因缺少 prompt 文本被校验拦下。
+    st.session_state.pop(VOXCPM_HIGH_FIDELITY_SESSION_KEY, None)
+    _clear_voxcpm_prompt_state()
+    st.info(tr("Clone My Voice Reading Text"))
+    recorded_audio = st.audio_input(
+        tr("Clone My Voice Record"),
+        key=CLONE_MY_VOICE_RECORD_KEY,
+        help=tr("Clone My Voice Record Help"),
+    )
+    uploaded_audio = st.file_uploader(
+        tr("Clone My Voice Upload"),
+        type=list(voice.VOXCPM_REFERENCE_AUDIO_FILE_TYPES),
+        key=CLONE_MY_VOICE_UPLOAD_KEY,
+        help=tr("Clone My Voice Upload Help"),
+    )
+    # 录音优先：两个都有时以录音为准（录音是最直接的「我的声音」）。
+    if recorded_audio is not None:
+        _sync_voxcpm_reference_audio(
+            _as_voxcpm_reference_upload(recorded_audio)
+        )
+        st.session_state[CLONE_MY_VOICE_LAST_SOURCE_KEY] = "record"
+    elif uploaded_audio is not None:
+        _sync_voxcpm_reference_audio(uploaded_audio)
+        st.session_state[CLONE_MY_VOICE_LAST_SOURCE_KEY] = "upload"
+    elif st.session_state.get(CLONE_MY_VOICE_LAST_SOURCE_KEY):
+        # 用户把录音/上传控件清空了：同步清除样本，避免预览和生成继续用
+        # 一个界面上已经看不到的旧声音。
+        st.session_state.pop(CLONE_MY_VOICE_LAST_SOURCE_KEY, None)
+        _sync_voxcpm_reference_audio(None)
+
+    reference_audio = _get_voxcpm_reference_audio()
+    reference_error = st.session_state.get(VOXCPM_REFERENCE_AUDIO_ERROR_SESSION_KEY)
+    if reference_error:
+        st.error(
+            tr("VoxCPM Reference Audio Invalid").format(error=reference_error)
+        )
+    elif reference_audio:
+        st.success(tr("Clone My Voice Ready"))
+    else:
+        st.warning(tr("Clone My Voice Need Sample"))
+
+    if not str(config.voxcpm.get("api_key", "") or "").strip() or not str(
+        config.voxcpm.get("model_id", "") or ""
+    ).strip():
+        st.warning(tr("Clone My Voice Need Config"))
+
+
 def _sync_voxcpm_reference_audio(uploaded_file) -> bytes | None:
     """Normalize a new upload once and keep only bounded WAV bytes in session."""
     if uploaded_file is None:
@@ -8797,7 +8887,24 @@ def _render_audio_settings(panel, params):
             if saved_tts_server not in tts_server_values:
                 saved_tts_server = "azure-tts-v1"
 
+            # 「克隆我自己的声音」一等入口：录音/上传自己的声音样本，配音
+            # 直接用用户的音色（VoxCPM 参考音频链路），不暴露 Provider 概念。
+            use_my_voice = False
             if tts_mode_enabled:
+                use_my_voice = st.toggle(
+                    tr("Clone My Voice Toggle"),
+                    value=False,
+                    key=CLONE_MY_VOICE_TOGGLE_KEY,
+                    help=tr("Clone My Voice Toggle Help"),
+                )
+                if use_my_voice:
+                    _render_clone_my_voice_panel()
+
+            if tts_mode_enabled and use_my_voice:
+                # 克隆模式固定走 VoxCPM：音色来自用户的声音样本，不再选服务。
+                selected_tts_server = "voxcpm"
+                _set_runtime_config("ui", "tts_server", "voxcpm")
+            elif tts_mode_enabled:
                 selected_tts_server = stable_selectbox(
                     tr("Voiceover Service"),
                     options=tts_server_values,
@@ -8947,7 +9054,16 @@ def _render_audio_settings(panel, params):
                 saved_voice_name_index = 0
 
             # 确保有声音可选
-            if tts_mode_enabled and friendly_names:
+            if tts_mode_enabled and use_my_voice:
+                # 克隆模式：音色由参考音频决定，用户不需要（也不应）再选预置音色。
+                voxcpm_voice_options = voice.get_voxcpm_voices()
+                voice_name = voxcpm_voice_options[0] if voxcpm_voice_options else (
+                    f"voxcpm:{DEFAULT_VOXCPM_VOICE}"
+                )
+                params.voice_name = voice_name
+                if not voice.is_no_voice(voice_name):
+                    _set_runtime_config("ui", "voice_name", voice_name)
+            elif tts_mode_enabled and friendly_names:
                 voice_name = stable_selectbox(
                     tr("Voiceover Voice"),
                     options=list(friendly_names.keys()),
@@ -9160,91 +9276,100 @@ def _render_audio_settings(panel, params):
                     (voxcpm_base_url or DEFAULT_VOXCPM_BASE_URL).strip().rstrip("/"),
                 )
 
-                uploaded_reference_audio = st.file_uploader(
-                    tr("VoxCPM Reference Audio"),
-                    type=list(voice.VOXCPM_REFERENCE_AUDIO_FILE_TYPES),
-                    key="voxcpm_reference_audio_uploader",
-                    help=tr("VoxCPM Reference Audio Help"),
-                )
-                reference_audio = _sync_voxcpm_reference_audio(
-                    uploaded_reference_audio
-                )
-                st.caption(tr("VoxCPM Reference Audio Notice"))
-                reference_audio_error = st.session_state.get(
-                    VOXCPM_REFERENCE_AUDIO_ERROR_SESSION_KEY
-                )
-                if reference_audio_error:
-                    st.error(
-                        tr("VoxCPM Reference Audio Invalid").format(
-                            error=reference_audio_error
-                        )
+                # 克隆模式下参考音频由「克隆我自己的声音」面板统一管理，
+                # 这里不再渲染第二套上传入口，避免两个入口互相覆盖。
+                if not use_my_voice:
+                    uploaded_reference_audio = st.file_uploader(
+                        tr("VoxCPM Reference Audio"),
+                        type=list(voice.VOXCPM_REFERENCE_AUDIO_FILE_TYPES),
+                        key="voxcpm_reference_audio_uploader",
+                        help=tr("VoxCPM Reference Audio Help"),
                     )
+                    reference_audio = _sync_voxcpm_reference_audio(
+                        uploaded_reference_audio
+                    )
+                    st.caption(tr("VoxCPM Reference Audio Notice"))
+                    reference_audio_error = st.session_state.get(
+                        VOXCPM_REFERENCE_AUDIO_ERROR_SESSION_KEY
+                    )
+                    if reference_audio_error:
+                        st.error(
+                            tr("VoxCPM Reference Audio Invalid").format(
+                                error=reference_audio_error
+                            )
+                        )
 
-                if reference_audio:
-                    high_fidelity_enabled = st.toggle(
-                        tr("VoxCPM High Fidelity Delivery"),
-                        key=VOXCPM_HIGH_FIDELITY_SESSION_KEY,
-                        help=tr("VoxCPM High Fidelity Delivery Help"),
-                    )
-                    if high_fidelity_enabled:
-                        use_separate_prompt_audio = st.toggle(
-                            tr("VoxCPM Separate Prompt Audio"),
-                            key=VOXCPM_SEPARATE_PROMPT_AUDIO_SESSION_KEY,
-                            help=tr("VoxCPM Separate Prompt Audio Help"),
+                    if reference_audio:
+                        high_fidelity_enabled = st.toggle(
+                            tr("VoxCPM High Fidelity Delivery"),
+                            key=VOXCPM_HIGH_FIDELITY_SESSION_KEY,
+                            help=tr("VoxCPM High Fidelity Delivery Help"),
                         )
-                        _sync_voxcpm_prompt_example_mode(use_separate_prompt_audio)
-                        if use_separate_prompt_audio:
-                            prompt_audio_file = st.file_uploader(
-                                tr("VoxCPM Prompt Audio"),
-                                type=list(voice.VOXCPM_REFERENCE_AUDIO_FILE_TYPES),
-                                key="voxcpm_prompt_audio_uploader",
-                                help=tr("VoxCPM Prompt Audio Help"),
+                        if high_fidelity_enabled:
+                            use_separate_prompt_audio = st.toggle(
+                                tr("VoxCPM Separate Prompt Audio"),
+                                key=VOXCPM_SEPARATE_PROMPT_AUDIO_SESSION_KEY,
+                                help=tr("VoxCPM Separate Prompt Audio Help"),
                             )
-                            _sync_voxcpm_prompt_audio(prompt_audio_file)
-                        else:
-                            _clear_voxcpm_separate_prompt_audio()
-                        effective_prompt_audio = _get_voxcpm_effective_prompt_audio()
-                        if st.button(
-                            tr("Transcribe VoxCPM Prompt Audio"),
-                            key="transcribe_voxcpm_prompt_audio_button",
-                            icon=":material/transcribe:",
-                            help=tr("Transcribe VoxCPM Prompt Audio Help"),
-                            use_container_width=True,
-                            disabled=not bool(effective_prompt_audio),
-                        ):
-                            try:
-                                with st.spinner(tr("Transcribing VoxCPM Prompt Audio")):
-                                    recognized_text = subtitle.transcribe_audio_bytes(
-                                        effective_prompt_audio
-                                    )
-                            except Exception:
-                                logger.exception(
-                                    "failed to transcribe VoxCPM prompt audio"
+                            _sync_voxcpm_prompt_example_mode(use_separate_prompt_audio)
+                            if use_separate_prompt_audio:
+                                prompt_audio_file = st.file_uploader(
+                                    tr("VoxCPM Prompt Audio"),
+                                    type=list(voice.VOXCPM_REFERENCE_AUDIO_FILE_TYPES),
+                                    key="voxcpm_prompt_audio_uploader",
+                                    help=tr("VoxCPM Prompt Audio Help"),
                                 )
-                                recognized_text = ""
-                            if recognized_text:
-                                st.session_state[VOXCPM_PROMPT_TEXT_SESSION_KEY] = (
-                                    recognized_text
-                                )
-                                st.toast(tr("VoxCPM Prompt Audio Transcribed"))
+                                _sync_voxcpm_prompt_audio(prompt_audio_file)
                             else:
-                                st.error(tr("VoxCPM Prompt Audio Transcription Failed"))
-                        st.text_area(
-                            tr("VoxCPM Prompt Text"),
-                            key=VOXCPM_PROMPT_TEXT_SESSION_KEY,
-                            help=tr("VoxCPM Prompt Text Help"),
-                            height=100,
-                        )
-                        st.caption(tr("VoxCPM Prompt Transcript Review"))
-                        prompt_error = _get_voxcpm_prompt_validation_error()
-                        if prompt_error:
-                            st.error(
-                                tr("VoxCPM Prompt Invalid").format(
-                                    error=prompt_error
-                                )
+                                _clear_voxcpm_separate_prompt_audio()
+                            effective_prompt_audio = _get_voxcpm_effective_prompt_audio()
+                            if st.button(
+                                tr("Transcribe VoxCPM Prompt Audio"),
+                                key="transcribe_voxcpm_prompt_audio_button",
+                                icon=":material/transcribe:",
+                                help=tr("Transcribe VoxCPM Prompt Audio Help"),
+                                use_container_width=True,
+                                disabled=not bool(effective_prompt_audio),
+                            ):
+                                try:
+                                    with st.spinner(
+                                        tr("Transcribing VoxCPM Prompt Audio")
+                                    ):
+                                        recognized_text = (
+                                            subtitle.transcribe_audio_bytes(
+                                                effective_prompt_audio
+                                            )
+                                        )
+                                except Exception:
+                                    logger.exception(
+                                        "failed to transcribe VoxCPM prompt audio"
+                                    )
+                                    recognized_text = ""
+                                if recognized_text:
+                                    st.session_state[
+                                        VOXCPM_PROMPT_TEXT_SESSION_KEY
+                                    ] = recognized_text
+                                    st.toast(tr("VoxCPM Prompt Audio Transcribed"))
+                                else:
+                                    st.error(
+                                        tr("VoxCPM Prompt Audio Transcription Failed")
+                                    )
+                            st.text_area(
+                                tr("VoxCPM Prompt Text"),
+                                key=VOXCPM_PROMPT_TEXT_SESSION_KEY,
+                                help=tr("VoxCPM Prompt Text Help"),
+                                height=100,
                             )
-                    else:
-                        _clear_voxcpm_prompt_state()
+                            st.caption(tr("VoxCPM Prompt Transcript Review"))
+                            prompt_error = _get_voxcpm_prompt_validation_error()
+                            if prompt_error:
+                                st.error(
+                                    tr("VoxCPM Prompt Invalid").format(
+                                        error=prompt_error
+                                    )
+                                )
+                        else:
+                            _clear_voxcpm_prompt_state()
 
             # Chatterbox API settings section (self-hosted, OpenAI-compatible)
             if tts_mode_enabled and (
