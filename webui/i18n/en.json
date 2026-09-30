@@ -637,13 +637,13 @@
         "No Works Imported": "No finished videos available to import.",
         "Works Count": "Showing {shown} of {total} works",
         "Search Works": "Search title, script or task ID",
+        "Refresh Works": "Refresh",
         "No Matching Works": "No matching works.",
         "Work File Missing": "Video file missing",
         "Work Original Task": "Original task",
         "Regenerate From Work": "Regenerate",
         "Regenerate From Work Help": "Load this work's saved script and settings back into the creation page, then adjust and generate again.",
         "Work Restore Failed": "This work's saved settings are incomplete and cannot be regenerated.",
-        "Confirm Remove Work Index": "Confirm removing this work",
         "Remove Work Index Help": "The video file on disk is kept.",
         "Remove From Works Library": "Remove From Works Library",
         "Work Index Removed": "Removed from the works library. The video file is kept.",
@@ -779,6 +779,12 @@
         "Uploader Limit Text": "Up to 200MB per file • MP4, MOV, JPG, PNG and more",
         "Subtitle Template Auto": "AI picks (recommended)",
         "Media File Unreadable": "This file can't be opened (it may be moved, deleted, or access is blocked)",
-        "Media File Permission Hint": "If the file lives in Desktop/Documents: open System Settings → Privacy & Security → Files and Folders and allow access, or move the file elsewhere and import again"
+        "Media File Permission Hint": "If the file lives in Desktop/Documents: open System Settings → Privacy & Security → Files and Folders and allow access, or move the file elsewhere and import again",
+        "Content Store Section": "Content assets (fonts / templates / music / voices)",
+        "Content Store Hint": "New fonts, text templates, music and voices are fetched automatically — no reinstall needed.",
+        "Content Store Check": "Check for updates",
+        "Content Store Result": "{count} content assets updated",
+        "Content Store Offline": "Content service not configured, try later",
+        "Content Store UpToDate": "Content is up to date"
     }
 }

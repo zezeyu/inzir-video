@@ -480,6 +480,12 @@
         "Uploader Limit Text": "Up to 200MB per file • MP4, MOV, JPG, PNG and more",
         "Subtitle Template Auto": "AI picks (recommended)",
         "Media File Unreadable": "This file can't be opened (it may be moved, deleted, or access is blocked)",
-        "Media File Permission Hint": "If the file lives in Desktop/Documents: open System Settings → Privacy & Security → Files and Folders and allow access, or move the file elsewhere and import again"
+        "Media File Permission Hint": "If the file lives in Desktop/Documents: open System Settings → Privacy & Security → Files and Folders and allow access, or move the file elsewhere and import again",
+        "Content Store Section": "Content assets (fonts / templates / music / voices)",
+        "Content Store Hint": "New fonts, text templates, music and voices are fetched automatically — no reinstall needed.",
+        "Content Store Check": "Check for updates",
+        "Content Store Result": "{count} content assets updated",
+        "Content Store Offline": "Content service not configured, try later",
+        "Content Store UpToDate": "Content is up to date"
     }
 }

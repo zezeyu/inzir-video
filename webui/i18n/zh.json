@@ -656,13 +656,13 @@
         "No Works Imported": "没有可导入的历史成片。",
         "Works Count": "共 {total} 个作品，当前显示 {shown} 个",
         "Search Works": "搜索作品名称、文案或任务编号",
+        "Refresh Works": "刷新",
         "No Matching Works": "没有符合条件的作品。",
         "Work File Missing": "成片文件已丢失",
         "Work Original Task": "原任务",
         "Regenerate From Work": "再做一条",
         "Regenerate From Work Help": "按该作品保存的文案和参数回到创建页，可修改后重新生成。",
         "Work Restore Failed": "这条的设置不完整，没法再做一样的。",
-        "Confirm Remove Work Index": "确认移除作品索引",
         "Remove Work Index Help": "不会删除磁盘上的成片文件。",
         "Remove From Works Library": "从作品库移除",
         "Work Index Removed": "已从作品库移除，成片文件仍保留。",
@@ -779,6 +779,12 @@
         "Uploader Limit Text": "单个文件不超过 200MB，支持 MP4、MOV、JPG、PNG 等常见格式",
         "Subtitle Template Auto": "AI 自动匹配（推荐）",
         "Media File Unreadable": "这个文件打不开了（可能被移动、删除，或者没有访问权限）",
-        "Media File Permission Hint": "如果是桌面/文稿里的文件：打开 系统设置 → 隐私与安全性 → 文件与文件夹，允许引知智影访问；或者把文件挪到别的文件夹再重新导入"
+        "Media File Permission Hint": "如果是桌面/文稿里的文件：打开 系统设置 → 隐私与安全性 → 文件与文件夹，允许引知智影访问；或者把文件挪到别的文件夹再重新导入",
+        "Content Store Section": "内容资源（字体 / 模板 / 音乐 / 配音）",
+        "Content Store Hint": "联网时自动获取新资源；字体、文字模板、背景音乐、配音音色都从这里更新，不需要重装软件。",
+        "Content Store Check": "检查更新",
+        "Content Store Result": "已更新 {count} 项内容资源",
+        "Content Store Offline": "内容服务未配置，稍后再试",
+        "Content Store UpToDate": "已是最新内容"
     }
 }

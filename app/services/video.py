@@ -394,30 +394,47 @@ def _get_temp_audio_dir(output_dir: str) -> str:
 
 
 def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float):
-    """顶部艺术大字报（red_ribbon）：斜切红条 + 白色大字 + 蓝色斜角 + 星星装饰。
+    """艺术大字报（文字模板引擎）：背景形状 + 渐变配色 + 描边字效 + 入场特效。
 
-    对照 2026-09-29 参考片排版：双行错落、单行占宽约 80%、字号远大于常规标题。
+    模板定义见 app/services/text_templates.py（对标剪映文字模板）。
     """
+    from app.services.text_templates import get_text_template
+
     lines = [
         str(item).strip()
         for item in (getattr(params, "title_lines", None) or [])
         if str(item).strip()
     ]
     style = str(getattr(params, "title_style", "") or "").strip()
-    if not lines or style != "red_ribbon":
+    if not lines or not style:
         return None
 
+    tpl = get_text_template(style)
     from PIL import Image, ImageDraw, ImageFont
 
     video_width, video_height = video_size
     img = Image.new("RGBA", (video_width, video_height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    font_path = os.path.join(utils.font_dir(), "MicrosoftYaHeiBold.ttc")
+    font_path = os.path.join(utils.font_dir(), tpl.font)
+    if not os.path.exists(font_path):
+        font_path = os.path.join(utils.font_dir(), "MicrosoftYaHeiBold.ttc")
 
-    target_width = int(video_width * 0.80)  # 单行占宽 80%（参考片比例）
+    def _gradient(size_hw, start_hex, end_hex):
+        h, w = size_hw
+        grad = Image.new("RGBA", (w, h))
+        s = tuple(int(start_hex[i : i + 2], 16) for i in (1, 3, 5)) + (255,)
+        e = tuple(int(end_hex[i : i + 2], 16) for i in (1, 3, 5)) + (255,)
+        for row in range(h):
+            t = row / max(h - 1, 1)
+            color = tuple(int(s[i] + (e[i] - s[i]) * t) for i in range(4))
+            grad.paste(color, (0, row, w, row + 1))
+        return grad
+
+    target_width = int(video_width * 0.80)
     y = int(video_height * 0.10)
+    import math as _math
+
     for index, line in enumerate(lines[:2]):
-        # 按目标宽度反推字号：先在 100px 测量，再缩放
         probe = ImageFont.truetype(font_path, 100)
         bbox = draw.textbbox((0, 0), line, font=probe)
         text_w_at_100 = max(bbox[2] - bbox[0], 1)
@@ -427,90 +444,142 @@ def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float)
         text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
 
         pad_x, pad_y = int(font_size * 0.22), int(font_size * 0.16)
-        slant = int(font_size * 0.42)  # 斜切加大：参考片的动感来源
-        x = int(video_width * 0.06) + index * int(video_width * 0.10)  # 双行错落
+        x = int(video_width * 0.06) + index * int(video_width * 0.08)
         bar_w = text_w + pad_x * 2
         bar_h = text_h + pad_y * 2
 
-        # 蓝色斜角衬底（参考片左下角的蓝三角）
-        draw.polygon(
-            [
-                (x - 14, y + bar_h + 8),
-                (x + int(bar_w * 0.30), y + bar_h + 8),
-                (x - 14 - slant, y + bar_h + 8 + int(font_size * 0.26)),
-            ],
-            fill=(63, 169, 245, 255),
-        )
-        # 红色主条（斜切平行四边形）
-        draw.polygon(
-            [
-                (x, y),
-                (x + bar_w, y),
-                (x + bar_w - slant, y + bar_h),
-                (x - slant, y + bar_h),
-            ],
-            fill=(232, 53, 46, 255),
-        )
-        # 红条底部压暗（立体感）
-        shade_h = max(4, bar_h // 5)
-        draw.polygon(
-            [
-                (x - slant, y + bar_h - shade_h),
-                (x + bar_w - slant, y + bar_h - shade_h),
-                (x + bar_w - slant, y + bar_h),
-                (x - slant, y + bar_h),
-            ],
-            fill=(190, 32, 28, 255),
-        )
-        # 白色大字（加重投影）
-        text_xy = (x + pad_x - bbox[1] // 2, y + pad_y - bbox[1])
-        draw.text((text_xy[0] + 5, text_xy[1] + 6), line, font=font, fill=(70, 6, 4, 230))
-        draw.text(text_xy, line, font=font, fill=(255, 255, 255, 255))
-        # 第二行加红星星装饰（参考片“报价”右上角）
-        if index == 0:
-            import math as _m0
-
-            s_cx = min(x + bar_w - int(font_size * 0.10), video_width - int(font_size * 0.20))
-            s_cy = y - int(font_size * 0.08)
-            s_r = int(font_size * 0.11)
-            pts = []
-            for k in range(8):
-                radius = s_r if k % 2 == 0 else s_r * 0.38
-                angle = -_m0.pi / 2 + k * _m0.pi / 4
-                pts.append((s_cx + radius * _m0.cos(angle), s_cy + radius * _m0.sin(angle)))
-            draw.polygon(pts, fill=(255, 210, 60, 255))  # 金星（第一行）
-        if index == 1:
-            # 红色四角星（参考片“报价”右上角装饰）：直接画多边形，避开字体缺字
-            import math as _math
-
-            star_cx = min(
-                x + bar_w + int(font_size * 0.10),
-                video_width - int(font_size * 0.22),
-            )
-            star_cy = y + int(font_size * 0.12)
-            star_r = int(font_size * 0.16)
-            points = []
-            for k in range(8):
-                radius = star_r if k % 2 == 0 else star_r * 0.38
-                angle = -_math.pi / 2 + k * _math.pi / 4
-                points.append(
-                    (star_cx + radius * _math.cos(angle), star_cy + radius * _math.sin(angle))
+        # 整条投影（立体感）：先落一层偏移暗影
+        if tpl.banner in ("slant_bar", "capsule", "glow_box"):
+            shadow_mask = Image.new("L", (bar_w + 40, bar_h + 40), 0)
+            sdraw = ImageDraw.Draw(shadow_mask)
+            if tpl.banner == "slant_bar":
+                sdraw.polygon(
+                    [(20, 20), (bar_w + 20, 20), (bar_w + 20 - int(font_size * 0.42), bar_h + 20),
+                     (20 - int(font_size * 0.42), bar_h + 20)],
+                    fill=120,
                 )
-            draw.polygon(points, fill=(255, 66, 56, 255))
+            else:
+                sdraw.rounded_rectangle(
+                    [20, 20, bar_w + 20, bar_h + 20],
+                    radius=bar_h // 2 if tpl.banner == "capsule" else int(font_size * 0.18),
+                    fill=120,
+                )
+            shadow_img = Image.new("RGBA", (bar_w + 40, bar_h + 40), (30, 6, 4, 255))
+            img.paste(shadow_img, (x + 6 - 20, y + 12 - 20), shadow_mask)
+
+        if tpl.banner == "slant_bar":
+            slant = int(font_size * 0.42)
+            grad = _gradient((bar_h, bar_w), tpl.bg_start, tpl.bg_end)
+            mask = Image.new("L", (bar_w, bar_h), 0)
+            mdraw = ImageDraw.Draw(mask)
+            mdraw.polygon(
+                [(0, 0), (bar_w, 0), (bar_w - slant, bar_h), (-slant, bar_h)], fill=255
+            )
+            img.paste(grad, (x, y), mask)
+            hl = tuple(int(tpl.accent[i : i + 2], 16) for i in (1, 3, 5)) + (200,)
+            draw.line([(x + 6, y + 3), (x + bar_w - 4, y + 3)], fill=hl, width=max(2, font_size // 36))
+        elif tpl.banner == "capsule":
+            grad = _gradient((bar_h, bar_w), tpl.bg_start, tpl.bg_end)
+            mask = Image.new("L", (bar_w, bar_h), 0)
+            ImageDraw.Draw(mask).rounded_rectangle(
+                [0, 0, bar_w, bar_h], radius=bar_h // 2, fill=255
+            )
+            img.paste(grad, (x, y), mask)
+        elif tpl.banner == "glow_box":
+            grad = _gradient((bar_h, bar_w), tpl.bg_start, tpl.bg_end)
+            mask = Image.new("L", (bar_w, bar_h), 0)
+            ImageDraw.Draw(mask).rounded_rectangle(
+                [0, 0, bar_w, bar_h], radius=int(font_size * 0.18), fill=255
+            )
+            img.paste(grad, (x, y), mask)
+            draw.rectangle(
+                [x, y, x + bar_w, y + bar_h],
+                outline=tuple(int(tpl.accent[i : i + 2], 16) for i in (1, 3, 5)) + (255,),
+                width=max(3, font_size // 22),
+            )
+        elif tpl.banner == "outline":
+            draw.rectangle(
+                [x - 10, y - 10, x + bar_w + 10, y + bar_h + 10],
+                outline=tuple(int(tpl.accent[i : i + 2], 16) for i in (1, 3, 5)) + (120,),
+                width=max(2, font_size // 30),
+            )
+        # ink：无背景
+
+        # 装饰：星星 / 蓝边
+        if "star" in tpl.decorations:
+            for s_index, s_color in enumerate((tpl.accent, tpl.accent)):
+                s_cx = min(
+                    x + bar_w + int(font_size * 0.10) - s_index * int(bar_w * 0.55),
+                    video_width - int(font_size * 0.20),
+                )
+                s_cy = y - int(font_size * (0.08 + 0.10 * s_index))
+                s_r = int(font_size * (0.11 + 0.03 * s_index))
+                pts = []
+                for k in range(8):
+                    radius = s_r if k % 2 == 0 else s_r * 0.38
+                    angle = -_math.pi / 2 + k * _math.pi / 4
+                    pts.append(
+                        (s_cx + radius * _math.cos(angle), s_cy + radius * _math.sin(angle))
+                    )
+                draw.polygon(pts, fill=tuple(int(s_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,))
+        if "blue_edge" in tpl.decorations:
+            draw.polygon(
+                [
+                    (x - 14, y + bar_h + 8),
+                    (x + int(bar_w * 0.30), y + bar_h + 8),
+                    (x - 14 - int(font_size * 0.42), y + bar_h + 8 + int(font_size * 0.26)),
+                ],
+                fill=(63, 169, 245, 255),
+            )
+
+        # 文字（描边字效 + 投影）
+        text_xy = (x + pad_x - bbox[1] // 2, y + pad_y - bbox[1])
+        shadow = tuple(int(tpl.stroke_color[i : i + 2], 16) for i in (1, 3, 5)) + (200,)
+        draw.text((text_xy[0] + 4, text_xy[1] + 5), line, font=font, fill=shadow)
+        draw.text(
+            text_xy,
+            line,
+            font=font,
+            fill=tuple(int(tpl.text_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,),
+            stroke_width=int(tpl.stroke_width * font_size / 60) or 1,
+            stroke_fill=tuple(int(tpl.stroke_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,),
+        )
         y += bar_h + int(font_size * 0.22)
+
+    if tpl.banner == "slant_bar":
+        img = img.rotate(1.5, resample=Image.BICUBIC, center=(video_width * 0.3, video_height * 0.18))
 
     import numpy as np
 
-    img = img.rotate(3, resample=Image.BICUBIC, center=(video_width * 0.3, video_height * 0.18))
     frame = np.array(img)
     clip = ImageClip(frame, transparent=True).with_duration(duration)
 
-    def _slide_in(t):
+    # 入场特效（模板驱动）
+    anim = tpl.animation
+
+    def _slide(t):
         progress = min(max(float(t) / 0.5, 0.0), 1.0)
         ease = 1 - (1 - progress) ** 3
         return (int(-140 * (1 - ease)), 0)
 
-    return clip.with_position(_slide_in)
+    if anim == "slide_in":
+        return clip.with_position(_slide)
+    if anim in ("pop_in", "bounce_in"):
+        overshoot = 1.14 if anim == "bounce_in" else 1.0
+
+        def _scale(t):
+            progress = min(max(float(t) / 0.45, 0.0), 1.0)
+            if progress >= 1.0:
+                return 1.0
+            base = 1 - (1 - progress) ** 3
+            return 0.72 + (overshoot - 0.72) * base
+
+        return clip.resized(lambda t: _scale(t))
+    if anim == "wipe_in":
+        return clip.with_position(_slide).resized(
+            lambda t: 0.92 + 0.08 * min(max(float(t) / 0.5, 0.0), 1.0)
+        )
+    return clip.with_position(_slide)
 
 
 def _fallback_write_videofile(clip, output_file: str, failed_codec: str, reason: str, **kwargs):
@@ -1550,6 +1619,21 @@ def generate_video(
     def create_text_clip(subtitle_item):
         params.font_size = int(params.font_size)
         params.stroke_width = int(params.stroke_width)
+        phrase = subtitle_item[1]
+        # 字幕分级（对照参考片）：价格/问句=钩子级大字重描边，说明句=中小字
+        _emphasis = bool(
+            __import__("re").search(r"\d{2,}|什么价|多少钱|报价|免费|限时", phrase)
+        ) or (len(phrase) <= 8 and phrase.strip().endswith(("？", "?", "！", "!")))
+        _base_font, _base_stroke = params.font_size, params.stroke_width
+        if not _emphasis:
+            params.font_size = max(40, int(_base_font * 0.62))
+            params.stroke_width = max(2, int(_base_stroke * 0.5))
+        try:
+            return _create_text_clip_impl(subtitle_item)
+        finally:
+            params.font_size, params.stroke_width = _base_font, _base_stroke
+
+    def _create_text_clip_impl(subtitle_item):
         phrase = subtitle_item[1]
         max_width = video_width * 0.9
         bg_color = resolve_subtitle_background_color()

@@ -29,6 +29,13 @@ params = VideoParams(
     video_clip_duration=5,
 )
 
+_override = os.environ.get("TPL_TITLE_STYLE", "")
+if _override:
+    from app.services.text_templates import CATEGORY_TEXT_TEMPLATE
+
+    for _k in list(CATEGORY_TEXT_TEMPLATE):
+        CATEGORY_TEXT_TEMPLATE[_k] = _override
+
 task_id = f"tpl-{tag}"
 t0 = time.time()
 task.start(task_id=task_id, params=params, allow_server_file_input=True)

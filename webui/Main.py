@@ -12,7 +12,7 @@ import sys
 import time
 import webbrowser
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -653,6 +653,8 @@ def _initialize_session_state():
         "merchant_profile_create_new_pending": None,
         "work_rename_dialog_open": False,
         "work_rename_target_id": "",
+        "work_preview_dialog_open": False,
+        "work_preview_target_id": "",
         "paragraph_number_input": _saved_ui_number(
             "paragraph_number",
             1,
@@ -755,6 +757,16 @@ def _initialize_session_state():
 
 _initialize_session_state()
 
+
+# 内容资源：启动静默检查（字体/模板/音乐/配音），失败静默离线可用
+if not st.session_state.get("_content_store_checked"):
+    st.session_state["_content_store_checked"] = True
+    try:
+        from app.services import content_store
+
+        content_store.check_for_updates_async(dict(config.app))
+    except Exception:
+        pass
 
 def tr(key):
     loc = locales.get(st.session_state["ui_language"], {})
@@ -2145,6 +2157,17 @@ def _dismiss_work_rename_dialog():
     st.session_state["work_rename_target_id"] = ""
 
 
+def _open_work_preview_dialog(work_id: str):
+    """点作品封面上的播放按钮 → 打开预览弹窗。"""
+    st.session_state["work_preview_target_id"] = work_id
+    st.session_state["work_preview_dialog_open"] = True
+
+
+def _dismiss_work_preview_dialog():
+    st.session_state["work_preview_dialog_open"] = False
+    st.session_state["work_preview_target_id"] = ""
+
+
 def _import_historical_works(library: LocalLibrary) -> int:
     """把任务目录中已生成的成片补录进作品库，返回新增作品数。"""
     known_ids = {work.id for work in library.list_local_works()}
@@ -2257,6 +2280,7 @@ def _media_cover_html(
     badge_class: str = "",
     chip: str = "",
     image_data_uri: str = "",
+    play_overlay: bool = False,
 ) -> str:
     """彩色封面块（原型卡片视觉）：真实画面优先，可选类型大字、左上角状态角标、右下角胶囊。"""
     parts = [f'<div class="inzir-cover inzir-cover--{color_index}">']
@@ -2264,6 +2288,8 @@ def _media_cover_html(
         parts.append(f'<img class="inzir-cover-img" src="{image_data_uri}" alt="">')
     elif word:
         parts.append(f'<div class="inzir-cover-word">{word}</div>')
+    if play_overlay:
+        parts.append('<div class="inzir-cover-play"><i class="inzir-cover-play-icon"></i></div>')
     if badge:
         parts.append(
             f'<span class="inzir-badge {badge_class}">{badge}</span>'
@@ -2383,7 +2409,7 @@ def _render_work_publish_page(work: LocalWork, all_works: list) -> None:
 
 
 def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
-    """作品卡片：彩色封面 + 标题 + 主操作行 + 预览/改名/移除。"""
+    """作品卡片：真实首帧封面（点封面弹预览）+ 标题 + 主操作行 + 改名/移除。"""
     library = _get_local_library()
     owner = profiles_by_id.get(work.merchant_profile_id)
     with st.container(key=f"media_card_work_{work.id}"):
@@ -2399,9 +2425,18 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
                 badge=badge,
                 badge_class="" if work.is_available else "inzir-badge--warn",
                 chip=tr("Video Version Label").format(index=work.version_index),
+                play_overlay=work.is_available,
             ),
             unsafe_allow_html=True,
         )
+        # 透明按钮盖在封面上（CSS 定位）：点卡片任意位置即弹预览。
+        if work.is_available and st.button(
+            tr("Preview Work"),
+            key=f"cover_preview_{work.id}",
+            help=tr("Preview Work"),
+        ):
+            _open_work_preview_dialog(work.id)
+            st.rerun(scope="app")
         # 标题走 clamp 样式（最多两行省略），回归测试按子串断言不受影响。
         st.markdown(
             f'<div class="inzir-card-title">{work.title}</div>',
@@ -2449,19 +2484,6 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
                 else:
                     st.error(tr("Work Restore Failed"))
 
-        with st.expander(tr("Preview Work"), expanded=False):
-            status = _media_file_status(work.video_path)
-            if status == "missing":
-                st.warning(tr("Work File Missing"))
-            elif status == "unreadable":
-                st.warning(tr("Media File Unreadable"))
-                st.caption(tr("Media File Permission Hint"))
-            else:
-                try:
-                    st.video(work.video_path)
-                except Exception:
-                    st.warning(tr("Media File Unreadable"))
-
         more_cols = st.columns([1, 2], gap="small")
         with more_cols[0]:
             if st.button(
@@ -2472,15 +2494,10 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
                 _open_work_rename_dialog(work.id)
                 st.rerun(scope="app")
         with more_cols[1]:
-            confirm_remove = st.checkbox(
-                tr("Confirm Remove Work Index"),
-                key=f"confirm_remove_work_{work.id}",
-                help=tr("Remove Work Index Help"),
-            )
             if st.button(
                 tr("Remove From Works Library"),
                 key=f"remove_work_{work.id}",
-                disabled=not confirm_remove,
+                help=tr("Remove Work Index Help"),
                 use_container_width=True,
             ):
                 if library.remove_local_work(work.id):
@@ -2515,8 +2532,8 @@ def _render_works_page():
         unsafe_allow_html=True,
     )
 
-    chips_col, merchant_col, search_col = st.columns(
-        [2, 2, 2], vertical_alignment="bottom"
+    chips_col, merchant_col, search_col, refresh_col = st.columns(
+        [2, 2, 2, 1], vertical_alignment="bottom"
     )
     with chips_col:
         with st.container(key="inzir_chips_works"):
@@ -2549,6 +2566,14 @@ def _render_works_page():
             .strip()
             .casefold()
         )
+    with refresh_col:
+        if st.button(
+            tr("Refresh Works"),
+            key="works_library_refresh",
+            icon=":material/refresh:",
+            use_container_width=True,
+        ):
+            st.rerun(scope="app")
 
     with st.expander(tr("Import Works From History"), expanded=False):
         st.caption(tr("Import Works From History Help"))
@@ -2566,7 +2591,9 @@ def _render_works_page():
 
     all_works = library.list_local_works()
     selected_profile_id = ids_by_label.get(selected_profile_label)
-    week_cutoff = datetime.now() - timedelta(days=7)
+    # created_at 是 UTC 带时区时间，统一转 UTC 后再比较；直接与本地 naive
+    # 时间比较会抛 TypeError（点「最近一周」整页数据消失的根因）。
+    week_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
     filtered_works = []
     for work in all_works:
         if selected_profile_label == no_profile_label and work.merchant_profile_id:
@@ -2578,8 +2605,11 @@ def _render_works_page():
                 created = datetime.fromisoformat(str(work.created_at or ""))
             except ValueError:
                 created = None
-            if created is not None and created < week_cutoff:
-                continue
+            if created is not None:
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+                if created.astimezone(timezone.utc) < week_cutoff:
+                    continue
         searchable = " ".join((work.title, work.script, work.task_id)).casefold()
         if keyword and keyword not in searchable:
             continue
@@ -2667,6 +2697,36 @@ def _render_work_rename_dialog():
             args=(work.id,),
         ):
             st.rerun(scope="app")
+
+
+@st.dialog(tr("Preview Work"), width="large", on_dismiss=_dismiss_work_preview_dialog)
+def _render_work_preview_dialog():
+    """作品预览弹窗：点卡片封面上的播放按钮打开，独立弹窗内播放成片。"""
+    library = _get_local_library()
+    work_id = str(st.session_state.get("work_preview_target_id") or "")
+    work = library.get_local_work(work_id) if work_id else None
+    if work is None:
+        st.warning(tr("Work File Missing"))
+        return
+    st.caption(work.title)
+    status = _media_file_status(work.video_path)
+    if status == "missing":
+        st.warning(tr("Work File Missing"))
+    elif status == "unreadable":
+        st.warning(tr("Media File Unreadable"))
+        st.caption(tr("Media File Permission Hint"))
+    else:
+        try:
+            st.video(work.video_path)
+        except Exception:
+            st.warning(tr("Media File Unreadable"))
+    if st.button(
+        tr("Cancel"),
+        key="work_preview_close_button",
+        use_container_width=True,
+        on_click=_dismiss_work_preview_dialog,
+    ):
+        st.rerun(scope="app")
 
 
 def _render_brand(available_update: str | None = None):
@@ -4259,6 +4319,26 @@ def _render_settings_dialog():
                 key="hide_log_checkbox",
             )
             _set_runtime_config("ui", "hide_log", hide_log)
+
+            st.markdown(f"**{tr('Content Store Section')}**")
+            st.caption(tr("Content Store Hint"))
+            if st.button(
+                tr("Content Store Check"),
+                key="content_store_check_button",
+                use_container_width=True,
+            ):
+                from app.services import content_store
+
+                result = content_store.check_for_updates(dict(config.app), force=True)
+                if result.get("installed"):
+                    st.toast(
+                        tr("Content Store Result").format(count=result["installed"])
+                    )
+                elif result.get("error") == "no_api":
+                    st.toast(tr("Content Store Offline"))
+                else:
+                    st.toast(tr("Content Store UpToDate"))
+                st.rerun(scope="app")
 
         _render_cache_management_settings(cache_config_panel)
         # 密钥恢复会写回配置并清除密码控件状态，必须在下面渲染这些控件之前执行。
@@ -10148,6 +10228,9 @@ def _render_application():
 
     if st.session_state.get("work_rename_dialog_open", False):
         _render_work_rename_dialog()
+
+    if st.session_state.get("work_preview_dialog_open", False):
+        _render_work_preview_dialog()
 
     if st.session_state.get("settings_dialog_open", False):
         _render_settings_dialog()

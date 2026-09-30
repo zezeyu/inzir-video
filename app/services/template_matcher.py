@@ -106,7 +106,11 @@ def apply_package(params, recommendation: dict) -> None:
     params.voice_template = voice_tpl.id
 
     if recommendation.get("title_style"):
-        params.title_style = recommendation["title_style"]
+        from app.services.text_templates import CATEGORY_TEXT_TEMPLATE
+
+        params.title_style = CATEGORY_TEXT_TEMPLATE.get(
+            recommendation.get("category", ""), "hot_red"
+        )
         params.title_lines = list(recommendation.get("title_lines") or [])
 
     # 报价类：把文案里的数字（价格）圈进关键词，字幕自动金色高亮
