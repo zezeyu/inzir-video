@@ -657,6 +657,7 @@
         "Works Count": "共 {total} 个作品，当前显示 {shown} 个",
         "Search Works": "搜索作品名称、文案或任务编号",
         "Refresh Works": "刷新",
+        "Refreshing Works": "正在刷新…",
         "No Matching Works": "没有符合条件的作品。",
         "Work File Missing": "成片文件已丢失",
         "Work Original Task": "原任务",

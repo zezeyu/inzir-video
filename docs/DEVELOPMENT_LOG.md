@@ -1082,3 +1082,25 @@ upload-post.com 是国外服务（只支持 TikTok/Instagram），对国内客�
 
 ### 文档同步
 - `PRODUCT_REQUIREMENTS_V1.md` 4.3.2：预览交互改点卡片弹窗；移除不设确认勾选框。
+
+---
+
+## 2026-09-30（第九批）：预览弹窗尺寸修复 + 去"预览视频"字样 + 刷新 loading
+
+### 用户反馈
+1. 预览弹窗里视频尺寸不对（竖屏 9:16 被撑爆弹窗、显示不全）。
+2. 封面已有播放按钮，"预览视频"四个字多余，去掉。
+3. 点「刷新」要有 loading 显示。
+
+### 修改
+- 弹窗视频按原比例完整显示：`[data-testid="stDialog"] video` 限 `max-height:58vh`、`width:auto` 居中（实测 207×367 正好 58vh、9:16 比例、与弹窗中心零偏差）。注意 Streamlit 1.59 弹窗是 `div[data-testid="stDialog"]`（不是 stDialog 元素选择器），video 本体的 data-testid 是 "stVideo"——选择器写错会全量落空。
+- 全局去掉"预览视频"字样：弹窗标题改空（保留关闭按钮）、作品名仍在内容顶部；封面隐形按钮 label 改空 + 播放图标、去掉悬浮 help 标签。素材页的"预览视频"折叠按钮属另一页，保留。
+- 「刷新」按钮加 loading：点击当轮 `st.spinner("正在刷新…")` 停留 0.6 秒再换新数据（实测 spinner 在点击后 573ms 出现；最初方案把 spinner 放在"下一轮 run"里，实测完全不可见——loading 必须渲染在触发它的那一轮）。
+- i18n 新增 `Refreshing Works`（zh/en，随作品库键英文回退惯例进回退清单）。
+
+### 验证
+- 全量 1338 passed、17 skipped、11267 subtests；ruff 全过。
+- 浏览器实测：弹窗视频按比例完整显示、无"预览视频"字样、刷新 loading 可见；打包 App 整树同步后重启正常。
+
+### 文档同步
+- 无 PRD 变化（交互细化）。

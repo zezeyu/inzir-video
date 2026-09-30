@@ -943,6 +943,19 @@ div[class*="st-key-cover_preview_"] button:hover {
     border-top: 9px solid transparent;
     border-bottom: 9px solid transparent;
 }
+/* 预览弹窗内视频：按原比例完整显示（竖屏 9:16 不再撑爆弹窗） */
+[data-testid="stDialog"] video {
+    display: block;
+    margin: 0 auto;
+    width: auto !important;
+    max-width: 100%;
+    max-height: 58vh;
+    border-radius: 12px;
+}
+[data-testid="stDialog"] div[data-testid="stElementContainer"]:has(video) {
+    display: flex;
+    justify-content: center;
+}
 .inzir-cover-word {
     position: absolute;
     inset: 0;

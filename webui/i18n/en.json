@@ -638,6 +638,7 @@
         "Works Count": "Showing {shown} of {total} works",
         "Search Works": "Search title, script or task ID",
         "Refresh Works": "Refresh",
+        "Refreshing Works": "Refreshing…",
         "No Matching Works": "No matching works.",
         "Work File Missing": "Video file missing",
         "Work Original Task": "Original task",

@@ -2430,10 +2430,11 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
             unsafe_allow_html=True,
         )
         # 透明按钮盖在封面上（CSS 定位）：点卡片任意位置即弹预览。
+        # 播放浮层已表达语义，按钮本体不再带"预览视频"文字与悬浮标签。
         if work.is_available and st.button(
-            tr("Preview Work"),
+            " ",
             key=f"cover_preview_{work.id}",
-            help=tr("Preview Work"),
+            icon=":material/play_arrow:",
         ):
             _open_work_preview_dialog(work.id)
             st.rerun(scope="app")
@@ -2573,6 +2574,10 @@ def _render_works_page():
             icon=":material/refresh:",
             use_container_width=True,
         ):
+            # loading 放在点击当轮渲染：数据拉取本身极快，不给短暂 loading
+            # 用户会以为按钮没反应；停留约半秒后换新数据。
+            with st.spinner(tr("Refreshing Works")):
+                time.sleep(0.6)
             st.rerun(scope="app")
 
     with st.expander(tr("Import Works From History"), expanded=False):
@@ -2699,9 +2704,13 @@ def _render_work_rename_dialog():
             st.rerun(scope="app")
 
 
-@st.dialog(tr("Preview Work"), width="large", on_dismiss=_dismiss_work_preview_dialog)
+@st.dialog(" ", width="large", on_dismiss=_dismiss_work_preview_dialog)
 def _render_work_preview_dialog():
-    """作品预览弹窗：点卡片封面上的播放按钮打开，独立弹窗内播放成片。"""
+    """作品预览弹窗：点卡片封面上的播放按钮打开，独立弹窗内播放成片。
+
+    弹窗标题不用"预览视频"字样（封面上的播放按钮已表达预览语义），
+    标题栏只留空位与关闭按钮，作品名直接显示在内容顶部。
+    """
     library = _get_local_library()
     work_id = str(st.session_state.get("work_preview_target_id") or "")
     work = library.get_local_work(work_id) if work_id else None

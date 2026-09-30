@@ -205,6 +205,7 @@ ENGLISH_FALLBACK_KEYS = frozenset(
         "Regenerate From Work Help",
         "Work Restore Failed",
         "Refresh Works",
+        "Refreshing Works",
         "Remove Work Index Help",
         "Remove From Works Library",
         "Work Index Removed",
