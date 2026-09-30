@@ -43,10 +43,23 @@ def _widget_by_key(collection, key):
     raise AssertionError(f"missing widget with key={key}")
 
 
-def _with_app(tmp_path, body, language="zh", library_path=None):
-    """在与真实运行一致的配置补丁下启动 AppTest，把 app 交给 body。"""
+def _with_app(tmp_path, body, language="zh", library_path=None, monkeypatch=None):
+    """在与真实运行一致的配置补丁下启动 AppTest，把 app 交给 body。
+
+    LocalLibrary 读 INZIR_LOCAL_LIBRARY_PATH 环境变量而不是
+    config.app.storage_path；不隔离时会落到开发者真实 storage，测试写入
+    会污染本地数据（2026-09-30 事故：曾把测试档案写进开发库导致 5 个
+    测试连锁失败）。因此这里默认把库指到 tmp_path，需要预置数据的用
+    library_path 指定同一个库文件。
+    """
     from app.config import config
     from app.services import voice
+
+    if monkeypatch is not None:
+        monkeypatch.setenv(
+            "INZIR_LOCAL_LIBRARY_PATH",
+            str(library_path or (tmp_path / "library.db")),
+        )
 
     test_app_config = dict(
         config.app,
@@ -85,7 +98,7 @@ def _form_values(app):
     return {widget.key: widget.value for widget in app.text_area}
 
 
-def test_ai_fill_profile_writes_values_into_the_form(tmp_path):
+def test_ai_fill_profile_writes_values_into_the_form(tmp_path, monkeypatch):
     """点「AI 帮我填好整个档案」后，AI 文案必须立刻出现在表单控件里。"""
     prompts = []
 
@@ -127,10 +140,10 @@ def test_ai_fill_profile_writes_values_into_the_form(tmp_path):
         assert custom_inputs["merchant_profile_tone_custom_new"] == "像武汉街坊说话，爽快热络"
         assert custom_inputs["merchant_profile_cta_custom_new"] == "评论区扣位置，我给你发定位"
 
-    _with_app(tmp_path, body)
+    _with_app(tmp_path, body, monkeypatch=monkeypatch)
 
 
-def test_ai_fill_profile_asks_for_shop_info_without_calling_llm(tmp_path):
+def test_ai_fill_profile_asks_for_shop_info_without_calling_llm(tmp_path, monkeypatch):
     """店铺名和行业都空着时给明确提示，不调用大模型、不写占位话术。"""
     calls = []
 
@@ -149,10 +162,10 @@ def test_ai_fill_profile_asks_for_shop_info_without_calling_llm(tmp_path):
         assert calls == []
         assert all(value == "" for value in _form_values(app).values())
 
-    _with_app(tmp_path, body)
+    _with_app(tmp_path, body, monkeypatch=monkeypatch)
 
 
-def test_ai_fill_profile_keeps_fields_when_model_output_is_unusable(tmp_path):
+def test_ai_fill_profile_keeps_fields_when_model_output_is_unusable(tmp_path, monkeypatch):
     """模型返回不可解析内容时不写坏档案，也不抛异常。"""
     def body(app):
         _open_shops_page(app)
@@ -172,7 +185,7 @@ def test_ai_fill_profile_keeps_fields_when_model_output_is_unusable(tmp_path):
         assert values["merchant_profile_customer_new"] == ""
         assert values["merchant_profile_points_new"] == ""
 
-    _with_app(tmp_path, body)
+    _with_app(tmp_path, body, monkeypatch=monkeypatch)
 
 
 def _record_work(tmp_path, monkeypatch, *, title, script):
@@ -260,7 +273,7 @@ def test_publish_text_is_generated_per_platform_within_limits(tmp_path, monkeypa
         assert "#旧房改造" in generated
         assert _widget_by_key(app.text_area, xhs_key).value == generated
 
-    _with_app(tmp_path, body)
+    _with_app(tmp_path, body, monkeypatch=monkeypatch)
 
 
 def test_publish_platform_buttons_copy_their_own_platform_copy(tmp_path, monkeypatch):
@@ -289,4 +302,4 @@ def test_publish_platform_buttons_copy_their_own_platform_copy(tmp_path, monkeyp
         assert copied == [app.session_state[f"publish_text_{work.id}_xiaohongshu"]]
         assert copied[0] != app.session_state[f"publish_text_{work.id}_douyin"]
 
-    _with_app(tmp_path, body)
+    _with_app(tmp_path, body, monkeypatch=monkeypatch)

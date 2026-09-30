@@ -894,6 +894,29 @@ def _queue_task_restore(task_id):
     st.rerun(scope="app")
 
 
+FLASH_MESSAGE_SESSION_KEY = "app_flash_message"
+
+
+def _flash(message: str, icon: str | None = None) -> None:
+    """记录一条跨重跑的操作反馈。
+
+    Streamlit 1.59 实测：st.toast 后紧跟 st.rerun（无论 scope）都会丢弃
+    尚未送达前端的 toast——用户点了按钮却看不到任何反馈。这里先把反馈
+    存进 session_state，由下一轮渲染统一弹出（_render_flash_message）。
+    """
+    st.session_state[FLASH_MESSAGE_SESSION_KEY] = {
+        "message": message,
+        "icon": icon,
+    }
+
+
+def _render_flash_message() -> None:
+    """每轮渲染开头调用：弹出上一轮记录的操作反馈并清除。"""
+    flash = st.session_state.pop(FLASH_MESSAGE_SESSION_KEY, None)
+    if flash:
+        st.toast(str(flash["message"]), icon=flash.get("icon"))
+
+
 def _normalize_task_state(state):
     if state in (
         const.TASK_STATE_COMPLETE,
@@ -1345,7 +1368,7 @@ def _render_task_failure_block(
             if retry_error_key:
                 st.error(tr(retry_error_key))
             else:
-                st.toast(tr("Retry Task Started"))
+                _flash(tr("Retry Task Started"))
                 st.rerun()
 
 
@@ -1447,7 +1470,7 @@ def _render_task_table(filtered_tasks, key_prefix):
                         disabled=is_busy,
                     ):
                         if _delete_task(task_id, task["task_path"], task["state"]):
-                            st.toast(tr("Task Deleted"))
+                            _flash(tr("Task Deleted"))
                             st.rerun()
                         else:
                             st.error(tr("Task Delete Failed"))
@@ -1955,7 +1978,7 @@ def _render_material_center_page():
                     else:
                         imported_count += 1
                 if imported_count:
-                    st.toast(
+                    _flash(
                         tr("Materials Imported").format(count=imported_count)
                     )
                     st.rerun(scope="app")
@@ -2001,7 +2024,7 @@ def _render_material_center_page():
             except ValueError:
                 st.error(tr("Folder Import Failed"))
             else:
-                st.toast(
+                _flash(
                     tr("Folder Import Result").format(
                         imported=len(folder_results["imported"]),
                         skipped=len(folder_results["skipped"]),
@@ -2158,9 +2181,8 @@ def _render_material_card(asset, profiles_by_id: dict) -> None:
                     for asset_id in selected_ids
                     if asset_id != asset.id
                 ]
-                st.toast(tr("Material Index Removed"))
+                _flash(tr("Material Index Removed"))
                 st.rerun(scope="app")
-
 
 def _open_works_library_dialog():
     """侧边导航与快捷入口共用：进入「我的作品」整页。"""
@@ -2566,7 +2588,7 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
                 use_container_width=True,
             ):
                 if library.remove_local_work(work.id):
-                    st.toast(tr("Work Index Removed"))
+                    _flash(tr("Work Index Removed"))
                     st.rerun(scope="app")
 
 
@@ -2653,7 +2675,7 @@ def _render_works_page():
         ):
             imported_count = _import_historical_works(library)
             if imported_count:
-                st.toast(tr("Works Imported").format(count=imported_count))
+                _flash(tr("Works Imported").format(count=imported_count))
                 st.rerun(scope="app")
             else:
                 st.info(tr("No Works Imported"))
@@ -4404,13 +4426,13 @@ def _render_settings_dialog():
 
                 result = content_store.check_for_updates(dict(config.app), force=True)
                 if result.get("installed"):
-                    st.toast(
+                    _flash(
                         tr("Content Store Result").format(count=result["installed"])
                     )
                 elif result.get("error") == "no_api":
-                    st.toast(tr("Content Store Offline"))
+                    _flash(tr("Content Store Offline"))
                 else:
-                    st.toast(tr("Content Store UpToDate"))
+                    _flash(tr("Content Store UpToDate"))
                 st.rerun(scope="app")
 
         _render_cache_management_settings(cache_config_panel)
@@ -6484,7 +6506,7 @@ def _render_merchant_profile_panel():
                     st.session_state["selected_merchant_profile_id"] = saved.id
                     st.session_state["merchant_profile_selection_pending"] = saved.id
                     st.session_state["merchant_profile_create_new_pending"] = False
-                    st.toast(tr("Merchant Profile Saved"))
+                    _flash(tr("Merchant Profile Saved"))
                     st.rerun(scope="app")
 
 
@@ -10445,6 +10467,9 @@ def _render_shops_page():
 
 def _render_application():
     """按固定顺序渲染侧边导航、顶部栏、弹窗与当前页面内容。"""
+    # 操作反馈先行弹出：上一轮记录的 flash 消息必须在任何页面内容之前
+    # 显示，否则弹窗/页面渲染的耗时会让用户再次"看不到反馈"。
+    _render_flash_message()
     _render_sidebar_nav()
     _render_top_bar()
 

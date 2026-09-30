@@ -25,7 +25,9 @@ def _widget_by_key(elements, key):
     )
 
 
-def test_five_step_flow_applies_presets_without_overwriting_manual_changes():
+def test_five_step_flow_applies_presets_without_overwriting_manual_changes(tmp_path, monkeypatch):
+    # 档案库必须隔离：不设 env 时 LocalLibrary 落到开发者真实 storage。
+    monkeypatch.setenv("INZIR_LOCAL_LIBRARY_PATH", str(tmp_path / "library.db"))
     test_app_config = dict(
         config.app,
         video_source="pexels",
@@ -179,8 +181,10 @@ def test_material_center_opens_and_renders_indexed_asset(tmp_path, monkeypatch):
     assert not remove_button.disabled
 
 
-def test_load_demo_content_fills_subject_script_and_terms():
+def test_load_demo_content_fills_subject_script_and_terms(tmp_path, monkeypatch):
     """首次进入可用演示内容填充表单，避免空白起步。"""
+    # 档案库必须隔离：不设 env 时 LocalLibrary 落到开发者真实 storage。
+    monkeypatch.setenv("INZIR_LOCAL_LIBRARY_PATH", str(tmp_path / "library.db"))
     test_app_config = dict(
         config.app,
         video_source="pexels",

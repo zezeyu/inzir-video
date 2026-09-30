@@ -1190,3 +1190,43 @@ upload-post.com 是国外服务（只支持 TikTok/Instagram），对国内客�
 - **`st.form` 内控件值点外部按钮读不到**（只在提交时回传）——需要被外部按钮立即读取的输入框，别放进 form。
 - **写 `st.session_state` 后不要 `st.rerun`**：重跑会把浏览器旧控件值回传并覆盖刚写的内容。写入即生效（同级后续控件在本轮之后创建，直接读新值）。
 - 平台限额这类业务数字只允许一个数据源，界面文案全部从它格式化出来。
+
+---
+
+## 2026-09-30（第十二批）：全局操作反馈修复（toast 被 rerun 吞掉）+ 测试隔离加固
+
+### 用户反馈
+点「保存商家档案」没有任何页面反馈，不知道成功没有；要求全局排查类似问题。
+
+### 根因（Streamlit 1.59 探针实证）
+`st.toast` 后紧跟 `st.rerun`（无论 scope）都会丢弃尚未送达前端的 toast。
+全代码共 9 处该反模式：保存商家档案、删除任务、重试任务、素材导入×2、
+移除素材/作品索引、历史作品导入、内容商店更新×3——全部表现为"点了按钮
+没反应"。
+
+### 修改
+- `webui/Main.py`：新增 `_flash()` / `_render_flash_message()`（反馈写入
+  session_state，下一轮渲染开头统一弹出，弹出即清除）；上述 9 处
+  toast+rerun 全部改走 flash 通道；`_render_application()` 开头接入。
+  改名弹窗（callback toast）与缓存清理（session 消息模式）本就正确，不动。
+- 新增 `test/services/test_webui_operation_feedback.py`（2 条）：保存档案
+  必须出现成功 toast；flash 只弹一次不重复。
+
+### 事故与加固（测试污染开发数据）
+- 事故一：新测试最初未隔离档案库（`LocalLibrary` 读
+  `INZIR_LOCAL_LIBRARY_PATH` 而非 `config.app.storage_path`），把测试档案
+  写进了开发者真实 storage，导致 5 个测试连锁失败。已删除脏数据；
+  `test_webui_ai_assist.py` 的 `_with_app` 接通死参数 `library_path`，
+  `test_webui_creation_flow.py` 两个测试补 env 隔离。
+- 事故二（更深的存量问题）：AppTest 渲染创作页时
+  `update_config_nonblocking` → 后台延迟刷盘线程可绕过 `try_save_config`
+  的 patch 直接 `save_config()`，把测试会话的 ui 配置写进真实
+  `config.toml`（本次把 enterprise 文案要求写进配置，行业推荐值从此不再
+  应用，`test_five_step_flow` 失败）。已清理污染行；新增
+  `test/services/conftest.py` autouse 夹具把 `config_file` 重定向到每个
+  测试的临时文件——真实 config.toml 对测试永远只读。
+
+### 验证
+- 全量 1351 passed、17 skipped、12037 subtests；ruff 全过；测试后
+  config.toml 零污染。
+- 打包 App 真机：点「保存商家档案」→「商家档案已保存」toast 正常弹出。
