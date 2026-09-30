@@ -1104,3 +1104,22 @@ upload-post.com 是国外服务（只支持 TikTok/Instagram），对国内客�
 
 ### 文档同步
 - 无 PRD 变化（交互细化）。
+
+---
+
+## 2026-09-30（第七批）：打包 App 两个实测事故修复（打开目录弹网页 / 缺模块崩页）
+
+### 事故 1：点"打开目录"弹出浏览器"目录索引"页
+`webbrowser.open("file://...")` 在 macOS 上会调起默认浏览器展示目录索引，而不是访达。
+- 修复：新增 `_open_local_directory()` 统一走系统文件管理器（macOS `open` / Windows `os.startfile` / Linux `xdg-open`），替换全部三处（作品/任务"打开目录"、任务完成自动打开、缓存目录按钮）。
+- 防线：源码级回归锁死"目录打开不许再退回 webbrowser file://"。
+
+### 事故 2：`ImportError: cannot import name 'thumbnail'` 整页崩掉
+打包产物半更新（新 Main.py + 缺 `app/services/thumbnail.py`）时，运行中 App 一交互就崩。thumbnail 是展示增强（设计上"绝不打断卡片渲染"），顶层硬导入违背了自身约束。
+- 修复：thumbnail 改 try/except 软导入，缺失时降级纯色封面（`_cover_data_uri_cached` 返回空串）。
+- 构建防线：`build_bundle.sh` 新增打包冒烟校验（关键模块可导入 + Main.py 可编译），半成品包出不了门。
+- 复现回归：`test_webui_local_directory_open.py` 用 `sys.modules=None` 复现事故同款 ImportError，锁死"缺模块页面照常渲染"。
+
+### 教训
+- App 运行中不要热替换 `/Applications/…/Contents/Resources/` 下的文件：文件监听会中途重载到半成品状态。
+- "展示增强"类模块（封面、缩略图）一律软导入 + 降级，硬依赖只留给生成链路。

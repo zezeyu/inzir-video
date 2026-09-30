@@ -65,6 +65,23 @@ fi
 cp "$PROJECT_DIR/requirements.txt" "$STAGE/requirements.txt"
 [ -f "$STAGE/config.toml" ] || cp "$PROJECT_DIR/config.example.toml" "$STAGE/config.toml"
 
+# 4.5) 打包冒烟校验：关键模块必须可导入、Main.py 必须可编译。
+# 防止半成品包（新 Main.py + 缺 app/services 新模块）替换线上应用——
+# 曾导致运行中的 App 一交互就 ImportError 崩页（实测事故）。
+log "打包冒烟校验..."
+STAGE="$STAGE" PYTHONPATH="$STAGE:$STAGE/runtime/lib/python3.11/site-packages" \
+  "$STAGE/runtime/bin/python3" - <<'PYEOF'
+import os
+import py_compile
+import sys
+
+stage = os.environ["STAGE"]
+from app.services import diagnostics, quick_publish, template_matcher, thumbnail  # noqa: F401
+
+py_compile.compile(os.path.join(stage, "webui", "Main.py"), doraise=True)
+print("bundle smoke check OK", file=sys.stderr)
+PYEOF
+
 # 5) 启动器（bundle 内自包含：自带 python + 自带 ffmpeg + 用户数据目录）
 cp "$SCRIPT_DIR/bundle_launcher.template.sh" "$SCRIPT_DIR/.bundle_launcher.sh"
 cp "$SCRIPT_DIR/native_window.py" "$STAGE/native_window.py"

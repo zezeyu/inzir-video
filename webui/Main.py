@@ -59,7 +59,10 @@ from app.services.local_library import (
     record_generated_works,
 )
 from app.services import quick_publish
-from app.services import thumbnail
+try:
+    from app.services import thumbnail
+except Exception:  # noqa: BLE001 — 封面只是展示增强：模块缺失/损坏时降级纯色封面，绝不让整页崩溃（打包事故实测）
+    thumbnail = None
 from app.services import diagnostics as diagnostics_service
 from app.services import demo_content
 from app.services import output_templates
@@ -1108,6 +1111,24 @@ def _is_headless_server():
     return not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
+def _open_local_directory(path):
+    """在系统文件管理器里打开目录（访达 / 资源管理器 / 文件浏览器）。
+
+    不能用 webbrowser.open("file://...")：macOS 上会调起默认浏览器展示
+    "目录索引"页，而不是打开访达（实测事故）。
+    """
+    normalized = os.path.abspath(path)
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", normalized])
+        elif sys.platform.startswith("win"):
+            os.startfile(normalized)  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["xdg-open", normalized])
+    except Exception as e:
+        logger.error(f"failed to open directory: {normalized}, {e}")
+
+
 def _open_task_path(task_path):
     tasks_root = os.path.abspath(utils.task_dir())
     normalized_path = os.path.abspath(task_path)
@@ -1121,7 +1142,7 @@ def _open_task_path(task_path):
         rel_path = os.path.relpath(normalized_path, os.path.dirname(tasks_root))
         st.toast(f"{tr('Open Task Folder')}: ./storage/{rel_path}", icon="📂")
         return
-    webbrowser.open(f"file://{normalized_path}")
+    _open_local_directory(normalized_path)
 
 
 def _open_task_video(video_file):
@@ -2244,6 +2265,8 @@ def _cover_data_uri_cached(
     source_path: str, source_mtime: float, source_size: int, cache_key: str
 ) -> str:
     """（缓存）源媒体 → 封面 JPEG 的 data URI；失败返回空字符串走纯色封面。"""
+    if thumbnail is None:
+        return ""
     cover_path = thumbnail.ensure_media_cover(source_path, cache_key)
     if not cover_path:
         return ""
@@ -2908,7 +2931,7 @@ def open_task_folder(task_id):
             return
 
         if os.path.isdir(path):
-            webbrowser.open(f"file://{path}")
+            _open_local_directory(path)
     except Exception as e:
         logger.exception(f"failed to open task folder: task_id={task_id}, error={e}")
 
@@ -3832,7 +3855,7 @@ def _render_cache_management_settings(panel):
             use_container_width=True,
             icon=":material/folder_open:",
         ):
-            webbrowser.open(Path(cache_manager.video_cache_dir()).as_uri())
+            _open_local_directory(str(cache_manager.video_cache_dir()))
 
         cleanup_disabled = not confirmed or cleanup_preview.file_count == 0
         if cleanup_col.button(
