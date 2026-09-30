@@ -1259,3 +1259,34 @@ upload-post.com 是国外服务（只支持 TikTok/Instagram），对国内客�
 
 ### 验证
 - 克隆相关 3 条 + 创作流程 + AI 助手 12 passed；ruff 全过；全量见下。
+
+---
+
+## 2026-10-01（第十四批）：推理逻辑审查修复（3 处）
+
+### 审查范围
+行业推断（industry_inference）、发布文案生成与裁剪（llm/quick_publish）、
+商家档案 AI 补全（_generate_profile_draft）。发布文案链路（prompt 含平台
+限额、服务层二次裁剪、启发式兜底）审查结论：逻辑正确，不动。
+
+### 修复一：店铺卡片行业徽章无缓存反复调 LLM（成本缺陷）
+店铺卡片在每次页面重跑时逐个渲染，`classify_industry` 在关键词未命中时
+会调大模型——N 个档案 × 每次重跑 = N 次模型调用。新增
+`_classify_industry_cached(profile)`：session 缓存键 `id:updated_at`
+（档案保存后自动重新分类），两处调用点（卡片徽章、创作第二步）统一走它；
+缓存上限 32 条防长期会话膨胀。回归：3 次渲染只允许 1 次 LLM 调用。
+
+### 修复二：LLM 分类输出解析太脆（命中率缺陷）
+原逻辑只接受精确整词（`candidate in LLM_TEMPLATE_IDS`），模型输出
+「行业：enterprise。」「我认为最匹配的是 renovation」时会错误回退
+general。改为 `re.search(r"\b(general|renovation|enterprise|knowledge)\b")`
+提取已知模板 ID。
+
+### 修复三：AI 填档案的占位话术守卫（污染缺陷）
+模型信息不足时可能把「信息不足/无法补全/暂无/未知/请提供/待补充/N/A」
+包成 JSON 返回，原样写入会污染档案。新增 junk 模式过滤：命中占位模式的
+字段按空值处理；整段全空则放弃本次补全（返回 None，由调用方给提示）。
+
+### 验证
+新增 `test_webui_reasoning_logic.py` 2 条 + `test_industry_inference.py`
+1 条；全量见提交记录。

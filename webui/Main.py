@@ -6237,16 +6237,55 @@ def _generate_profile_draft(name: str, industry: str, city: str) -> dict | None:
 
     # 卖点是竖排输入框（保存时按行/逗号拆分），把模型给的「/」分隔换成换行。
     points = str(data.get("selling_points", "")).replace("/", "\n").strip()
+
+    # 模型信息不足时可能把「信息不足/无法补全」这类占位话术包成 JSON 返回，
+    # 直接写入会污染档案——命中占位模式的字段按空值处理，整段为空则放弃。
+    junk_pattern = re.compile(
+        r"信息不足|无法补全|无法判断|暂无|未知|请提供|待补充|N/A",
+        re.IGNORECASE,
+    )
+
+    def _clean_value(value: str) -> str:
+        text = str(value or "").strip()
+        return "" if junk_pattern.search(text) else text
+
     fields = {
-        "business": str(data.get("main_business", "")).strip(),
-        "customer": str(data.get("target_customer", "")).strip(),
-        "points": points,
-        "tone_custom": str(data.get("brand_tone", "")).strip(),
-        "cta_custom": str(data.get("default_cta", "")).strip(),
+        "business": _clean_value(data.get("main_business", "")),
+        "customer": _clean_value(data.get("target_customer", "")),
+        "points": "\n".join(
+            line
+            for line in (_clean_value(line) for line in points.splitlines())
+            if line
+        ),
+        "tone_custom": _clean_value(data.get("brand_tone", "")),
+        "cta_custom": _clean_value(data.get("default_cta", "")),
     }
     if not any(fields.values()):
         return None
     return fields
+
+
+def _classify_industry_cached(profile) -> str:
+    """按档案缓存行业分类结果，同一档案内容只分类一次。
+
+    `classify_industry` 在关键词未命中时会调用大模型；店铺卡片在每次
+    页面重跑时逐个渲染，不缓存的话一个档案就会触发一次模型调用。
+    缓存键含 `updated_at`：档案保存后自动重新分类。
+    """
+    cache = st.session_state.get("industry_template_cache_by_profile") or {}
+    cache_key = f"{profile.id}:{profile.updated_at}"
+    cached = cache.get(cache_key)
+    if isinstance(cached, str) and cached:
+        return cached
+    template_id = industry_inference.classify_industry(
+        " ".join((profile.name, profile.industry, profile.main_business))
+    )
+    # 缓存字典淘汰：只保留最近 32 个档案，避免长期会话无限增长。
+    if len(cache) > 32:
+        cache = dict(sorted(cache.items())[:32])
+    cache[cache_key] = template_id
+    st.session_state["industry_template_cache_by_profile"] = cache
+    return template_id
 
 
 def _render_merchant_profile_panel():
@@ -6309,11 +6348,7 @@ def _render_merchant_profile_panel():
                 unsafe_allow_html=True,
             )
             if profile is not None:
-                template_id = industry_inference.classify_industry(
-                    " ".join(
-                        (profile.name, profile.industry, profile.main_business)
-                    )
-                )
+                template_id = _classify_industry_cached(profile)
                 template_label = tr(
                     INDUSTRY_TEMPLATE_LABEL_KEYS.get(
                         template_id, "Industry General"
@@ -6564,18 +6599,15 @@ def _apply_creation_style():
 def _render_industry_template_step():
     """行业方向由商家档案自动生成（产品决策：不再手动选择行业模板）。"""
     merchant = _selected_merchant_profile()
-    profile_text = (
-        " ".join((merchant.name, merchant.industry, merchant.main_business))
-        if merchant
-        else ""
-    )
     cache_key = f"{merchant.id}:{merchant.updated_at}" if merchant else ""
     cache = st.session_state.get("industry_template_auto_cache") or {}
     if cache.get("key") == cache_key:
         template_id = str(cache.get("template") or "general")
     else:
         previous_template_id = str(cache.get("template") or "")
-        template_id = industry_inference.classify_industry(profile_text)
+        template_id = (
+            _classify_industry_cached(merchant) if merchant else "general"
+        )
         st.session_state["industry_template_auto_cache"] = {
             "key": cache_key,
             "template": template_id,

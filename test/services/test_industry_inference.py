@@ -50,3 +50,20 @@ def test_classify_falls_back_to_general_on_llm_error_or_garbage(monkeypatch):
     )
     assert industry_inference.classify_industry("美容美甲小店") == "general"
     assert industry_inference.classify_industry("") == "general"
+
+
+def test_classify_extracts_template_id_from_decorated_llm_output(monkeypatch):
+    """模型输出常带装饰（“行业：enterprise。”），应仍能提取到模板 ID。"""
+    cases = [
+        ("行业：enterprise。", "enterprise"),
+        ("我认为最匹配的是 renovation", "renovation"),
+        ("General（服务业/零售）", "general"),
+        ("knowledge\n", "knowledge"),
+    ]
+    for response, expected in cases:
+        monkeypatch.setattr(
+            "app.services.llm._generate_response", lambda *a, **k: response
+        )
+        assert (
+            industry_inference.classify_industry("美容美甲小店") == expected
+        ), response

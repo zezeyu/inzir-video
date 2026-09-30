@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import re
+
 from loguru import logger
 
 FALLBACK_TEMPLATE_ID = "general"
@@ -120,8 +122,11 @@ def classify_industry(profile_text: str, app_config=None) -> str:
                 _build_classify_prompt(text), app_config=app_config
             )
         candidate = str(response or "").strip().lower()
-        if candidate in LLM_TEMPLATE_IDS:
-            return candidate
+        # 模型常在答案外带装饰（“行业：enterprise。”/ “我认为是 renovation”等），
+        # 整词精确匹配命中率低；在响应里检索已知模板 ID，命中即采信。
+        matched = re.search(r"\b(general|renovation|enterprise|knowledge)\b", candidate)
+        if matched:
+            return matched.group(1)
         logger.warning(f"industry classify returned unexpected value: {response}")
     except Exception as exc:
         logger.warning(f"industry classify failed, falling back to keywords: {exc}")

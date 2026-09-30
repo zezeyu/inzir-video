@@ -28,6 +28,19 @@ def _widget_by_key(elements, key):
 def test_five_step_flow_applies_presets_without_overwriting_manual_changes(tmp_path, monkeypatch):
     # 档案库必须隔离：不设 env 时 LocalLibrary 落到开发者真实 storage。
     monkeypatch.setenv("INZIR_LOCAL_LIBRARY_PATH", str(tmp_path / "library.db"))
+    # 建一个装修档案并选中：行业推断的输入是「已选商家档案」，无档案时
+    # 走 general 是正确行为（2026-10-01 推理审查明确）。
+    from app.services.local_library import LocalLibrary
+
+    renovation_profile = LocalLibrary(
+        tmp_path / "library.db"
+    ).create_merchant_profile(
+        {
+            "name": "安居旧房改造工作室",
+            "industry": "装修装饰",
+            "main_business": "旧房翻新、厨卫改造",
+        }
+    )
     test_app_config = dict(
         config.app,
         video_source="pexels",
@@ -59,6 +72,7 @@ def test_five_step_flow_applies_presets_without_overwriting_manual_changes(tmp_p
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
         app.session_state["current_page"] = "create"
+        app.session_state["selected_merchant_profile_id"] = renovation_profile.id
         app.run()
         assert [str(item.value) for item in app.exception] == []
 
