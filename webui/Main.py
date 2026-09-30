@@ -2373,30 +2373,66 @@ def _render_work_publish_page(work: LocalWork, all_works: list) -> None:
             st.rerun(scope="app")
 
     st.caption(tr("Publish Notice"))
-    publish_state_key = f"publish_text_{work.id}"
-    if publish_state_key not in st.session_state:
-        st.session_state[publish_state_key] = quick_publish.build_publish_text(
-            work.title,
-            work.script,
-            (work.params or {}).get("video_terms"),
+    platform_ids = list(quick_publish.PUBLISH_PLATFORMS)
+    # 平台名（抖音/视频号/小红书/快手）用于选平台和提示该平台限制；
+    # 动作文案（去抖音发布）留给下面的跳转按钮。
+    platform_names = {
+        platform_id: tr(quick_publish.PUBLISH_PLATFORMS[platform_id]["name_key"])
+        for platform_id in platform_ids
+    }
+    # 每个平台各存一份文案：标题/正文/话题数按各自平台上限裁剪，切平台就切文案。
+    text_keys = {}
+    for platform_id in platform_ids:
+        state_key = f"publish_text_{work.id}_{platform_id}"
+        if state_key not in st.session_state:
+            st.session_state[state_key] = quick_publish.build_platform_publish_text(
+                work.title,
+                work.script,
+                (work.params or {}).get("video_terms"),
+                platform_id,
+            )
+        text_keys[platform_id] = state_key
+
+    # 键里带上界面语言：切语言后选项文案会变，旧值不再匹配选项会被丢弃。
+    platform_pick_key = f"publish_platform_{work.id}_{st.session_state['ui_language']}"
+    name_to_platform = {name: pid for pid, name in platform_names.items()}
+    picked_name = st.radio(
+        tr("Publish Platform Pick"),
+        options=list(name_to_platform),
+        horizontal=True,
+        key=platform_pick_key,
+    )
+    selected_platform = name_to_platform.get(picked_name, platform_ids[0])
+    publish_state_key = text_keys[selected_platform]
+    spec = quick_publish.platform_spec(selected_platform)
+    st.caption(
+        tr("Publish Limit Hint").format(
+            platform=platform_names[selected_platform],
+            title=spec["title_max"],
+            caption=spec["caption_max"],
+            hashtags=spec["hashtag_count"],
         )
+    )
     if st.button(
         tr("Generate Publish Text"),
-        key=f"generate_publish_text_{work.id}",
+        key=f"generate_publish_text_{work.id}_{selected_platform}",
         icon=":material/auto_awesome:",
         use_container_width=True,
     ):
         with st.spinner(tr("Generating Publish Text")):
             generated_text = quick_publish.generate_publish_text(
-                work.title, work.script
+                work.title, work.script, platform_id=selected_platform
             )
         if generated_text.strip():
+            # 写入即生效：同级控件（下方文本框）在本轮之后创建，会直接读到新值。
+            # 这里不能再 st.rerun——重跑时浏览器会把旧文案回传，把新文案覆盖掉。
             st.session_state[publish_state_key] = generated_text
-            st.rerun(scope="app")
+            st.toast(tr("Publish Text Generated"))
         else:
             st.error(tr("Publish Text Generation Failed"))
     st.text_area(
         tr("Publish Text"),
+        value=st.session_state.get(publish_state_key, ""),
         key=publish_state_key,
         height=140,
         help=tr("Publish Text Help"),
@@ -2413,9 +2449,10 @@ def _render_work_publish_page(work: LocalWork, all_works: list) -> None:
                 key=f"publish_{platform_id}_{work.id}",
                 use_container_width=True,
             ):
-                # 一键三连：复制文案 → 打开平台发布页 → 提示去粘贴。
+                # 一键三连：复制该平台文案 → 打开该平台发布页 → 提示去粘贴。
+                # 复制的始终是这个平台自己那份文案，不会把抖音文案粘到小红书。
                 copied = quick_publish.copy_text_to_clipboard(
-                    st.session_state.get(publish_state_key, "")
+                    st.session_state.get(text_keys[platform_id], "")
                 )
                 if _is_headless_server():
                     st.info(
@@ -2426,7 +2463,11 @@ def _render_work_publish_page(work: LocalWork, all_works: list) -> None:
                 else:
                     webbrowser.open(platform["url"])
                 if copied:
-                    st.toast(tr("Publish Text Copied"))
+                    st.toast(
+                        tr("Publish Text Copied").format(
+                            platform=platform_names[platform_id]
+                        )
+                    )
                 else:
                     st.warning(tr("Publish Text Copy Manual"))
 
@@ -2733,12 +2774,19 @@ def _render_work_preview_dialog():
 
     弹窗标题不用"预览视频"字样（封面上的播放按钮已表达预览语义），
     标题栏只留空位与关闭按钮，作品名直接显示在内容顶部。
+    关闭只走标题栏右上角的 X（on_dismiss 清状态）；弹窗内不再放"取消"按钮
+    ——点它只是把弹窗重绘成空壳并误报"成片文件已丢失"（2026-09-30 实测）。
     """
     library = _get_local_library()
     work_id = str(st.session_state.get("work_preview_target_id") or "")
     work = library.get_local_work(work_id) if work_id else None
     if work is None:
-        st.warning(tr("Work File Missing"))
+        if work_id:
+            # 记录真的没了（索引被删）：如实提示，仍由右上角 X 关闭。
+            st.warning(tr("Work File Missing"))
+        else:
+            # 空目标（X 关闭后 fragment 可能再跑一次）：静默收尾，不误报文件丢失。
+            _dismiss_work_preview_dialog()
         return
     st.caption(work.title)
     status = _media_file_status(work.video_path)
@@ -2752,13 +2800,6 @@ def _render_work_preview_dialog():
             st.video(work.video_path)
         except Exception:
             st.warning(tr("Media File Unreadable"))
-    if st.button(
-        tr("Cancel"),
-        key="work_preview_close_button",
-        use_container_width=True,
-        on_click=_dismiss_work_preview_dialog,
-    ):
-        st.rerun(scope="app")
 
 
 def _render_brand(available_update: str | None = None):
@@ -6087,6 +6128,105 @@ def _select_store_profile(profile_id: str) -> None:
     st.session_state["selected_merchant_profile_id"] = profile_id
 
 
+# 商家档案预设：选项化（普通商家凭直觉就能挑）。label=界面文案，value=给 AI 写文案的描述句
+TONE_PRESETS = (
+    ("Tone Preset boss", "实在老板：说话直来直去，报价实在，不玩虚的"),
+    ("Tone Preset friend", "热情朋友：像熟人推荐，亲切有感染力"),
+    ("Tone Preset pro", "专业靠谱：讲数据、讲流程、讲保障"),
+    ("Tone Preset premium", "高端品质：讲工艺、讲细节、讲服务体验"),
+    ("Tone Preset fun", "轻松幽默：爱玩梗，接地气，有网感"),
+)
+CTA_PRESETS = (
+    ("CTA Preset comment", "引导评论：评论区扣关键词（比如“报价”），一条条回复"),
+    ("CTA Preset dm", "引导私信：私信或留言咨询，一对一报价"),
+    ("CTA Preset link", "引导下单：点下方链接下单或预约"),
+    ("CTA Preset visit", "引导到店：到店免费估价/免费体验"),
+    ("CTA Preset follow", "引导关注：关注我，下期接着讲"),
+)
+
+
+def _preset_select(presets: tuple, label_key: str, help_key: str, current: str,
+                   widget_key: str, custom_label_key: str, custom_placeholder_key: str,
+                   custom_widget_key: str, custom_saved: str) -> str:
+    """选项框 + 自定义输入；返回最终保存值（描述句或自定义文本）。
+
+    注意：选项不用 format_func（AppTest/Streamlit 测试层不兼容），选项文案即展示文案。
+    """
+    known = {tr(key): value for key, value in presets}
+    custom_display = tr("Custom Choice")
+    default_display = custom_display
+    for display, value in known.items():
+        if current and current.startswith(value.split("：")[0]):
+            default_display = display
+            break
+    display = st.selectbox(
+        tr(label_key),
+        options=list(known) + [custom_display],
+        index=(list(known) + [custom_display]).index(default_display),
+        help=tr(help_key),
+        key=widget_key,
+    )
+    custom = st.text_input(
+        tr(custom_label_key),
+        value=custom_saved,
+        placeholder=tr(custom_placeholder_key),
+        key=custom_widget_key,
+    )
+    if display == custom_display:
+        return custom
+    return known.get(display, custom)
+
+
+def _generate_profile_draft(name: str, industry: str, city: str) -> dict | None:
+    """让大模型按店铺名/行业/城市补全商家档案字段。
+
+    返回 `{字段名: 值}` 时字段名与表单控件 key 的后缀一致
+    （business/customer/points/tone_custom/cta_custom）。信息不足、模型
+    返回不可解析内容或整段为空时返回 None——调用方给明确提示，避免把
+    「信息不全」之类的占位话术写进档案。
+    """
+    name = str(name or "").strip()
+    industry = str(industry or "").strip()
+    city = str(city or "").strip()
+    if not name and not industry:
+        return None
+
+    from app.services import llm as _llm_fill
+
+    prompt = (
+        "你是短视频运营。按店铺信息补全商家档案，只返回 JSON："
+        '{"main_business":"主营（40字内）","target_customer":"目标客户（30字内）",'
+        '"selling_points":"卖点，3条，用/分隔","brand_tone":"语气描述（20字内）",'
+        '"default_cta":"结尾引导话术（20字内）"}。'
+        f"店铺名：{name}；行业：{industry}；城市：{city}。用大白话，别用书面语。"
+    )
+    raw = str(_llm_fill._generate_response(prompt))
+    if "Error: " in raw:
+        return None
+    match = re.search(r"\{.*\}", raw, re.S)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(0))
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+
+    # 卖点是竖排输入框（保存时按行/逗号拆分），把模型给的「/」分隔换成换行。
+    points = str(data.get("selling_points", "")).replace("/", "\n").strip()
+    fields = {
+        "business": str(data.get("main_business", "")).strip(),
+        "customer": str(data.get("target_customer", "")).strip(),
+        "points": points,
+        "tone_custom": str(data.get("brand_tone", "")).strip(),
+        "cta_custom": str(data.get("default_cta", "")).strip(),
+    }
+    if not any(fields.values()):
+        return None
+    return fields
+
+
 def _render_merchant_profile_panel():
     library = _get_local_library()
     profiles = library.list_merchant_profiles()
@@ -6211,33 +6351,68 @@ def _render_merchant_profile_panel():
         )
         editing = None if create_new else selected
         form_identity = editing.id if editing else "new"
+        # 店铺名/行业/城市放在表单外：st.form 里的控件值只在「提交」时才回传服务端，
+        # 而「AI 帮我填好整个档案」必须能立刻读到用户刚敲进去的店铺名和行业。
+        name = st.text_input(
+            tr("Merchant Name"),
+            value=editing.name if editing else "",
+            placeholder=tr("Merchant Name Placeholder"),
+            key=f"merchant_profile_name_{form_identity}",
+        )
+        industry_col, city_col = st.columns(2)
+        industry = industry_col.text_input(
+            tr("Merchant Industry"),
+            value=editing.industry if editing else "",
+            placeholder=tr("Merchant Industry Placeholder"),
+            key=f"merchant_profile_industry_{form_identity}",
+        )
+        city = city_col.text_input(
+            tr("Merchant City"),
+            value=editing.city if editing else "",
+            placeholder=tr("Merchant City Placeholder"),
+            key=f"merchant_profile_city_{form_identity}",
+        )
+        if st.button(
+            tr("AI Fill Profile"),
+            key=f"merchant_profile_ai_fill_{form_identity}",
+            use_container_width=True,
+        ):
+            if not (name.strip() or industry.strip()):
+                # 光有城市不足以判断生意，先给明确提示而不是让模型瞎编。
+                st.toast(tr("AI Fill Need Shop Info"))
+            else:
+                with st.spinner(tr("AI Fill Hint")):
+                    ai_fields = _generate_profile_draft(name, industry, city)
+                if ai_fields is None:
+                    st.toast(tr("AI Fill Failed"))
+                else:
+                    for field_name, field_value in ai_fields.items():
+                        st.session_state[
+                            f"merchant_profile_{field_name}_{form_identity}"
+                        ] = field_value
+                    # 语气/结尾话术走「自定义」，让 AI 文案落到可直接保存的字段上。
+                    st.session_state[
+                        f"merchant_profile_tone_{form_identity}"
+                    ] = tr("Custom Choice")
+                    st.session_state[
+                        f"merchant_profile_cta_{form_identity}"
+                    ] = tr("Custom Choice")
+                    st.toast(tr("AI Fill Done"))
+        st.caption(tr("AI Fill Hint"))
+
         with st.form(f"merchant_profile_form_{form_identity}"):
-            name = st.text_input(
-                tr("Merchant Name"),
-                value=editing.name if editing else "",
-                key=f"merchant_profile_name_{form_identity}",
-            )
-            industry_col, city_col = st.columns(2)
-            industry = industry_col.text_input(
-                tr("Merchant Industry"),
-                value=editing.industry if editing else "",
-                key=f"merchant_profile_industry_{form_identity}",
-            )
-            city = city_col.text_input(
-                tr("Merchant City"),
-                value=editing.city if editing else "",
-                key=f"merchant_profile_city_{form_identity}",
-            )
             main_business = st.text_area(
                 tr("Merchant Main Business"),
                 value=editing.main_business if editing else "",
                 height=80,
+                placeholder=tr("Merchant Business Placeholder"),
                 key=f"merchant_profile_business_{form_identity}",
             )
             target_customer = st.text_area(
                 tr("Merchant Target Customer"),
                 value=editing.target_customer if editing else "",
                 height=80,
+                placeholder=tr("Merchant Customer Placeholder"),
                 key=f"merchant_profile_customer_{form_identity}",
             )
             selling_points = st.text_area(
@@ -6245,17 +6420,32 @@ def _render_merchant_profile_panel():
                 value="\n".join(editing.selling_points) if editing else "",
                 height=100,
                 help=tr("Merchant Selling Points Help"),
+                placeholder=tr("Merchant Points Placeholder"),
                 key=f"merchant_profile_points_{form_identity}",
             )
-            brand_tone = st.text_input(
-                tr("Merchant Brand Tone"),
-                value=editing.brand_tone if editing else "",
-                key=f"merchant_profile_tone_{form_identity}",
+            brand_tone = _preset_select(
+                TONE_PRESETS,
+                "Merchant Brand Tone",
+                "Merchant Brand Tone Help",
+                editing.brand_tone if editing else "",
+                f"merchant_profile_tone_{form_identity}",
+                "Merchant Tone Custom Label",
+                "Merchant Tone Custom Placeholder",
+                f"merchant_profile_tone_custom_{form_identity}",
+                st.session_state.get(f"merchant_profile_tone_custom_{form_identity}", "")
+                or (editing.brand_tone if editing else ""),
             )
-            default_cta = st.text_input(
-                tr("Merchant Default CTA"),
-                value=editing.default_cta if editing else "",
-                key=f"merchant_profile_cta_{form_identity}",
+            default_cta = _preset_select(
+                CTA_PRESETS,
+                "Merchant Default CTA",
+                "Merchant Default CTA Help",
+                editing.default_cta if editing else "",
+                f"merchant_profile_cta_{form_identity}",
+                "Merchant CTA Custom Label",
+                "Merchant CTA Custom Placeholder",
+                f"merchant_profile_cta_custom_{form_identity}",
+                st.session_state.get(f"merchant_profile_cta_custom_{form_identity}", "")
+                or (editing.default_cta if editing else ""),
             )
             contact = st.text_input(
                 tr("Merchant Contact"),

@@ -63,3 +63,58 @@ def test_generate_publish_text_composes_ai_metadata(monkeypatch):
 
 def test_generate_publish_text_requires_content():
     assert quick_publish.generate_publish_text("", "") == ""
+
+
+def test_platform_spec_reuses_llm_platform_limits():
+    """限额只维护一份：快捷发布读的就是大模型层各平台的定义。"""
+    from app.services import llm
+
+    for platform_id, platform in quick_publish.PUBLISH_PLATFORMS.items():
+        spec = quick_publish.platform_spec(platform_id)
+        expected = llm.SOCIAL_PLATFORMS[platform["social"]]
+        assert spec == {
+            "title_max": expected["title_max"],
+            "caption_max": expected["caption_max"],
+            "hashtag_count": expected["hashtag_count"],
+        }
+    # 未知平台按抖音兜底，不允许返回空限额。
+    assert quick_publish.platform_spec("unknown") == quick_publish.platform_spec(
+        "douyin"
+    )
+
+
+def test_build_platform_publish_text_clips_title_caption_and_hashtags():
+    """默认文案就要守平台限制：标题/正文裁剪，话题数量按平台取。"""
+    long_title = "老" * 60
+    long_script = "文" * 1200
+    text = quick_publish.build_platform_publish_text(
+        long_title,
+        long_script,
+        ["装修", "旧房改造", "武汉"],
+        "xiaohongshu",
+    )
+    title, caption, hashtags = text.split("\n\n")
+
+    assert len(title) == 20  # 小红书标题上限
+    assert len(caption) == 1000  # 小红书正文上限
+    assert hashtags == "#装修 #旧房改造 #武汉"
+
+
+def test_generate_publish_text_clips_overlong_ai_metadata(monkeypatch):
+    """模型不守规矩时也要按平台上限裁一次，复制出去能直接发。"""
+    monkeypatch.setattr(
+        "app.services.llm.generate_social_metadata",
+        lambda **kwargs: {
+            "title": "超" * 80,
+            "caption": "长" * 1500,
+            "hashtags": [f"#标签{index}" for index in range(12)],
+        },
+    )
+    text = quick_publish.generate_publish_text(
+        "标题", "正文", platform_id="kuaishou"
+    )
+    title, caption, hashtags = text.split("\n\n")
+
+    assert len(title) == 30  # 快手标题上限
+    assert len(caption) == 1000
+    assert len(hashtags.split(" ")) == 5  # 快手话题数上限

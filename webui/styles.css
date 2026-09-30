@@ -888,14 +888,12 @@ div[class*="st-key-cover_preview_"] button {
     width: 100% !important;
     height: 150px;
     min-height: 150px;
-    background: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
-    color: transparent !important;
+    /* 用整体透明度隐藏按钮：Streamlit 按钮的 emotion 双类选择器 + !important
+       会压过 background/color 的透明设置，只有 opacity 不在它的样式表里 */
+    opacity: 0 !important;
 }
 div[class*="st-key-cover_preview_"] button:hover {
-    background: rgba(255, 255, 255, .10) !important;
-    border: none !important;
+    opacity: .12 !important;
 }
 .inzir-cover {
     position: relative;
@@ -911,11 +909,13 @@ div[class*="st-key-cover_preview_"] button:hover {
 .inzir-cover--5 { background: linear-gradient(135deg, #7E97B5 0%, #9AB0C9 100%); }
 .inzir-cover--6 { background: linear-gradient(135deg, #6FB3C4 0%, #95C7D4 100%); }
 .inzir-cover-img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    /* Streamlit 对 markdown 图片有全局 object-fit: scale-down（会把封面缩成
+       居中细条），选择器权重 + !important 压回去 */
+    object-fit: cover !important;
 }
 .inzir-cover-play {
     position: absolute;

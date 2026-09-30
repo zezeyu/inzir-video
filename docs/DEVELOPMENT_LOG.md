@@ -1123,3 +1123,70 @@ upload-post.com 是国外服务（只支持 TikTok/Instagram），对国内客�
 ### 教训
 - App 运行中不要热替换 `/Applications/…/Contents/Resources/` 下的文件：文件监听会中途重载到半成品状态。
 - "展示增强"类模块（封面、缩略图）一律软导入 + 降级，硬依赖只留给生成链路。
+
+### 附15：商家档案填写引导（09-30 晚）
+1. **品牌语气/默认行动引导选项化**（原来是裸填空，商家不知道填什么）：5 档语气预设（实在老板/热情朋友/专业靠谱/高端品质/轻松幽默）+ 5 档引导预设（评论区问价/私信咨询/点链接/到店估价/关注我），每档都是"标签（一句话说明）"；另有"自定义（自己写）"。
+2. **全字段示例占位**：商家名称/行业/城市/主营/目标客户/卖点/语气/引导 全部带"比如：…"示例，照着改就行。
+3. **"AI 帮我填好整个档案"按钮**：填店铺名+行业+城市，一键补全主营/客户/卖点/语气/引导（大模型生成，可改再保存）。
+4. 实现细节：预设选择器不用 format_func（Streamlit 测试层不兼容，曾一次炸 5 个测试）；选项文案即展示文案。
+5. 实测：我的店铺→管理商家档案，表单/按钮/占位符全绿；19 passed。
+
+---
+
+## 2026-09-30（第十批）：作品封面常显修复 + 预览弹窗去「取消」按钮
+
+### 用户反馈
+1. 「我的作品」里封面平时是空白，鼠标移到卡片上才显示视频封面；
+2. 预览弹窗点「取消」后弹窗变成"成片文件已丢失"，这个取消按钮没有意义，去掉。
+
+### 根因
+1. **封面被白色按钮盖住**：封面上的透明点击区是 `st.button(" ", icon=play_arrow)`，仓库样式用 `opacity: 0` 隐藏它；但**打包 App 里的 `webui/styles.css` 是旧版**（当时用 `background: transparent !important` 等写法隐藏），选择器权重 `div[class*="st-key-cover_preview_"] button`(0,1,2) 低于主题规则 `.stButton > button[kind="secondary"] { background: #FFFFFF !important }`(0,2,1) —— 白底压不掉，于是一个白色描边按钮（带 ▶ 图标）整块盖在封面上，只有 hover 时才透出封面。源码侧早在 第八批 已改为 `opacity: 0`（不在 Streamlit 样式表里、不会被压），**只是没同步进 App**。
+2. **取消按钮是坑**：弹窗是 fragment，点弹窗内按钮只重跑弹窗本体；清空目标后弹窗重绘成空壳并走进 `work is None` 分支，误报"成片文件已丢失"。关闭弹窗本来就有标题栏右上角 X（`on_dismiss` 清状态），按钮纯属多余。
+
+### 修改
+- `webui/styles.css`：无需再改（第八批的 `opacity: 0` 方案已正确）；本次把该文件与新 Main.py 一起**同步进打包 App**。
+- `webui/Main.py`：`_render_work_preview_dialog` 删除弹窗内两处「取消」按钮，关闭只走标题栏 X（`on_dismiss=_dismiss_work_preview_dialog` 清状态）；`work is None` 分支简化为「目标为空→静默收尾（不误报文件丢失）／记录真被删→如实提示」，不再依赖按钮才能收掉弹窗。
+- `test/services/test_webui_works_library.py`：取消按钮断言改为「弹窗内不得存在 `work_preview_close_button`」；新增两条回归——(a) X 关闭（on_dismiss 清状态）后整页收掉弹窗且无告警；(b) 空目标仍标记弹窗打开时静默清状态、不许误报"成片文件已丢失"。
+
+### 验证
+- 浏览器实测（agent-browser，源码实例 + 打包 App 双验证）：
+  - 封面：`img.inzir-cover-img` 16 张、`naturalWidth×Height=480×854` 真实首帧，覆盖区按钮 `opacity: 0`（不再挡封面）；截图确认 16 张封面常显，无需 hover；
+  - 弹窗：DOM 内实际按钮只剩 `aria-label="Close"`（另一个 1px 的 `aria-label="取消"` 是 react-aria 焦点哨兵，非 UI 按钮）；点 X 后 `stDialog` 消失、`stAlert` 为空 —— 无误报"成片文件已丢失"。
+- 自动化：`test_webui_works_library` / `test_webui_media_guards` / `test_webui_local_directory_open` 8 passed；`test_webui_creation_flow` / `test_webui_task` / `test_webui_home` 24 passed；`ruff check` 全过。
+- 打包 App 就地升级：`diff -rq` 比对确认 App 只差 `webui/Main.py` + `webui/styles.css` 两文件（`app/`、`webui/i18n/` 已是最新）；同步后用包内 runtime 做冒烟校验（Main.py 可编译 + `thumbnail`/`text_templates`/`template_matcher` 可导入）→ 重启 App → 8501 实测通过。
+
+### 教训
+- **打包 App 的静态资源同样会过期**：升级排查先 `diff -rq` 比对 App 的 `Contents/Resources` 与仓库，别只看 Python 逻辑；样式类问题尤其容易"源码已修、App 没修"。
+- 在 Streamlit 里隐藏功能性按钮：优先用 `opacity: 0`（不进主题样式表、不会被 `!important` 压），不要与主题的 `background/border` 规则拼权重。
+- 弹窗交互不要用弹窗内按钮兜底收尾；`st.dialog` 的 `on_dismiss` + 条件渲染才是关闭的正路。
+
+---
+
+## 2026-09-30（第十一批）：两个「AI」按钮失效修复（填档案 / 写发布文案）
+
+### 用户反馈
+1. 「AI 帮我填好整个档案」点了没反应，表单没有被自动填写；
+2. 「让 AI 帮写发布文案」点了文案没变化；且发布文案必须参考各平台（抖音/视频号/小红书/快手）的字数与话题数限制。
+
+### 根因
+1. **档案填写**：店铺名/行业/城市三个输入框在 `st.form` 里——form 内控件值只在点「提交」时才回传服务端，AI 按钮根本读不到用户刚输入的店名，模型只能返回"信息不全"。且旧逻辑写入 `st.session_state` 后立刻 `st.rerun(scope="app")`——重跑时浏览器把旧（空）的控件值回传上来，把刚写入的 AI 内容整体覆盖（debug 日志实证：同一秒写入成功，下一帧读回全空）。
+2. **发布文案**：同样存在 rerun 覆盖问题；且四个平台共用一份文案，没有按平台限额生成。
+
+### 修改
+- `webui/Main.py`
+  - `_render_merchant_profile_panel`：店铺名/行业/城市**移出 `st.form`**；新增 `_generate_profile_draft(name, industry, city)`（提示词要求只返回 JSON，解析失败/空字段一律返回 None 不写坏档案；卖点里的 `/` 分隔转成换行）；AI 按钮空信息时 toast 提示不调模型；**写入即生效，删除 st.rerun**。
+  - `_render_work_publish_page`：平台单选（抖音/视频号/小红书/快手）+ 每平台独立文案存储（`publish_text_{work.id}_{platform_id}`）；限额提示 caption 直接取自 `platform_spec()`（界面不抄数字）；text_area 显式传 `value=`（修复切平台时输入框显示为空）；平台跳转按钮复制该平台自己那份文案。
+- `app/services/quick_publish.py`：平台限额**单一数据源**——`platform_spec()` 从 `llm.SOCIAL_PLATFORMS` 读取（douyin 50/1000/5、xiaohongshu 20/1000/8、wechat_channels 30/1000/5、kuaishou 30/1000/5，未知平台按抖音兜底）；新增 `build_platform_publish_text()` 按平台裁剪；`generate_publish_text()` 末尾二次裁剪防 AI 超限。
+- `webui/i18n/*.json`（13 语言全量）：新增 `AI Fill Need Shop Info`、`Publish Platform Pick`、`Publish Limit Hint`、`Publish Text Generated`、四个平台名 key；`Publish Text Copied` 加 `{platform}` 占位符。
+- 测试：`test_webui_ai_assist.py`（新增 5 条）、`test_quick_publish.py`（新增 3 条）。
+
+### 验证
+- 自动化：`test/services/ -k "webui or publish or quick"` 227 passed + 11537 subtests；ruff 全过；i18n 13 语言对等性 11523 subtests。
+- 打包 App 真机实测（同步 15 个文件：Main.py、quick_publish.py、13 个 i18n json → 冒烟校验 → 重启）：
+  - 发布页：切小红书提示「标题 20 字内 · 正文 1000 字内 · 话题 8 个」，点 AI 帮写生成 8 话题小红书版文案，切回抖音各自文案保留；
+  - 档案：AI 按钮一键补全主营/目标客户/卖点/语气/引导，语气和引导自动切「自定义」。
+
+### 教训
+- **`st.form` 内控件值点外部按钮读不到**（只在提交时回传）——需要被外部按钮立即读取的输入框，别放进 form。
+- **写 `st.session_state` 后不要 `st.rerun`**：重跑会把浏览器旧控件值回传并覆盖刚写的内容。写入即生效（同级后续控件在本轮之后创建，直接读新值）。
+- 平台限额这类业务数字只允许一个数据源，界面文案全部从它格式化出来。

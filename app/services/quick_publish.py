@@ -12,24 +12,30 @@ import subprocess
 import sys
 
 # 官方创作平台的投稿/发布页。只打开官方页面，由用户确认发布。
+# label_key 是「动作按钮」文案（去 XX 发布），name_key 是平台名（选平台、
+# 提示该平台限制时用），两者分开避免出现"去抖音发布限制：…"这种别扭话术。
 PUBLISH_PLATFORMS = {
     "douyin": {
         "label_key": "Publish Platform Douyin",
+        "name_key": "Publish Platform Name Douyin",
         "url": "https://creator.douyin.com/creator-micro/content/upload",
         "social": "douyin",
     },
     "channels": {
         "label_key": "Publish Platform Channels",
+        "name_key": "Publish Platform Name Channels",
         "url": "https://channels.weixin.qq.com/platform/post/create",
         "social": "wechat_channels",
     },
     "xiaohongshu": {
         "label_key": "Publish Platform Xiaohongshu",
+        "name_key": "Publish Platform Name Xiaohongshu",
         "url": "https://creator.xiaohongshu.com/publish/publish",
         "social": "xiaohongshu",
     },
     "kuaishou": {
         "label_key": "Publish Platform Kuaishou",
+        "name_key": "Publish Platform Name Kuaishou",
         "url": "https://cp.kuaishou.com/article/publish/video",
         "social": "kuaishou",
     },
@@ -108,6 +114,47 @@ def build_publish_text(
     return "\n\n".join(parts)
 
 
+def _clip(text: str, limit: int) -> str:
+    """按平台上限裁剪文本；limit 为 0 表示该平台不限制。"""
+    value = str(text or "").strip()
+    if limit and len(value) > limit:
+        return value[:limit].rstrip()
+    return value
+
+
+def platform_spec(platform_id: str) -> dict:
+    """返回该平台的文案限额（标题/正文/话题数）。
+
+    限额只在 `app.services.llm.SOCIAL_PLATFORMS` 维护一份，这里做 id 映射，
+    避免界面再抄一套数字、长期和各平台规则跑偏。
+    """
+    from app.services import llm
+
+    platform = PUBLISH_PLATFORMS.get(platform_id, PUBLISH_PLATFORMS["douyin"])
+    spec = llm.SOCIAL_PLATFORMS.get(platform["social"], {})
+    return {
+        "title_max": int(spec.get("title_max", 0) or 0),
+        "caption_max": int(spec.get("caption_max", 0) or 0),
+        "hashtag_count": int(spec.get("hashtag_count", 0) or 0),
+    }
+
+
+def build_platform_publish_text(
+    title: str,
+    script: str,
+    video_terms=None,
+    platform_id: str = "douyin",
+) -> str:
+    """按平台限额组装默认文案（AI 未生成时的兜底，不调用大模型）。"""
+    spec = platform_spec(platform_id)
+    return build_publish_text(
+        _clip(title, spec["title_max"]),
+        _clip(script, spec["caption_max"]),
+        video_terms,
+        max_hashtags=spec["hashtag_count"] or 8,
+    )
+
+
 def generate_publish_text(
     title: str,
     script: str,
@@ -132,8 +179,11 @@ def generate_publish_text(
         language=language,
         platform=platform["social"],
     )
+    # 模型可能不守规矩：再按平台上限裁一次，保证复制出去就能直接发。
+    spec = platform_spec(platform_id)
     return build_publish_text(
-        metadata.get("title", ""),
-        metadata.get("caption", ""),
+        _clip(metadata.get("title", ""), spec["title_max"]),
+        _clip(metadata.get("caption", ""), spec["caption_max"]),
         metadata.get("hashtags", []),
+        max_hashtags=spec["hashtag_count"] or 8,
     )

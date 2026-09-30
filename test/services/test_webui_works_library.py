@@ -96,7 +96,26 @@ def test_works_library_dialog_supports_preview_download_and_regenerate(
             for item in list(app.markdown) + list(app.caption) + list(app.warning)
         )
         assert "春季焕新" in preview_texts
-        _widget_by_key(app.button, "work_preview_close_button").click().run()
+        # 弹窗内不再提供「取消」按钮（2026-09-30：只保留标题栏右上角 X 关闭）。
+        assert all(
+            str(getattr(item, "key", "")) != "work_preview_close_button"
+            for item in app.button
+        )
+        # 右上角 X 关闭 = on_dismiss 清状态：再跑一轮必须整页收掉弹窗，
+        # 不允许残留空弹窗，也不允许误报"成片文件已丢失"。
+        app.session_state["work_preview_dialog_open"] = False
+        app.session_state["work_preview_target_id"] = ""
+        app.run()
+        assert [str(item.value) for item in app.exception] == []
+        assert app.session_state["work_preview_dialog_open"] is False
+        assert list(app.warning) == []
+        # 空目标仍标记弹窗打开（X 关闭瞬间弹窗 fragment 再跑一次的场景）：
+        # 静默收掉状态，同样不许误报"成片文件已丢失"。
+        app.session_state["work_preview_dialog_open"] = True
+        app.session_state["work_preview_target_id"] = ""
+        app.run()
+        assert [str(item.value) for item in app.exception] == []
+        assert list(app.warning) == []
         assert app.session_state["work_preview_dialog_open"] is False
 
         # 「最近一周」筛选：created_at 是 UTC 带时区时间，回归 naive/aware
