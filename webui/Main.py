@@ -266,6 +266,22 @@ _RUNTIME_CONFIG_SECTIONS = {
     "voxcpm": config.voxcpm,
     "ui": config.ui,
 }
+# 自动配音服务选项的唯一来源：做视频第五步的 Provider 下拉和音色选择页
+# 共用同一份列表，新增服务时不会再出现两处配置漂移。
+TTS_SERVER_OPTIONS = (
+    ("azure-tts-v1", "Azure TTS V1 (Edge TTS)"),
+    ("azure-tts-v2", "Azure TTS V2"),
+    ("siliconflow", "SiliconFlow TTS"),
+    ("gemini-tts", "Google Gemini TTS"),
+    ("mimo-tts", "Xiaomi MiMo TTS"),
+    ("minimax-tts", "MiniMax TTS"),
+    ("elevenlabs", "ElevenLabs TTS"),
+    ("chatterbox", "Chatterbox TTS"),
+    ("kokoro", "Kokoro TTS"),
+    ("fish_audio", "Fish Audio TTS"),
+    ("voxcpm", "VoxCPM TTS"),
+)
+TTS_SERVER_LABELS = dict(TTS_SERVER_OPTIONS)
 # 设置预设与密钥备份使用各自的文件标识。导入时先校验 schema 和版本，
 # 避免把任务记录、config.toml 或其它 JSON 误当成本功能的导出文件。
 SETTINGS_PRESET_SCHEMA = "moneyprinterturbo.settings-preset"
@@ -7789,6 +7805,71 @@ def _as_voxcpm_reference_upload(recorded_audio):
     return _NamedRecording(recorded_audio)
 
 
+def _apply_voxcpm_setup(api_key: str, model_id: str, base_url: str) -> bool:
+    """保存克隆服务的凭证配置；必填项缺失时返回 False 不落盘。"""
+    api_key = str(api_key or "").strip()
+    model_id = str(model_id or "").strip()
+    base_url = str(base_url or "").strip().rstrip("/") or DEFAULT_VOXCPM_BASE_URL
+    if not api_key or not model_id:
+        return False
+    _set_runtime_config("voxcpm", "api_key", api_key)
+    _set_runtime_config("voxcpm", "model_id", model_id)
+    _set_runtime_config("voxcpm", "base_url", base_url)
+    return True
+
+
+@st.dialog(tr("Clone Voice Setup Dialog Title"), width="medium")
+def _render_voxcpm_setup_dialog() -> None:
+    """克隆服务一键引导配置：注册 → 建 Key → 粘贴保存。
+
+    计费原则（产品决策 2026-10-01）：付费模型与技能一律由客户自己的账号
+    承担——VoxCPM 云服务走客户在面壁智能开放平台自己的 API Key，按量
+    计费、自行充值；模型本身 Apache-2.0 开源，客户也可自行部署完全免费。
+    """
+    st.markdown(f"**1.** {tr('Clone Voice Setup Step 1')}")
+    st.markdown(f"**2.** {tr('Clone Voice Setup Step 2')}")
+    st.markdown(f"**3.** {tr('Clone Voice Setup Step 3')}")
+    st.page_link(
+        "https://platform.modelbest.cn",
+        label=tr("Clone Voice Setup Platform Link"),
+        icon=":material/open_in_new:",
+    )
+    st.info(tr("Clone Voice Setup Billing Note"))
+
+    setup_api_key = st.text_input(
+        tr("Clone Voice Setup API Key"),
+        type="password",
+        value=str(config.voxcpm.get("api_key", "") or ""),
+        key="voxcpm_setup_api_key",
+    )
+    setup_model_id = st.text_input(
+        tr("Clone Voice Setup Model ID"),
+        value=str(config.voxcpm.get("model_id", "") or ""),
+        key="voxcpm_setup_model_id",
+        help=tr("Clone Voice Setup Model ID Help"),
+        placeholder="VoxCPM-0.5B",
+    )
+    with st.expander(tr("Clone Voice Setup Advanced")):
+        setup_base_url = st.text_input(
+            tr("Clone Voice Setup Base URL"),
+            value=str(config.voxcpm.get("base_url", "") or "")
+            or DEFAULT_VOXCPM_BASE_URL,
+            key="voxcpm_setup_base_url",
+        )
+
+    if st.button(
+        tr("Clone Voice Setup Save"),
+        type="primary",
+        use_container_width=True,
+        key="voxcpm_setup_save",
+    ):
+        if _apply_voxcpm_setup(setup_api_key, setup_model_id, setup_base_url):
+            _flash(tr("Clone Voice Setup Saved"), icon="✅")
+            st.rerun()
+        else:
+            st.warning(tr("Clone Voice Setup Need Key"))
+
+
 def _render_clone_my_voice_panel() -> None:
     """创作流程内的「克隆我自己的声音」面板：录音或上传一段自己的声音。
 
@@ -7844,6 +7925,13 @@ def _render_clone_my_voice_panel() -> None:
         config.voxcpm.get("model_id", "") or ""
     ).strip():
         st.warning(tr("Clone My Voice Need Config"))
+        if st.button(
+            tr("Clone Voice Setup Button"),
+            icon=":material/key:",
+            use_container_width=True,
+            key="clone_voice_setup_open",
+        ):
+            _render_voxcpm_setup_dialog()
 
 
 def _sync_voxcpm_reference_audio(uploaded_file) -> bytes | None:
@@ -8901,19 +8989,7 @@ def _render_audio_settings(panel, params):
 
             # Provider 下拉只负责选择自动配音服务；无配音已经由上方模式控制，
             # 不再作为 TTS Provider 混入列表，避免两个入口表达同一状态。
-            tts_servers = [
-                ("azure-tts-v1", "Azure TTS V1 (Edge TTS)"),
-                ("azure-tts-v2", "Azure TTS V2"),
-                ("siliconflow", "SiliconFlow TTS"),
-                ("gemini-tts", "Google Gemini TTS"),
-                ("mimo-tts", "Xiaomi MiMo TTS"),
-                ("minimax-tts", "MiniMax TTS"),
-                ("elevenlabs", "ElevenLabs TTS"),
-                ("chatterbox", "Chatterbox TTS"),
-                ("kokoro", "Kokoro TTS"),
-                ("fish_audio", "Fish Audio TTS"),
-                ("voxcpm", "VoxCPM TTS"),
-            ]
+            tts_servers = list(TTS_SERVER_OPTIONS)
 
             tts_server_values = [server_value for server_value, _ in tts_servers]
             if saved_tts_server not in tts_server_values:
@@ -10441,7 +10517,7 @@ def _render_back_bar() -> None:
 
 
 def _render_sidebar_nav():
-    """C 端侧边导航：六个大白话入口 + 套餐信息。
+    """C 端侧边导航：七个大白话入口 + 套餐信息。
 
     我的作品 / 我的素材 / 设置沿用既有弹窗机制（按钮 key 不变，防回归），
     视觉按设计规范卡片化；销售版原生客户端再落成为整页。
@@ -10494,6 +10570,15 @@ def _render_sidebar_nav():
             use_container_width=True,
             on_click=_goto_page,
             args=("shops",),
+        )
+        st.button(
+            tr("Nav Voices"),
+            key="nav_voices_button",
+            type="primary" if current_page == "voices" else "secondary",
+            icon=":material/record_voice_over:",
+            use_container_width=True,
+            on_click=_goto_page,
+            args=("voices",),
         )
         st.button(
             tr("Settings"),
@@ -10622,6 +10707,318 @@ def _render_shops_page():
     _render_merchant_profile_panel()
 
 
+def _friendly_voice_label(voice_name: str, minimax_voice_labels=None) -> str:
+    """把各服务的原始音色 ID 转成浏览用的展示名，与配音下拉框口径一致。"""
+    minimax_voice_labels = minimax_voice_labels or {}
+    v = str(voice_name or "")
+    if voice.is_no_voice(v):
+        return tr("No Voice Selected")
+    if voice.is_elevenlabs_voice(v):
+        parts = v.split(":", 2)
+        return parts[2] if len(parts) >= 3 else v
+    if voice.is_chatterbox_voice(v) or voice.is_kokoro_voice(v):
+        name = v.split(":", 1)[1] if ":" in v else v
+        return name.replace("-Female", "").replace("-Male", "")
+    if voice.is_minimax_voice(v):
+        return minimax_voice_labels.get(v, v.split(":", 1)[1])
+    if voice.is_fish_audio_voice(v):
+        parts = v.split(":", 2)
+        display_name = parts[2] if len(parts) >= 3 else v
+        return display_name.replace("Female", tr("Female")).replace(
+            "Male", tr("Male")
+        )
+    if voice.is_voxcpm_voice(v):
+        return v.split(":", 1)[1] or DEFAULT_VOXCPM_VOICE
+    return (
+        v.replace("Female", tr("Female"))
+        .replace("Male", tr("Male"))
+        .replace("Neural", "")
+    )
+
+
+def _get_voices_page_catalog(tts_server: str, saved_voice_name: str):
+    """读取某个配音服务的可选音色目录，返回 (音色列表, MiniMax 文案映射)。
+
+    与「做视频」第五步使用同一批 Provider 目录函数和会话缓存，确保两个
+    入口看到的音色集合完全一致；凭证输入仍由第五步或设置页承载。
+    """
+    if tts_server == "minimax-tts":
+        effective_api_key = _sync_minimax_tts_api_key_input()
+        endpoint = voice.get_minimax_tts_endpoint()
+        if endpoint not in (voice.MINIMAX_TTS_GLOBAL_URL, voice.MINIMAX_TTS_CN_URL):
+            endpoint = voice.MINIMAX_TTS_GLOBAL_URL
+        available_voices = _get_cached_minimax_voices(effective_api_key, endpoint)
+        voice_labels = {
+            f"minimax:{item['voice_id']}": (
+                f"{item['voice_name']} ({item['voice_id']})"
+                if item["voice_name"] != item["voice_id"]
+                else item["voice_id"]
+            )
+            for item in available_voices
+            if item.get("voice_id")
+        }
+        configured_voice_id = str(
+            config.minimax_tts.get("voice_id", voice.MINIMAX_TTS_DEFAULT_VOICE)
+            or voice.MINIMAX_TTS_DEFAULT_VOICE
+        ).strip()
+        configured_voice = f"minimax:{configured_voice_id}"
+        # 配置里的 Voice ID 可能来自列表外的克隆音色，浏览时同样要能看到并选中。
+        voice_labels.setdefault(configured_voice, configured_voice_id)
+        return list(voice_labels), voice_labels
+    if tts_server == "siliconflow":
+        return list(voice.get_siliconflow_voices()), {}
+    if tts_server == "gemini-tts":
+        return list(voice.get_gemini_voices()), {}
+    if tts_server == "mimo-tts":
+        return list(voice.get_mimo_voices()), {}
+    if tts_server == "elevenlabs":
+        saved_elevenlabs_api_key = _sync_elevenlabs_api_key_input()
+        cache_key = f"elevenlabs_voices_{saved_elevenlabs_api_key}"
+        if cache_key not in st.session_state:
+            st.session_state[cache_key] = voice.get_elevenlabs_voices(
+                saved_elevenlabs_api_key
+            )
+        return list(st.session_state[cache_key]), {}
+    if tts_server == "chatterbox":
+        _sync_chatterbox_config_from_session_state()
+        return list(voice.get_chatterbox_voices()), {}
+    if tts_server == "kokoro":
+        _sync_kokoro_config_from_session_state()
+        return _get_kokoro_voice_options(saved_voice_name), {}
+    if tts_server == "fish_audio":
+        return list(voice.get_fish_audio_voices()), {}
+    if tts_server == "voxcpm":
+        return list(voice.get_voxcpm_voices()), {}
+
+    # Azure V1/V2：V2 音色名含 "V2"，其余为 V1（Edge TTS）。
+    filtered_voices = [
+        v
+        for v in voice.get_all_azure_voices(filter_locals=None)
+        if ("V2" in v) == (tts_server == "azure-tts-v2")
+    ]
+    return filtered_voices, {}
+
+
+def _apply_global_voice_selection(tts_server: str, voice_name: str) -> None:
+    """把音色选择页的决定写入全局配置，并同步创作流程的控件会话状态。
+
+    音色与服务只存一份：config.ui 的 ``tts_server`` / ``voice_name``。
+    「做视频」第五步的两个下拉框持有各自的 Streamlit 会话状态，只改配置
+    会让它们在本会话内继续显示旧值，因此这里同时预写控件键，保证试听、
+    提交和音色选择页读到的都是同一个音色。
+    """
+    _set_runtime_config("ui", "tts_server", tts_server)
+    if voice_name and not voice.is_no_voice(voice_name):
+        _set_runtime_config("ui", "voice_name", voice_name)
+    if voice.is_minimax_voice(voice_name):
+        _set_runtime_config(
+            "minimax_tts", "voice_id", voice_name.split(":", 1)[1]
+        )
+    # 只同步当前语言的控件键；语言切换时 localized_widget_key 会强制重建
+    # 控件并重新读取配置，不会残留旧状态。
+    st.session_state[localized_widget_key("tts_server_select")] = tts_server
+    st.session_state[
+        localized_widget_key(f"speech_synthesis_select_{tts_server}")
+    ] = voice_name
+
+
+def _render_voices_page():
+    """音色选择：浏览各配音服务的可选音色，选中的音色作为视频配音的默认值。
+
+    选中状态写入 config.ui（与「做视频」第五步共享同一份配置），因此两条
+    路径天然同步：本页选择会更新第五步下拉框的默认值，第五步的选择也会
+    在本页的卡片高亮中反映出来。
+    """
+    st.markdown(f"## {tr('Nav Voices')}")
+    st.caption(tr("Voices Page Hint"))
+
+    tts_server_values = [server_value for server_value, _ in TTS_SERVER_OPTIONS]
+    saved_tts_server = str(config.ui.get("tts_server", "azure-tts-v1"))
+    if saved_tts_server not in tts_server_values:
+        saved_tts_server = "azure-tts-v1"
+
+    # 本页选择器与会话状态绑定；若服务是在「做视频」第五步（或上一轮任务）
+    # 修改的，这里强制跟随全局配置，避免本页显示一个已被替换的旧服务。
+    provider_widget_key = localized_widget_key("voices_page_tts_server_select")
+    last_known_server = st.session_state.get("voices_page_last_known_server")
+    if last_known_server is not None and saved_tts_server != last_known_server:
+        st.session_state[provider_widget_key] = saved_tts_server
+    tts_server = stable_selectbox(
+        tr("Voices Page Provider"),
+        options=tts_server_values,
+        default_value=saved_tts_server,
+        key="voices_page_tts_server_select",
+        format_func=lambda value: TTS_SERVER_LABELS[value],
+    )
+    if tts_server != saved_tts_server:
+        # 服务切换立即写回全局；音色保持原值，由第五步按新服务的语言默认
+        # 音色兜底，避免把旧服务的音色 ID 误写进新服务。
+        _set_runtime_config("ui", "tts_server", tts_server)
+        st.session_state[localized_widget_key("tts_server_select")] = tts_server
+    st.session_state["voices_page_last_known_server"] = tts_server
+
+    saved_voice_name = str(config.ui.get("voice_name", "") or "")
+    voices_catalog, minimax_voice_labels = _get_voices_page_catalog(
+        tts_server, saved_voice_name
+    )
+
+    # MiniMax 音色需要主动查询账号目录；未加载时先给一次性加载入口。
+    if tts_server == "minimax-tts" and not voices_catalog:
+        if st.button(
+            tr("Load MiniMax Voices"),
+            key="voices_page_load_minimax_button",
+            icon=":material/refresh:",
+            use_container_width=True,
+        ):
+            effective_api_key = _sync_minimax_tts_api_key_input()
+            endpoint = voice.get_minimax_tts_endpoint()
+            if endpoint not in (
+                voice.MINIMAX_TTS_GLOBAL_URL,
+                voice.MINIMAX_TTS_CN_URL,
+            ):
+                endpoint = voice.MINIMAX_TTS_GLOBAL_URL
+            try:
+                available_voices = voice.get_minimax_voice_catalog(
+                    api_key=effective_api_key,
+                    endpoint=endpoint,
+                    voice_type="all",
+                )
+                _cache_minimax_voices(effective_api_key, endpoint, available_voices)
+                st.toast(
+                    tr("MiniMax Voices Loaded").format(count=len(available_voices))
+                )
+            except Exception as exc:
+                logger.warning(f"load MiniMax voices failed: {exc}")
+                st.error(tr("MiniMax Voices Load Failed").format(error=str(exc)))
+        voices_catalog, minimax_voice_labels = _get_voices_page_catalog(
+            tts_server, saved_voice_name
+        )
+
+    if tts_server == "voxcpm":
+        st.info(tr("Voices Clone Hint"))
+
+    # Azure 目录有数百个音色，先按语言收窄再浏览；其余服务目录较小不筛选。
+    if tts_server in ("azure-tts-v1", "azure-tts-v2") and voices_catalog:
+        locales = sorted(
+            {
+                "-".join(v.split("-")[:2])
+                for v in voices_catalog
+                if v.count("-") >= 2
+            }
+        )
+        locale_options = [""] + locales
+        ui_language = str(st.session_state.get("ui_language", "") or "").lower()
+        preferred_locale = next(
+            (
+                locale
+                for locale in locales
+                if locale.split("-")[0].lower() == ui_language.split("-")[0]
+            ),
+            "",
+        )
+        # format_func 在控件会话回放时也会被 AppTest/前端调用，不能在里面
+        # 再访问 st.session_state（tr 需要）；标签先在脚本运行期取好再闭包捕获。
+        all_languages_label = tr("Voices Language All")
+        selected_locale = stable_selectbox(
+            tr("Voices Language Filter"),
+            options=locale_options,
+            default_value=preferred_locale,
+            key=f"voices_page_locale_{tts_server}",
+            format_func=lambda value, _all=all_languages_label: (
+                _all if not value else value
+            ),
+        )
+        if selected_locale:
+            voices_catalog = [
+                v for v in voices_catalog if v.startswith(f"{selected_locale}-")
+            ]
+
+    search_text = str(
+        st.text_input(
+            tr("Voices Search Label"),
+            value="",
+            key=f"voices_page_search_{tts_server}",
+            placeholder=tr("Voices Search Placeholder"),
+        )
+    ).strip()
+
+    def _matches(voice_value: str) -> bool:
+        if not search_text:
+            return True
+        haystack = " ".join(
+            (
+                voice_value.lower(),
+                _friendly_voice_label(
+                    voice_value, minimax_voice_labels
+                ).lower(),
+            )
+        )
+        return search_text.lower() in haystack
+
+    visible_voices = [v for v in voices_catalog if _matches(v)]
+
+    if saved_voice_name in visible_voices:
+        st.success(
+            tr("Voices Current Selection").format(
+                voice=_friendly_voice_label(saved_voice_name, minimax_voice_labels)
+            )
+        )
+    elif voices_catalog:
+        st.info(tr("Voices No Selection"))
+
+    if not voices_catalog:
+        st.warning(tr("Voices Empty Hint"))
+        return
+    if not visible_voices:
+        st.caption(tr("Voices No Matches"))
+        return
+
+    # 店铺卡片同款网格：整卡展示 + 标签 + 选定按钮，选中项高亮。
+    card_cols = st.columns(2, gap="medium")
+    for index, voice_value in enumerate(visible_voices):
+        is_selected = voice_value == saved_voice_name
+        friendly = _friendly_voice_label(voice_value, minimax_voice_labels)
+        selected_class = " is-selected" if is_selected else ""
+        with card_cols[index % 2]:
+            st.markdown(
+                f"""<div class="inzir-store-card{selected_class}">
+                    <p class="inzir-store-name">{friendly}</p>
+                    <p class="inzir-store-meta">{voice_value}</p>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+            if "Female" in voice_value:
+                st.markdown(
+                    f'<span class="inzir-tag-info">{tr("Female")}</span>',
+                    unsafe_allow_html=True,
+                )
+            elif "Male" in voice_value:
+                st.markdown(
+                    f'<span class="inzir-tag-info">{tr("Male")}</span>',
+                    unsafe_allow_html=True,
+                )
+            st.button(
+                tr("Voices Using Button")
+                if is_selected
+                else tr("Voices Use Button"),
+                key=f"voices_page_use_{voice_value}",
+                type="primary" if is_selected else "secondary",
+                disabled=is_selected,
+                use_container_width=True,
+                on_click=_select_voice_from_voices_page,
+                args=(tts_server, voice_value),
+            )
+
+
+def _select_voice_from_voices_page(tts_server: str, voice_name: str) -> None:
+    """卡片按钮回调：写全局配置 + 跨重跑的操作反馈。"""
+    _apply_global_voice_selection(tts_server, voice_name)
+    _flash(
+        tr("Voices Selected Toast").format(voice=voice_name),
+        icon=":material/check_circle:",
+    )
+
+
 def _render_application():
     """按固定顺序渲染侧边导航、顶部栏、弹窗与当前页面内容。"""
     # 操作反馈先行弹出：上一轮记录的 flash 消息必须在任何页面内容之前
@@ -10670,6 +11067,11 @@ def _render_application():
 
     if current_page == "shops":
         _render_shops_page()
+        _save_runtime_config()
+        return
+
+    if current_page == "voices":
+        _render_voices_page()
         _save_runtime_config()
         return
 
