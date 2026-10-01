@@ -604,6 +604,11 @@
     "Material Source Auto": "A IA escolhe o material",
     "Material Source Mine": "Usar meu material",
     "Material Source Auto Help": "O material é combinado automaticamente com as palavras-chave do roteiro. Sem preparação.",
-    "Material Source Mine Help": "Escolha da sua biblioteca ou envie vídeos/imagens. Você decide."
+    "Material Source Mine Help": "Escolha da sua biblioteca ou envie vídeos/imagens. Você decide.",
+    "Saved To Computer": "Salvo no computador",
+    "Save Cancelled": "Salvamento cancelado",
+    "Save Failed": "Falha ao salvar, tente novamente",
+    "Save Fallback Info": "Diálogo do sistema indisponível, use o botão abaixo",
+    "Save To Computer Fallback": "Baixar via navegador"
   }
 }

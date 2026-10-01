@@ -604,6 +604,11 @@
     "Material Source Auto": "KI wählt Material",
     "Material Source Mine": "Mein Material verwenden",
     "Material Source Auto Help": "Bildmaterial wird automatisch anhand der Skript-Schlüsselwörter ausgewählt. Keine Vorbereitung nötig.",
-    "Material Source Mine Help": "Aus deiner Bibliothek wählen oder Videos/Bilder hochladen. Du hast die Kontrolle."
+    "Material Source Mine Help": "Aus deiner Bibliothek wählen oder Videos/Bilder hochladen. Du hast die Kontrolle.",
+    "Saved To Computer": "Auf dem Computer gespeichert",
+    "Save Cancelled": "Speichern abgebrochen",
+    "Save Failed": "Speichern fehlgeschlagen, bitte erneut versuchen",
+    "Save Fallback Info": "Systemdialog nicht verfügbar, verwenden Sie die Schaltfläche unten",
+    "Save To Computer Fallback": "Über Browser herunterladen"
   }
 }

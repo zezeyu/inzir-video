@@ -604,6 +604,11 @@
     "Material Source Auto": "Yapay zeka görüntü seçer",
     "Material Source Mine": "Malzememi kullan",
     "Material Source Auto Help": "Görüntüler senaryo anahtar kelimelerine göre otomatik eşleştirilir. Hazırlık gerekmez.",
-    "Material Source Mine Help": "Kütüphanenden seç veya video/görsel yükle. Kontrol sende."
+    "Material Source Mine Help": "Kütüphanenden seç veya video/görsel yükle. Kontrol sende.",
+    "Saved To Computer": "Bilgisayara kaydedildi",
+    "Save Cancelled": "Kaydetme iptal edildi",
+    "Save Failed": "Kaydetme başarısız, lütfen tekrar deneyin",
+    "Save Fallback Info": "Sistem iletişim kutusu kullanılamıyor, aşağıdaki düğmeyi kullanın",
+    "Save To Computer Fallback": "Tarayıcı ile indir"
   }
 }

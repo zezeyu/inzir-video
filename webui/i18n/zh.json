@@ -904,6 +904,11 @@
     "Material Source Auto": "AI 自动配素材",
     "Material Source Mine": "用我的素材",
     "Material Source Auto Help": "根据文案关键词自动匹配画面，无需准备素材。",
-    "Material Source Mine Help": "从素材库挑选或直接上传视频/图片，画面由你决定。"
+    "Material Source Mine Help": "从素材库挑选或直接上传视频/图片，画面由你决定。",
+    "Saved To Computer": "已保存到电脑",
+    "Save Cancelled": "已取消保存",
+    "Save Failed": "保存失败，请重试",
+    "Save Fallback Info": "系统对话框不可用，请使用下方按钮下载",
+    "Save To Computer Fallback": "改用浏览器下载"
   }
 }

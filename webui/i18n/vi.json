@@ -604,6 +604,11 @@
     "Material Source Auto": "AI tự chọn tư liệu",
     "Material Source Mine": "Dùng tư liệu của tôi",
     "Material Source Auto Help": "Tư liệu được tự động khớp theo từ khóa của kịch bản. Không cần chuẩn bị.",
-    "Material Source Mine Help": "Chọn từ thư viện hoặc tải lên video/ảnh. Bạn toàn quyền quyết định."
+    "Material Source Mine Help": "Chọn từ thư viện hoặc tải lên video/ảnh. Bạn toàn quyền quyết định.",
+    "Saved To Computer": "Đã lưu vào máy tính",
+    "Save Cancelled": "Đã hủy lưu",
+    "Save Failed": "Lưu thất bại, vui lòng thử lại",
+    "Save Fallback Info": "Hộp thoại hệ thống không khả dụng, hãy dùng nút bên dưới",
+    "Save To Computer Fallback": "Tải qua trình duyệt"
   }
 }

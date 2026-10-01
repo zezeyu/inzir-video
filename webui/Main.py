@@ -1376,6 +1376,70 @@ def _build_video_download_name(subject, index, total):
     suffix = f"-{index}" if total > 1 else ""
     return f"{safe_subject}{suffix}.mp4"
 
+
+def _save_video_with_system_dialog(video_path: str, default_name: str) -> bool:
+    """弹出系统保存对话框并把成片复制到用户指定位置。
+
+    打包 App 中 st.download_button 会被 Electron 壳层错误地打开为全屏播放，
+    因此优先使用原生系统对话框；无桌面环境或用户取消时返回 False，调用方
+    再降级到浏览器下载按钮。
+    """
+    if not os.path.isfile(video_path):
+        return False
+
+    try:
+        if sys.platform == "darwin":
+            # macOS: osascript 支持默认文件名与默认位置（下载文件夹）。
+            script = f'''
+                set defaultLocation to path to downloads folder
+                set chosen to choose file name default name "{default_name}" default location defaultLocation
+                return POSIX path of chosen
+            '''
+            result = subprocess.run(
+                ["osascript", "-e", script],
+                capture_output=True, text=True, timeout=60, check=False
+            )
+            if result.returncode != 0:
+                return False
+            dst = result.stdout.strip()
+            if not dst or dst.endswith("/"):
+                return False
+            shutil.copy2(video_path, dst)
+            return True
+
+        if sys.platform == "win32":
+            # Windows: 用 PowerShell 弹 SaveFileDialog，避免 tkinter 主线程问题。
+            ps = f'''
+Add-Type -AssemblyName System.Windows.Forms
+$dlg = New-Object System.Windows.Forms.SaveFileDialog
+$dlg.FileName = "{default_name}"
+$dlg.Filter = "MP4 Video|*.mp4"
+$dlg.InitialDirectory = [Environment]::GetFolderPath("User")
+if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
+    Write-Output $dlg.FileName
+}} else {{
+    Write-Output "__CANCELLED__"
+}}
+'''
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", ps],
+                capture_output=True, text=True, timeout=60, check=False
+            )
+            if result.returncode != 0:
+                return False
+            dst = result.stdout.strip()
+            if not dst or dst == "__CANCELLED__":
+                return False
+            shutil.copy2(video_path, dst)
+            return True
+
+        # Linux 等其它平台暂不弹原生对话框，走降级。
+        return False
+    except Exception:
+        logger.exception("system save dialog failed for %s", video_path)
+        return False
+
+
 def _retry_failed_task(task_id):
     """按原参数重新提交一个新任务；失败返回可展示的 i18n key，成功返回 None。"""
     payload = _load_task_restore_payload(task_id)
@@ -2677,20 +2741,33 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
                 st.rerun(scope="app")
         with action_cols[1]:
             if work.is_available:
-                # 延迟读取：只在用户点"保存到电脑"时才读成片文件，
-                # 避免每次页面刷新把全部作品视频整段读进内存。
+                # 打包 App 里 st.download_button 会被 Electron 错误地打开成全屏
+                # 播放且无法退出，因此优先用系统保存对话框；失败再降级。
                 video_source_path = work.video_path
-                st.download_button(
-                    tr("Save To Computer"),
-                    data=lambda path=video_source_path: open(path, "rb"),
-                    file_name=_build_video_download_name(
-                        work.title, work.version_index, 1
-                    ),
-                    mime=mimetypes.guess_type(work.video_path)[0] or "video/mp4",
-                    key=f"download_work_{work.id}",
-                    on_click="ignore",
-                    use_container_width=True,
+                default_name = _build_video_download_name(
+                    work.title, work.version_index, 1
                 )
+                if st.button(
+                    tr("Save To Computer"),
+                    key=f"save_work_{work.id}",
+                    use_container_width=True,
+                ):
+                    if _save_video_with_system_dialog(
+                        video_source_path, default_name
+                    ):
+                        _flash(tr("Saved To Computer"))
+                    else:
+                        # 降级：系统对话框不可用或用户取消，保留浏览器下载兜底。
+                        st.warning(tr("Save Fallback Info"))
+                        st.download_button(
+                            tr("Save To Computer Fallback"),
+                            data=lambda path=video_source_path: open(path, "rb"),
+                            file_name=default_name,
+                            mime=mimetypes.guess_type(work.video_path)[0]
+                            or "video/mp4",
+                            key=f"download_work_fallback_{work.id}",
+                            use_container_width=True,
+                        )
         with action_cols[2]:
             if st.button(
                 tr("Regenerate From Work"),

@@ -604,6 +604,11 @@
     "Material Source Auto": "Süni intellekt material seçir",
     "Material Source Mine": "Materialımı istifadə et",
     "Material Source Auto Help": "Material ssenari açar sözlərinə görə avtomatik seçilir. Hazırlıq tələb olunmur.",
-    "Material Source Mine Help": "Kitabxanadan seç və ya video/şəkil yüklə. Nəzarət səndədir."
+    "Material Source Mine Help": "Kitabxanadan seç və ya video/şəkil yüklə. Nəzarət səndədir.",
+    "Saved To Computer": "Kompüterə saxlanıldı",
+    "Save Cancelled": "Saxlama ləğv edildi",
+    "Save Failed": "Saxlama uğursuz oldu, yenidən cəhd edin",
+    "Save Fallback Info": "Sistem dialoqu mövcud deyil, aşağıdakı düyməni istifadə edin",
+    "Save To Computer Fallback": "Brauzer ilə yükləyin"
   }
 }

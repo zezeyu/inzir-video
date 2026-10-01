@@ -604,6 +604,11 @@
     "Material Source Auto": "AI가 자동으로 소재 선택",
     "Material Source Mine": "내 소재 사용",
     "Material Source Auto Help": "대본 키워드에 맞춰 자동으로 화면을 매칭합니다. 준비가 필요 없습니다.",
-    "Material Source Mine Help": "라이브러리에서 선택하거나 동영상·이미지를 직접 업로드하세요."
+    "Material Source Mine Help": "라이브러리에서 선택하거나 동영상·이미지를 직접 업로드하세요.",
+    "Saved To Computer": "컴퓨터에 저장됨",
+    "Save Cancelled": "저장 취소됨",
+    "Save Failed": "저장에 실패했습니다. 다시 시도해주세요",
+    "Save Fallback Info": "시스템 대화 상자를 사용할 수 없습니다. 아래 버튼을 사용하세요",
+    "Save To Computer Fallback": "브라우저로 다운로드"
   }
 }

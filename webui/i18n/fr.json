@@ -604,6 +604,11 @@
     "Material Source Auto": "L'IA choisit les images",
     "Material Source Mine": "Utiliser mes images",
     "Material Source Auto Help": "Les images sont associées automatiquement aux mots-clés du script. Aucune préparation.",
-    "Material Source Mine Help": "Choisissez dans votre bibliothèque ou importez vidéos/images. Vous gardez le contrôle."
+    "Material Source Mine Help": "Choisissez dans votre bibliothèque ou importez vidéos/images. Vous gardez le contrôle.",
+    "Saved To Computer": "Enregistré sur l'ordinateur",
+    "Save Cancelled": "Enregistrement annulé",
+    "Save Failed": "Échec de l'enregistrement, veuillez réessayer",
+    "Save Fallback Info": "Boîte de dialogue système indisponible, utilisez le bouton ci-dessous",
+    "Save To Computer Fallback": "Télécharger via le navigateur"
   }
 }

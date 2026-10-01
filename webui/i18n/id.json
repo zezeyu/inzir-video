@@ -604,6 +604,11 @@
     "Material Source Auto": "AI memilih materi",
     "Material Source Mine": "Gunakan materi saya",
     "Material Source Auto Help": "Materi dicocokkan otomatis dari kata kunci skrip. Tanpa persiapan.",
-    "Material Source Mine Help": "Pilih dari pustaka atau unggah video/gambar. Kamu yang memutuskan."
+    "Material Source Mine Help": "Pilih dari pustaka atau unggah video/gambar. Kamu yang memutuskan.",
+    "Saved To Computer": "Disimpan ke komputer",
+    "Save Cancelled": "Penyimpanan dibatalkan",
+    "Save Failed": "Gagal menyimpan, silakan coba lagi",
+    "Save Fallback Info": "Dialog sistem tidak tersedia, gunakan tombol di bawah",
+    "Save To Computer Fallback": "Unduh melalui browser"
   }
 }

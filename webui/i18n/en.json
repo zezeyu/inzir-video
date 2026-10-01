@@ -904,6 +904,11 @@
     "Material Source Auto": "AI picks footage",
     "Material Source Mine": "Use my footage",
     "Material Source Auto Help": "Footage is matched automatically from the script keywords. No preparation needed.",
-    "Material Source Mine Help": "Pick from your library or upload videos/images. You control the visuals."
+    "Material Source Mine Help": "Pick from your library or upload videos/images. You control the visuals.",
+    "Saved To Computer": "Saved to computer",
+    "Save Cancelled": "Save cancelled",
+    "Save Failed": "Save failed, please try again",
+    "Save Fallback Info": "System dialog unavailable, use the button below to download",
+    "Save To Computer Fallback": "Download via browser"
   }
 }
