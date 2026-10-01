@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 from time import perf_counter
-from typing import List
+from typing import List, Sequence
 
 from loguru import logger
 from openai import AzureOpenAI, OpenAI
@@ -936,6 +936,54 @@ Please note that you must use English for generating video search terms; Chinese
 
     logger.success(f"completed: \n{search_terms}")
     return search_terms
+
+
+def translate_terms(terms: Sequence[str], app_config=None) -> List[str]:
+    """把英文素材搜索词翻译成中文，仅用于界面展示，绝不参与素材搜索。
+
+    搜索词必须保持英文（素材库只接受英文查询），但普通用户看到纯英文关键词
+    会误以为生成出错。这里用一次轻量调用生成中文释义；任何失败都返回空列表，
+    调用方按“无释义”降级，绝不影响主流程。
+    """
+    clean_terms = [str(term).strip() for term in (terms or []) if str(term).strip()]
+    if not clean_terms:
+        return []
+
+    prompt = f"""
+# Role: Search Terms Translator
+
+## Goals:
+Translate the given English stock-video search terms into Chinese (简体中文).
+
+## Constrains:
+1. Return a json-array of strings, same length and order as the input.
+2. Each translation must be short (1-6 characters is best) and natural for display.
+3. You must only return the json-array of strings.
+
+## Input:
+{json.dumps(clean_terms, ensure_ascii=False)}
+""".strip()
+
+    response = ""
+    try:
+        if app_config is None:
+            response = _generate_response(prompt)
+        else:
+            response = _generate_response(prompt, app_config=app_config)
+        if response.startswith("Error: "):
+            logger.warning(f"failed to translate video terms: {response}")
+            return []
+        translations = json.loads(_strip_code_fence(response))
+        if not isinstance(translations, list) or not all(
+            isinstance(item, str) and item.strip() for item in translations
+        ):
+            return []
+        if len(translations) != len(clean_terms):
+            return []
+        return [item.strip() for item in translations]
+    except Exception as e:
+        logger.warning(f"failed to translate video terms: {str(e)}")
+        return []
 
 
 # =============================================================================

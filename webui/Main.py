@@ -67,6 +67,7 @@ except Exception:  # noqa: BLE001 — 封面只是展示增强：模块缺失/�
 from app.services import diagnostics as diagnostics_service
 from app.services import demo_content
 from app.services import output_templates
+from app.services import text_templates
 from app.services import industry_inference
 from app.services import (
     cache_manager,
@@ -474,6 +475,90 @@ def _run_llm_read_operation(operation_name, operation):
         f"operation={operation_name}"
     )
     return operation(app_config_snapshot)
+
+
+def _translate_terms_for_display(terms):
+    """中文界面把英文素材搜索词翻译成中文释义；其它语言或失败时返回空列表。
+
+    素材搜索词必须保持英文（素材库只接受英文查询），但纯英文关键词对普通
+    用户不可读，容易被误认为“生成结果是乱码/出错了”。这里只在中文界面做
+    一次轻量翻译用于展示，任何失败都静默降级，不影响主流程。
+    """
+    ui_language = str(st.session_state.get("ui_language", "") or "").lower()
+    if not ui_language.startswith("zh"):
+        return []
+    clean_terms = [str(term).strip() for term in (terms or []) if str(term).strip()]
+    if not clean_terms:
+        return []
+    try:
+        return (
+            _run_llm_read_operation(
+                "translate_terms",
+                lambda app_config_snapshot: llm.translate_terms(
+                    clean_terms, app_config=app_config_snapshot
+                ),
+            )
+            or []
+        )
+    except Exception as e:
+        logger.warning(f"failed to translate terms for display: {e}")
+        return []
+
+
+def _render_video_terms_translation_caption():
+    """在关键词输入框下方展示中文释义，让英文搜索词可读。"""
+    translations = st.session_state.get("video_terms_translation") or []
+    terms = str(st.session_state.get("video_terms") or "").strip()
+    if not translations or not terms:
+        return
+    st.caption(
+        tr("Video Keywords Translation").format(translation="、".join(translations))
+    )
+
+
+def _clear_video_terms_translation():
+    # 用户手改关键词后，原释义不再对应新内容，直接清空避免误导。
+    st.session_state.pop("video_terms_translation", None)
+
+
+def _render_script_generation_result():
+    """第二步就地回显 AI 生成的文案与关键词。
+
+    生成结果原本只写入第四步的输入框，第二步页面上没有任何变化，用户无法
+    判断成功与否。这里在生成按钮下方直接展示结果摘要，并提供“去确认文案”
+    快捷入口，把第二步与第四步串起来。
+    """
+    if not st.session_state.get("script_generation_succeeded"):
+        return
+    script = str(st.session_state.get("video_script") or "").strip()
+    if not script:
+        return
+    st.success(tr("Script Generated Notice"))
+    with st.container(border=True, key="script_generation_result"):
+        st.markdown(script)
+        terms = str(st.session_state.get("video_terms") or "").strip()
+        if terms:
+            caption = tr("Video Keywords Caption").format(terms=terms)
+            translations = st.session_state.get("video_terms_translation") or []
+            if translations:
+                caption += " " + tr("Video Keywords Translation").format(
+                    translation="、".join(translations)
+                )
+            st.caption(caption)
+    if st.button(
+        tr("Go Confirm Script"),
+        key="goto_step4_after_generation",
+        type="primary",
+        icon=":material/arrow_forward:",
+        use_container_width=True,
+    ):
+        st.session_state["create_step"] = 4
+
+
+def _mark_script_generation_succeeded(terms=None):
+    """标记“本会话已成功生成文案”，供第二步回显结果卡片。"""
+    st.session_state["script_generation_succeeded"] = True
+    st.session_state["video_terms_translation"] = _translate_terms_for_display(terms)
 
 
 def _parse_chatterbox_voices(voices):
@@ -1705,6 +1790,19 @@ def _apply_restored_params(params):
     subtitle_template = str(params.get("subtitle_template") or "").strip()
     if subtitle_template in output_templates.SUBTITLE_TEMPLATES:
         _set_stable_widget_value("subtitle_template", subtitle_template)
+    # 封面标题样式随快照恢复：历史任务没有该字段时保持页面现状。
+    title_style = str(params.get("title_style") or "").strip()
+    if title_style in ("", "none", *text_templates.TEXT_TEMPLATES.keys()):
+        if title_style:
+            cover_style = "none" if title_style == "" else title_style
+        else:
+            cover_style = "auto"
+        st.session_state["cover_title_style"] = cover_style
+        _set_runtime_config("ui", "cover_title_style", cover_style)
+        if params.get("title_lines"):
+            st.session_state["cover_title_lines_input"] = "\n".join(
+                params.get("title_lines") or []
+            )
     # 花字强调参数随快照恢复，保证“再次生成”还原完整字幕风格。
     for fancy_key in (
         "subtitle_highlight_style",
@@ -2998,6 +3096,59 @@ def get_all_fonts():
                 fonts.append(file)
     fonts.sort()
     return fonts
+
+
+# 字体文件名 → 中文友好名。字体文件名直接暴露给用户不可读（英文品牌名+字重
+# 后缀），中文界面用这份映射展示“微软雅黑 · 加粗”这类名字；其它语言界面
+# 与未收录的新字体保持显示文件名，避免翻译误导。
+FONT_DISPLAY_NAMES = {
+    "MicrosoftYaHeiBold.ttc": "微软雅黑 · 加粗",
+    "MicrosoftYaHeiNormal.ttc": "微软雅黑 · 常规",
+    "STHeitiLight.ttc": "华文黑体 · 细",
+    "STHeitiMedium.ttc": "华文黑体 · 中黑",
+    "SmileySans-Oblique.otf": "得意黑 · 斜体",
+    "SmileySans-Oblique.ttf": "得意黑 · 斜体",
+    "AlimamaDongFangDaKai-Regular.otf": "阿里妈妈东方大楷",
+    "AlimamaDongFangDaKai-Regular.ttf": "阿里妈妈东方大楷",
+    "DouyinSansBold.otf": "抖音美好体 · 加粗",
+    "MaokenAssortedSans.otf": "猫啃什锦黑",
+    "MaokenAssortedSans.ttf": "猫啃什锦黑",
+    "MaokenAssortedSans-Lite.otf": "猫啃什锦黑 · 细",
+    "MaokenAssortedSans-Lite.ttf": "猫啃什锦黑 · 细",
+    "YunFengFeiYun.ttf": "云峰飞云体",
+    "ZCOOLQingKeHuangYou-Regular.ttf": "站酷庆科黄油体",
+    "Charm-Bold.ttf": "Charm 手写体（英文）",
+    "Charm-Regular.ttf": "Charm 手写体（英文）",
+    "BeVietnamPro-Bold.ttf": "Be Vietnam Pro（越南文）",
+    "BeVietnamPro-Medium.ttf": "Be Vietnam Pro（越南文）",
+    "UTM Kabel KT.ttf": "UTM Kabel（越南文）",
+}
+
+
+def _is_chinese_ui() -> bool:
+    """当前界面是否为中文。format_func 回调可能在脚本运行上下文之外被
+    AppTest 等工具重放，此时不能读取 st.session_state，因此调用方必须在
+    渲染期先捕获结果，回调里只使用闭包变量。"""
+    try:
+        ui_language = str(st.session_state.get("ui_language", "") or "").lower()
+    except Exception:
+        return False
+    return ui_language.startswith("zh")
+
+
+def _make_font_display_format_func():
+    """构建字体显示名 format_func：中文界面显示中文名，其它语言显示文件名。
+
+    语言判断在渲染期完成并捕获进闭包，回调本身不触碰 session_state。
+    """
+    is_chinese = _is_chinese_ui()
+
+    def _format(font_file: str) -> str:
+        if not is_chinese:
+            return font_file
+        return FONT_DISPLAY_NAMES.get(font_file, font_file)
+
+    return _format
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -5815,6 +5966,9 @@ def _render_local_script_generation(params):
             st.session_state["loomloom_video_scene_autofill_digest"] = (
                 hashlib.sha256(script.strip().encode("utf-8")).hexdigest()
             )
+            # 就地回显生成结果：用户不必切到第四步也能确认成功并预览内容。
+            _mark_script_generation_succeeded(terms)
+            st.toast(tr("Script Generated Toast"))
 
 
 def _render_loomloom_candidates():
@@ -5855,6 +6009,8 @@ def _render_loomloom_candidates():
         st.session_state["loomloom_video_scene_autofill_digest"] = (
             hashlib.sha256(selected.script.strip().encode("utf-8")).hexdigest()
         )
+        # 候选应用后同样在第二步回显结果，保持两条生成路径体验一致。
+        _mark_script_generation_succeeded(selected.video_terms)
         st.toast(tr("LoomLoom Candidate Applied"))
 
 
@@ -6670,6 +6826,237 @@ def _render_industry_template_step():
     )
 
 
+# —— 样式卡片预览（第三步）——
+# 卡片用 HTML 模拟成片里的字幕/标题条观感：深色"画面"底 + 按模板参数内联
+# 渲染的文字样式。纯展示，不承载任何交互状态，交互仍走 Streamlit 按钮。
+_PREVIEW_FRAME_MIN_HEIGHT = 72
+
+
+def _subtitle_preview_html(template, sample_text: str) -> str:
+    """按字幕模板参数生成预览卡片里的字幕样式 HTML。"""
+    values = template.params
+    text_color = values.get("text_fore_color", "#FFFFFF")
+    font_css = (
+        "font-weight:700;"
+        if "Bold" in str(values.get("font_name", ""))
+        else "font-weight:500;"
+    )
+    stroke_color = values.get("stroke_color")
+    stroke_width = float(values.get("stroke_width") or 0)
+    if stroke_color and stroke_width > 0:
+        offset = max(1, round(stroke_width))
+        shadow = ",".join(
+            f"{dx * offset}px {dy * offset}px 0 {stroke_color}"
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1))
+        )
+        font_css += f"text-shadow:{shadow};"
+    background_color = values.get("text_background_color")
+    if background_color:
+        radius = "999px" if values.get("rounded_subtitle_background") else "4px"
+        font_css += (
+            f"background:{background_color};padding:4px 12px;border-radius:{radius};"
+        )
+    # 花字模板：把样例词的最后两个字染成强调色，模拟关键词高亮效果。
+    highlight_color = values.get("subtitle_highlight_color")
+    display_text = sample_text
+    if highlight_color and len(sample_text) > 2:
+        display_text = (
+            f'{sample_text[:-2]}<span style="color:{highlight_color}">'
+            f"{sample_text[-2:]}</span>"
+        )
+    position = values.get("subtitle_position", "bottom")
+    align = "center" if position in ("bottom", "top", "center") else "left"
+    return (
+        f'<div style="background:linear-gradient(135deg,#3a4a5a,#1d2630);'
+        f"border-radius:8px;min-height:{_PREVIEW_FRAME_MIN_HEIGHT}px;"
+        f'display:flex;align-items:{ "center" if position == "center" else "flex-end" };'
+        f'justify-content:center;padding:10px 6px;">'
+        f'<span style="color:{text_color};{font_css}font-size:15px;'
+        f'line-height:1.4;text-align:{align};">{display_text}</span></div>'
+    )
+
+
+def _cover_preview_html(template, sample_text: str) -> str:
+    """按文字模板参数生成封面标题条预览 HTML。"""
+    banner_css = ""
+    if template.banner == "capsule":
+        banner_css = (
+            f"background:linear-gradient(90deg,{template.bg_start},{template.bg_end});"
+            "border-radius:999px;padding:4px 14px;"
+        )
+    elif template.banner == "slant_bar":
+        banner_css = (
+            f"background:linear-gradient(90deg,{template.bg_start},{template.bg_end});"
+            "padding:4px 14px;transform:skewX(-10deg);"
+        )
+    elif template.banner == "glow_box":
+        banner_css = (
+            f"background:linear-gradient(180deg,{template.bg_start},{template.bg_end});"
+            f"border:1px solid {template.accent};border-radius:6px;"
+            f"box-shadow:0 0 10px {template.accent}55;padding:4px 12px;"
+        )
+    elif template.banner == "outline":
+        banner_css = (
+            f"border:2px solid {template.text_color};border-radius:6px;"
+            "padding:3px 12px;"
+        )
+    else:  # ink：无背景，仅描边大字
+        banner_css = "padding:4px 6px;"
+
+    text_css = f"color:{template.text_color};font-weight:700;font-size:15px;"
+    stroke_width = round(float(template.stroke_width or 0))
+    if template.stroke_color and stroke_width > 0:
+        offset = max(1, stroke_width)
+        shadow = ",".join(
+            f"{dx * offset}px {dy * offset}px 0 {template.stroke_color}"
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1))
+        )
+        text_css += f"text-shadow:{shadow};"
+    inner = (
+        f'<span style="{text_css}display:inline-block;transform:skewX(10deg);">'
+        f"{sample_text}</span>"
+        if template.banner == "slant_bar"
+        else f'<span style="{text_css}">{sample_text}</span>'
+    )
+    return (
+        f'<div style="background:linear-gradient(135deg,#2c3540,#141a20);'
+        f"border-radius:8px;min-height:{_PREVIEW_FRAME_MIN_HEIGHT}px;"
+        f'display:flex;align-items:center;justify-content:flex-start;padding:0 10px;">'
+        f'<span style="{banner_css}display:inline-block;">{inner}</span></div>'
+    )
+
+
+def _special_card_preview_html(icon: str, text: str) -> str:
+    """智能匹配 / 不加标题等特殊选项的占位预览。"""
+    return (
+        f'<div style="background:linear-gradient(135deg,#f0f2f5,#dfe3e8);'
+        f"border-radius:8px;min-height:{_PREVIEW_FRAME_MIN_HEIGHT}px;"
+        f'display:flex;align-items:center;justify-content:center;'
+        f'gap:6px;color:#4b5563;font-size:14px;">'
+        f'<span style="font-size:18px;">{icon}</span>{text}</div>'
+    )
+
+
+def _select_subtitle_template(template_id: str):
+    """卡片选择字幕模板：写会话/配置并立即应用到第五步字幕控件。"""
+    widget_key = localized_widget_key("subtitle_template")
+    st.session_state[widget_key] = template_id
+    _set_runtime_config("ui", "subtitle_template", template_id)
+    if template_id != "auto":
+        _apply_subtitle_template()
+
+
+def _select_cover_title_style(style_id: str):
+    """卡片选择封面标题样式：写会话/配置；auto 交给智能模板包决策。"""
+    st.session_state["cover_title_style"] = style_id
+    _set_runtime_config("ui", "cover_title_style", style_id)
+
+
+def _cover_title_default_lines() -> str:
+    """封面标题默认文字：取视频主题第一行，超长截断。"""
+    subject = str(st.session_state.get("video_subject") or "").strip()
+    if not subject:
+        return ""
+    return subject.splitlines()[0].strip()[:14]
+
+
+def _render_subtitle_template_cards():
+    """第三步字幕样式卡片：可视化预览替代下拉框，一眼看懂效果。"""
+    options = ["auto", *output_templates.SUBTITLE_TEMPLATES.keys()]
+    widget_key = localized_widget_key("subtitle_template")
+    current = st.session_state.get(widget_key)
+    if current not in options:
+        current = _saved_ui_choice("subtitle_template", options, "auto")
+        st.session_state[widget_key] = current
+
+    sample_text = tr("Subtitle Card Sample Text")
+    columns = st.columns(3)
+    for index, template_id in enumerate(options):
+        with columns[index % 3]:
+            if template_id == "auto":
+                preview = _special_card_preview_html("✨", tr("Subtitle Template Auto"))
+                name = tr("Subtitle Template Auto")
+            else:
+                template = output_templates.SUBTITLE_TEMPLATES[template_id]
+                preview = _subtitle_preview_html(template, sample_text)
+                name = tr(template.name_key)
+            _render_style_card_with_id(
+                preview,
+                name,
+                template_id,
+                selected=template_id == current,
+                key=f"subtitle_card_{template_id}",
+            )
+
+
+def _render_style_card_with_id(
+    preview_html: str, name: str, template_id: str, selected: bool, key: str
+):
+    """字幕卡片专用渲染：点击即选择模板（含 auto）。"""
+    with st.container(border=True):
+        st.markdown(preview_html, unsafe_allow_html=True)
+        st.caption(("✅ " if selected else "") + name)
+        st.button(
+            tr("Style Card Selected") if selected else tr("Style Card Use"),
+            key=key,
+            use_container_width=True,
+            type="primary" if selected else "secondary",
+            on_click=_select_subtitle_template,
+            args=(template_id,),
+        )
+
+
+def _render_cover_title_style_cards():
+    """第三步封面标题样式卡片：暴露文字模板引擎（剪映风格标题条）。"""
+    options = ["auto", "none", *text_templates.TEXT_TEMPLATES.keys()]
+    current = str(
+        st.session_state.get("cover_title_style")
+        or config.ui.get("cover_title_style")
+        or "auto"
+    )
+    if current not in options:
+        current = "auto"
+
+    sample_text = tr("Cover Card Sample Text")
+    columns = st.columns(4)
+    for index, style_id in enumerate(options):
+        with columns[index % 4]:
+            if style_id == "auto":
+                preview = _special_card_preview_html("✨", tr("Cover Title Style Auto"))
+                name = tr("Cover Title Style Auto")
+            elif style_id == "none":
+                preview = _special_card_preview_html("🚫", tr("Cover Title Style None"))
+                name = tr("Cover Title Style None")
+            else:
+                template = text_templates.TEXT_TEMPLATES[style_id]
+                preview = _cover_preview_html(template, sample_text)
+                name = tr(template.name_key)
+            with st.container(border=True):
+                st.markdown(preview, unsafe_allow_html=True)
+                st.caption(("✅ " if style_id == current else "") + name)
+                st.button(
+                    tr("Style Card Selected")
+                    if style_id == current
+                    else tr("Style Card Use"),
+                    key=f"cover_card_{style_id}",
+                    use_container_width=True,
+                    type="primary" if style_id == current else "secondary",
+                    on_click=_select_cover_title_style,
+                    args=(style_id,),
+                )
+
+    # 选了具体样式后可改标题文字；默认取视频主题第一行。
+    if current not in ("auto", "none"):
+        if st.session_state.get("cover_title_lines_input") is None:
+            st.session_state["cover_title_lines_input"] = _cover_title_default_lines()
+        st.text_area(
+            tr("Cover Title Lines"),
+            key="cover_title_lines_input",
+            height=68,
+            help=tr("Cover Title Lines Help"),
+        )
+
+
 def _render_creation_style_step():
     st.subheader(tr("Creation Step 3"))
     labels = {
@@ -6687,46 +7074,35 @@ def _render_creation_style_step():
         on_change=_apply_creation_style,
     )
     st.caption(tr("Content Style Help"))
-    template_cols = st.columns(2)
-    subtitle_template_labels = {
-        "auto": tr("Subtitle Template Auto"),
-        **{
-            template_id: tr(template.name_key)
-            for template_id, template in output_templates.SUBTITLE_TEMPLATES.items()
-        },
-    }
+
+    # 字幕样式：卡片可视化选择（替代原来的下拉框），选中即预览应用效果。
+    st.markdown(f"**{tr('Subtitle Style Template')}**")
+    st.caption(tr("Subtitle Style Template Help"))
+    _render_subtitle_template_cards()
+
     voice_template_labels = {
         template_id: tr(template.name_key)
         for template_id, template in output_templates.VOICE_TEMPLATES.items()
     }
-    with template_cols[0]:
-        stable_selectbox(
-            tr("Subtitle Style Template"),
-            options=["auto"] + list(output_templates.SUBTITLE_TEMPLATES),
-            default_value=_saved_ui_choice(
-                "subtitle_template",
-                ["auto"] + list(output_templates.SUBTITLE_TEMPLATES),
-                "auto",
-            ),
-            key="subtitle_template",
-            format_func=subtitle_template_labels.get,
-            on_change=_apply_subtitle_template,
-            help=tr("Subtitle Style Template Help"),
-        )
-    with template_cols[1]:
-        stable_selectbox(
-            tr("Voice Style Template"),
-            options=list(output_templates.VOICE_TEMPLATES),
-            default_value=_saved_ui_choice(
-                "voice_template",
-                list(output_templates.VOICE_TEMPLATES),
-                output_templates.DEFAULT_VOICE_TEMPLATE_ID,
-            ),
-            key="voice_template",
-            format_func=voice_template_labels.get,
-            on_change=_apply_voice_template,
-            help=tr("Voice Style Template Help"),
-        )
+    stable_selectbox(
+        tr("Voice Style Template"),
+        options=list(output_templates.VOICE_TEMPLATES),
+        default_value=_saved_ui_choice(
+            "voice_template",
+            list(output_templates.VOICE_TEMPLATES),
+            output_templates.DEFAULT_VOICE_TEMPLATE_ID,
+        ),
+        key="voice_template",
+        format_func=voice_template_labels.get,
+        on_change=_apply_voice_template,
+        help=tr("Voice Style Template Help"),
+    )
+
+    # 封面标题：视频开场的标题条样式（剪映文字模板），此前只有报价类自动触发，
+    # 现在一等暴露给用户挑选。
+    st.markdown(f"**{tr('Cover Title Style')}**")
+    st.caption(tr("Cover Title Style Help"))
+    _render_cover_title_style_cards()
 
 
 def _apply_subtitle_template():
@@ -6981,6 +7357,8 @@ def _render_script_settings(panel, params):
                     st.session_state["video_subject"] = demo.subject
                     st.session_state["video_script"] = demo.script
                     st.session_state["video_terms"] = ", ".join(demo.search_terms)
+                    # 示例内容同样走回显卡，用户能立刻看到载入的完整内容。
+                    _mark_script_generation_succeeded(demo.search_terms)
             # 标签行需要容纳“配置大模型”入口，因此无法继续使用 text_area
             # 内置标签。把标签和输入框收进同一个字段容器后，可覆盖内部间距，
             # 同时让该字段与页面上的其它表单控件保持一致的外部节奏。
@@ -7038,6 +7416,8 @@ def _render_script_settings(panel, params):
                 _render_loomloom_script_generation(params)
             else:
                 _render_local_script_generation(params)
+            # 两条生成路径共用同一张结果回显卡：生成完立刻看到成功与内容。
+            _render_script_generation_result()
             _render_step_nav(2)
 
         with _creation_step_card(3):
@@ -7081,13 +7461,125 @@ def _render_script_settings(panel, params):
                             st.error(tr(terms))
                         else:
                             st.session_state["video_terms"] = ", ".join(terms)
+                            # 重新生成关键词后同步刷新中文释义，并给出成功反馈。
+                            st.session_state["video_terms_translation"] = (
+                                _translate_terms_for_display(terms)
+                            )
+                            st.toast(tr("Video Keywords Generated Toast"))
 
             params.video_terms = st.text_area(
                 tr("Video Keywords"),
                 help=tr("Video Keywords Help"),
                 key="video_terms",
+                on_change=_clear_video_terms_translation,
             )
+            _render_video_terms_translation_caption()
             _render_step_nav(4)
+
+
+def _render_local_material_selectors():
+    """本地素材选择器：素材库多选 + 上传。第三步/第五步共用，key 只渲染一次。"""
+    indexed_assets = _available_creation_assets()
+    labels_by_id = {
+        asset.id: " · ".join(
+            item
+            for item in (
+                asset.name,
+                "/".join(asset.tags[:3]),
+                asset.id[:6],
+            )
+            if item
+        )
+        for asset in indexed_assets
+    }
+    ids_by_label = {label: asset_id for asset_id, label in labels_by_id.items()}
+    valid_selected_ids = [
+        asset_id
+        for asset_id in st.session_state.get("selected_local_asset_ids", [])
+        if asset_id in labels_by_id
+    ]
+    selected_asset_labels = st.multiselect(
+        tr("Select Saved Materials"),
+        options=list(ids_by_label),
+        default=[labels_by_id[asset_id] for asset_id in valid_selected_ids],
+        help=tr("Select Saved Materials Help"),
+        key="local_library_asset_selector",
+    )
+    st.session_state["selected_local_asset_ids"] = [
+        ids_by_label[label] for label in selected_asset_labels
+    ]
+    if not indexed_assets:
+        st.caption(tr("No Saved Materials"))
+    # Streamlit 的文件类型校验对扩展名大小写敏感，这里同时放行大小写两种形式。
+    local_file_types = sorted(
+        extension.removeprefix(".") for extension in LOCAL_MATERIAL_EXTENSIONS
+    )
+    return st.file_uploader(
+        tr("Upload Local Files"),
+        type=local_file_types + [file_type.upper() for file_type in local_file_types],
+        accept_multiple_files=True,
+        key="local_video_materials_uploader",
+    )
+
+
+def _material_pickup_choice_on_change():
+    """素材区块二选一切换：同步 video_source，切回自动时恢复上次非本地来源。"""
+    choice = st.session_state.get("material_pickup_choice")
+    if choice == "local":
+        _set_stable_widget_value("video_source_select", "local")
+        _set_runtime_config("app", "video_source", "local")
+        return
+    previous = str(
+        st.session_state.get("last_nonlocal_video_source")
+        or config.app.get("video_source")
+        or "pexels"
+    )
+    if previous == "local":
+        previous = "pexels"
+    _set_stable_widget_value("video_source_select", previous)
+    _set_runtime_config("app", "video_source", previous)
+
+
+def _render_material_pickup_section(params):
+    """第五步“素材”一等区块：自动配素材 / 用我的素材，二选一。
+
+    此前上传与素材选择埋在高级设置的“视频来源=本地文件”之后，用户找不到
+    最关键的入口。这里把选择提到主区域：选“用我的素材”直接展开素材库与
+    上传控件；选择结果与高级设置里的 video_source 双向同步。
+    """
+    st.subheader(tr("Material Section"))
+    saved_source = str(config.app.get("video_source", "pexels") or "pexels")
+    if saved_source != "local":
+        # 记住最近一次非本地来源，切回“自动配素材”时恢复原选择。
+        st.session_state["last_nonlocal_video_source"] = saved_source
+    expected_choice = "local" if saved_source == "local" else "auto"
+    if st.session_state.get("material_pickup_choice") != expected_choice:
+        # 用户可能直接在高级设置里改了 video_source，这里保持区块显示一致。
+        st.session_state["material_pickup_choice"] = expected_choice
+
+    choice_labels = {
+        "auto": tr("Material Source Auto"),
+        "local": tr("Material Source Mine"),
+    }
+    choice = st.radio(
+        tr("Material Source"),
+        options=list(choice_labels),
+        format_func=choice_labels.get,
+        key="material_pickup_choice",
+        horizontal=True,
+        on_change=_material_pickup_choice_on_change,
+    )
+    st.caption(
+        tr("Material Source Auto Help")
+        if choice == "auto"
+        else tr("Material Source Mine Help")
+    )
+
+    uploaded_files = []
+    if choice == "local":
+        params.video_source = "local"
+        uploaded_files = _render_local_material_selectors()
+    return uploaded_files
 
 
 def _render_video_settings(panel, params):
@@ -7150,54 +7642,9 @@ def _render_video_settings(panel, params):
                 st.caption(tr("Metaso MiniMax H3 Help"))
             if params.video_source == "muapi":
                 st.caption(tr("MuAPI AI Video Help"))
-            if params.video_source == "local":
-                indexed_assets = _available_creation_assets()
-                labels_by_id = {
-                    asset.id: " · ".join(
-                        item
-                        for item in (
-                            asset.name,
-                            "/".join(asset.tags[:3]),
-                            asset.id[:6],
-                        )
-                        if item
-                    )
-                    for asset in indexed_assets
-                }
-                ids_by_label = {
-                    label: asset_id for asset_id, label in labels_by_id.items()
-                }
-                valid_selected_ids = [
-                    asset_id
-                    for asset_id in st.session_state.get(
-                        "selected_local_asset_ids", []
-                    )
-                    if asset_id in labels_by_id
-                ]
-                selected_asset_labels = st.multiselect(
-                    tr("Select Saved Materials"),
-                    options=list(ids_by_label),
-                    default=[labels_by_id[asset_id] for asset_id in valid_selected_ids],
-                    help=tr("Select Saved Materials Help"),
-                    key="local_library_asset_selector",
-                )
-                st.session_state["selected_local_asset_ids"] = [
-                    ids_by_label[label] for label in selected_asset_labels
-                ]
-                if not indexed_assets:
-                    st.caption(tr("No Saved Materials"))
-                # Streamlit 的文件类型校验对扩展名大小写敏感，这里同时放行大小写两种形式。
-                local_file_types = sorted(
-                    extension.removeprefix(".")
-                    for extension in LOCAL_MATERIAL_EXTENSIONS
-                )
-                uploaded_files = st.file_uploader(
-                    tr("Upload Local Files"),
-                    type=local_file_types
-                    + [file_type.upper() for file_type in local_file_types],
-                    accept_multiple_files=True,
-                    key="local_video_materials_uploader",
-                )
+            # 本地素材的选择器已提升为第五步“素材”一等区块（_render_material_
+            # pickup_section），避免同一组控件 key 在两处渲染导致状态冲突。
+            # 这里保留来源切换与各来源的说明文案。
 
             # 文案顺序匹配会从关键词生成到最终合成全程保持叙事顺序，因此开启时
             # 顺序拼接是唯一符合实际执行逻辑的选项。同步控件值可避免界面仍显示
@@ -9845,6 +10292,7 @@ def _render_subtitle_settings(panel, params):
                 options=font_names,
                 default_value=font_names[saved_font_name_index] if font_names else "",
                 key="font_name_select",
+                format_func=_make_font_display_format_func(),
                 disabled=subtitle_settings_disabled,
             )
             _set_runtime_config("ui", "font_name", params.font_name)
@@ -10577,6 +11025,31 @@ def _render_generation_controls(
             st.session_state.get(localized_widget_key("voice_template"))
             or output_templates.DEFAULT_VOICE_TEMPLATE_ID
         )
+        # 封面标题（第三步选择）：auto 交给智能模板包；none/具体样式是用户
+        # 显式选择，锁定后模板包不再覆盖。标题文字默认取视频主题第一行。
+        cover_style = str(
+            st.session_state.get("cover_title_style")
+            or config.ui.get("cover_title_style")
+            or "auto"
+        )
+        params.cover_title_locked = cover_style not in ("", "auto")
+        if params.cover_title_locked:
+            params.title_style = "" if cover_style == "none" else cover_style
+            title_lines_value = str(
+                st.session_state.get("cover_title_lines_input") or ""
+            )
+            title_lines = [
+                line.strip()[:14] for line in title_lines_value.splitlines() if line.strip()
+            ][:2]
+            if not title_lines:
+                title_lines = [
+                    line.strip()[:14]
+                    for line in str(st.session_state.get("video_subject") or "")
+                    .strip()
+                    .splitlines()
+                    if line.strip()
+                ][:2]
+            params.title_lines = title_lines
 
         try:
             st.toast(tr("Generating Video"))
@@ -11357,6 +11830,9 @@ def _render_application():
         )
         _set_runtime_config("ui", "video_count", params.video_count)
 
+        # 素材是一等入口：用户最关心“用什么画面”，先于声音/字幕展示。
+        uploaded_files = _render_material_pickup_section(params)
+
         # 声音与字幕是小白最关心的选择，按设计规范从详细设置提升为主流程显眼
         # 区块；画面细节（画幅、转场等）继续收在详细设置里。
         st.subheader(tr("Voice & Subtitle Section"))
@@ -11369,7 +11845,7 @@ def _render_application():
         with st.container(key="advanced_settings_creation"):
             with st.expander(tr("Advanced Settings"), expanded=False):
                 _render_advanced_script_settings(params)
-                uploaded_files = _render_video_settings(st.container(), params)
+                _render_video_settings(st.container(), params)
 
         # 第五步也要能退回上一步（用户要求：跳页必须可返回）。
         _render_step_nav(5)

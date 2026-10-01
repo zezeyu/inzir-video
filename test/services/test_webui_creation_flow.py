@@ -273,9 +273,8 @@ def test_output_templates_apply_subtitle_and_voice_settings():
         app.run()
         assert [str(item.value) for item in app.exception] == []
 
-        _widget_by_key(app.selectbox, "subtitle_template").set_value(
-            "bold_pop"
-        ).run()
+        # 第三步字幕模板已卡片化：点击卡片按钮等同于旧版下拉框选择。
+        _widget_by_key(app.button, "subtitle_card_bold_pop").click().run()
         assert [str(item.value) for item in app.exception] == []
         assert _widget_by_key(app.slider, "font_size_slider").value == 52
         assert (

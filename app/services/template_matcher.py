@@ -105,7 +105,10 @@ def apply_package(params, recommendation: dict) -> None:
     params.voice_volume = voice_tpl.voice_volume
     params.voice_template = voice_tpl.id
 
-    if recommendation.get("title_style"):
+    # 用户在第三步显式选过封面标题样式（含“不加标题”）时，智能匹配不得覆盖。
+    if recommendation.get("title_style") and not getattr(
+        params, "cover_title_locked", False
+    ):
         from app.services.text_templates import CATEGORY_TEXT_TEMPLATE
 
         params.title_style = CATEGORY_TEXT_TEMPLATE.get(

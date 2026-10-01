@@ -171,6 +171,9 @@ class VideoParams(BaseModel):
     subtitle_highlight_style: Optional[str] = None
     title_lines: Optional[List[str]] = None  # 顶部标题条文字（1-2 行），空=不显示
     title_style: Optional[str] = ""  # 标题条样式：red_ribbon（红底白字斜条）等
+    # 用户在第三步显式选过封面标题样式（含“不加标题”）时为 True，
+    # 智能模板包不得再覆盖该选择。
+    cover_title_locked: Optional[bool] = False
     subtitle_keyword_color: Optional[str] = None
     subtitle_highlight_color: Optional[str] = None
     n_threads: Optional[int] = 2
