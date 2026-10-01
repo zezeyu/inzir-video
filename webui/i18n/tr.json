@@ -561,6 +561,21 @@
     "Voices Selected Toast": "Varsayılan seslendirme sesi ayarlandı: {voice}",
     "Voices Empty Hint": "Bu hizmet için henüz ses yok. Önce \"Video Yap\" sayfasında hizmet kurulumunu tamamlayın.",
     "Voices Clone Hint": "Kendi sesinizi mi istiyorsunuz? \"Video Yap\" 5. adımında \"Sesimi klonla\" seçeneğini açın.",
-    "Voices No Matches": "Eşleşen ses yok. Başka bir anahtar kelime deneyin."
+    "Voices No Matches": "Eşleşen ses yok. Başka bir anahtar kelime deneyin.",
+    "TTS Free Default Notice": "Daha önce seçilen seslendirme hizmeti {provider} kimlik bilgilerine sahip değil. Varsayılan olarak ücretsiz seslendirmeye (Edge TTS) geçildi. Anahtar yapılandırdıktan sonra geri dönebilirsiniz.",
+    "TTS Server Not Ready Warning": "Bu seslendirme hizmetinde henüz kimlik bilgisi yok. Video oluşturulurken otomatik olarak ücretsiz seslendirme (Edge TTS) kullanılacaktır.",
+    "TTS Degrade Applied": "Seslendirme hizmetinde kimlik bilgisi yok. Bu oluşturma otomatik olarak ücretsiz sesi kullandı: {voice}",
+    "Voices Provider Missing Credentials": "(anahtar yok)",
+    "Voices Provider Not Ready Warning": "Bu hizmette henüz kimlik bilgisi yok, bu yüzden ses listesi boş olabilir. Video oluşturma otomatik olarak ücretsiz seslendirmeyi kullanacak.",
+    "Clone Voice Save Name": "Bu sese bir isim verin",
+    "Clone Voice Save Name Placeholder": "örn. patronun sesi",
+    "Clone Voice Save Button": "Sesi kaydet",
+    "Clone Voice Saved Toast": "Klonlanan ses kaydedildi: {name}",
+    "Clone Voice Saved List": "Klonlanan seslerim",
+    "Clone Voice Delete Button": "Sil",
+    "Clone Voice Deleted Toast": "Klonlanan ses silindi",
+    "Clone Voice Use Applied Toast": "Klonlanan seslendirmeye geçildi: {name}",
+    "Clone Voices Empty Hint": "Henüz kaydedilmiş klonlanmış ses yok. \"Video Yap\" 5. adımda sesinizi kaydedin, burada görünecektir.",
+    "Clone Voices Section": "Klonlanan seslerim"
   }
 }

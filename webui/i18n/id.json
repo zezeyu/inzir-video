@@ -561,6 +561,21 @@
     "Voices Selected Toast": "Suara sulih suara bawaan diatur: {voice}",
     "Voices Empty Hint": "Belum ada suara yang tersedia untuk layanan ini. Selesaikan dulu penyiapan layanan di halaman \"Buat Video\".",
     "Voices Clone Hint": "Ingin suara Anda sendiri? Aktifkan \"Kloning suara saya sendiri\" di langkah 5 \"Buat Video\".",
-    "Voices No Matches": "Tidak ada suara yang cocok. Coba kata kunci lain."
+    "Voices No Matches": "Tidak ada suara yang cocok. Coba kata kunci lain.",
+    "TTS Free Default Notice": "Layanan sulih suara yang dipilih sebelumnya {provider} tidak memiliki kredensial. Beralih secara bawaan ke sulih suara gratis (Edge TTS). Anda dapat kembali setelah mengonfigurasi kunci.",
+    "TTS Server Not Ready Warning": "Layanan sulih suara ini belum memiliki kredensial. Pembuatan video akan otomatis menggunakan sulih suara gratis (Edge TTS).",
+    "TTS Degrade Applied": "Layanan sulih suara tidak memiliki kredensial. Pembuatan ini otomatis menggunakan suara gratis: {voice}",
+    "Voices Provider Missing Credentials": "(kunci belum diatur)",
+    "Voices Provider Not Ready Warning": "Layanan ini belum memiliki kredensial, sehingga daftar suaranya mungkin kosong. Pembuatan video akan otomatis menggunakan sulih suara gratis.",
+    "Clone Voice Save Name": "Beri nama suara ini",
+    "Clone Voice Save Name Placeholder": "mis. suara pemilik",
+    "Clone Voice Save Button": "Simpan suara",
+    "Clone Voice Saved Toast": "Suara klon tersimpan: {name}",
+    "Clone Voice Saved List": "Suara klon saya",
+    "Clone Voice Delete Button": "Hapus",
+    "Clone Voice Deleted Toast": "Suara klon dihapus",
+    "Clone Voice Use Applied Toast": "Beralih ke sulih suara klon: {name}",
+    "Clone Voices Empty Hint": "Belum ada suara klon yang disimpan. Rekam suara Anda di langkah 5 \"Buat Video\" dan simpan untuk melihatnya di sini.",
+    "Clone Voices Section": "Suara klon saya"
   }
 }

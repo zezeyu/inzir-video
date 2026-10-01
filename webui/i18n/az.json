@@ -561,6 +561,21 @@
     "Voices Selected Toast": "Standart səsləndirmə səsi təyin edildi: {voice}",
     "Voices Empty Hint": "Bu xidmət üçün hələ səs yoxdur. Əvvəlcə \"Video Yarat\" səhifəsində xidməti quraşdırın.",
     "Voices Clone Hint": "Öz səsinizi istəyirsiniz? \"Video Yarat\" 5-ci addımında \"Səsimi klonlaşdır\" funksiyasını aktivləşdirin.",
-    "Voices No Matches": "Uyğun səs yoxdur. Başqa açar söz sınayın."
+    "Voices No Matches": "Uyğun səs yoxdur. Başqa açar söz sınayın.",
+    "TTS Free Default Notice": "Əvvəllər seçilmiş səsləndirmə xidməti {provider} başlıq məlumatlarına malik deyil. Standart olaraq pulsuz səsləndirməyə (Edge TTS) keçildi. Açar təyin etdikdən sonra geri qayıda bilərsiniz.",
+    "TTS Server Not Ready Warning": "Bu səsləndirmə xidmətində hələ başlıq məlumatları yoxdur. Video yaradılarkən avtomatik olaraq pulsuz səsləndirmə (Edge TTS) istifadə olunacaq.",
+    "TTS Degrade Applied": "Səsləndirmə xidmətində başlıq məlumatları yoxdur. Bu yaradılma pulsuz səsdən avtomatik istifadə etdi: {voice}",
+    "Voices Provider Missing Credentials": "(açar yoxdur)",
+    "Voices Provider Not Ready Warning": "Bu xidmətdə hələ başlıq məlumatları yoxdur, ona görə səs siyahısı boş ola bilər. Video yaradılarkən avtomatik pulsuz səsləndirmə istifadə olunacaq.",
+    "Clone Voice Save Name": "Bu səsə ad verin",
+    "Clone Voice Save Name Placeholder": "məs. sahibkarın səsi",
+    "Clone Voice Save Button": "Səsi saxla",
+    "Clone Voice Saved Toast": "Klonlaşdırılmış səs saxlanıldı: {name}",
+    "Clone Voice Saved List": "Klonlaşdırılmış səslərim",
+    "Clone Voice Delete Button": "Sil",
+    "Clone Voice Deleted Toast": "Klonlaşdırılmış səs silindi",
+    "Clone Voice Use Applied Toast": "Klonlaşdırılmış səsləndirməyə keçildi: {name}",
+    "Clone Voices Empty Hint": "Hələ klonlaşdırılmış səs yoxdur. \"Video Yarat\" 5-ci addımında səsinizi yazıb saxlayın, burada görünəcək.",
+    "Clone Voices Section": "Klonlaşdırılmış səslərim"
   }
 }

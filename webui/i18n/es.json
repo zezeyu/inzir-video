@@ -561,6 +561,21 @@
     "Voices Selected Toast": "Voz de locución predeterminada establecida: {voice}",
     "Voices Empty Hint": "Aún no hay voces disponibles para este servicio. Completa primero la configuración del servicio en la página \"Hacer un vídeo\".",
     "Voices Clone Hint": "¿Quieres tu propia voz? Activa \"Clonar mi propia voz\" en el paso 5 de \"Hacer un vídeo\".",
-    "Voices No Matches": "No hay voces coincidentes. Prueba con otra palabra clave."
+    "Voices No Matches": "No hay voces coincidentes. Prueba con otra palabra clave.",
+    "TTS Free Default Notice": "El servicio de locución seleccionado previamente {provider} no tiene credenciales. Se ha cambiado a la locución gratuita (Edge TTS) de forma predeterminada. Puede volver tras configurar una clave.",
+    "TTS Server Not Ready Warning": "Este servicio de locución aún no tiene credenciales. Al generar un vídeo se usará automáticamente la locución gratuita (Edge TTS).",
+    "TTS Degrade Applied": "El servicio de locución no tiene credenciales. Esta generación usó automáticamente la voz gratuita: {voice}",
+    "Voices Provider Missing Credentials": "(sin clave)",
+    "Voices Provider Not Ready Warning": "Este servicio aún no tiene credenciales, por lo que su lista de voces puede estar vacía. La generación de vídeo usará automáticamente la locución gratuita.",
+    "Clone Voice Save Name": "Nombra esta voz",
+    "Clone Voice Save Name Placeholder": "p. ej., la voz de la jefa",
+    "Clone Voice Save Button": "Guardar voz",
+    "Clone Voice Saved Toast": "Voz clonada guardada: {name}",
+    "Clone Voice Saved List": "Mis voces clonadas",
+    "Clone Voice Delete Button": "Eliminar",
+    "Clone Voice Deleted Toast": "Voz clonada eliminada",
+    "Clone Voice Use Applied Toast": "Cambiado a locución clonada: {name}",
+    "Clone Voices Empty Hint": "Aún no hay voces clonadas guardadas. Graba tu propia voz en el paso 5 de \"Hacer un vídeo\" y guárdala para verla aquí.",
+    "Clone Voices Section": "Mis voces clonadas"
   }
 }

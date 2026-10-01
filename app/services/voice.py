@@ -388,6 +388,44 @@ def is_siliconflow_voice(voice_name: str):
     return voice_name.startswith("siliconflow:")
 
 
+def is_tts_server_ready(tts_server: str) -> bool:
+    """检查 TTS Provider 是否具备发起合成所必需的凭证。
+
+    Azure TTS V1（Edge TTS）是免费通道，无需任何凭证；其余 Provider 缺少
+    对应 Key 时调用必然失败，WebUI 依据本函数做「默认选中免费选项」和
+    「生成时自动降级」两层兜底。自托管 Provider（Chatterbox/Kokoro）只
+    要求配置了服务地址——服务是否可达属于运行期故障，不在此预判。
+    """
+    tts_server = str(tts_server or "").strip()
+    if tts_server in ("", "azure-tts-v1"):
+        return True
+    if tts_server == "azure-tts-v2":
+        return bool(
+            str(config.azure.get("speech_key", "") or "").strip()
+            and str(config.azure.get("speech_region", "") or "").strip()
+        )
+    if tts_server == "siliconflow":
+        return bool(str(config.siliconflow.get("api_key", "") or "").strip())
+    if tts_server == "gemini-tts":
+        return bool(str(config.app.get("gemini_api_key", "") or "").strip())
+    if tts_server == "mimo-tts":
+        return bool(str(config.app.get("mimo_api_key", "") or "").strip())
+    if tts_server == "minimax-tts":
+        return bool(get_minimax_tts_api_key())
+    if tts_server == "elevenlabs":
+        return bool(get_elevenlabs_api_key())
+    if tts_server == "chatterbox":
+        return bool(str(config.chatterbox.get("base_url", "") or "").strip())
+    if tts_server == "kokoro":
+        return bool(str(config.kokoro.get("base_url", "") or "").strip())
+    if tts_server == "fish_audio":
+        return bool(get_fish_audio_api_key())
+    if tts_server == "voxcpm":
+        return bool(str(config.voxcpm.get("api_key", "") or "").strip())
+    # 未知 Provider 交给调用方自行处理，不在这里武断判定不可用。
+    return True
+
+
 def is_gemini_voice(voice_name: str):
     """检查是否是Gemini TTS的声音"""
     return voice_name.startswith("gemini:")

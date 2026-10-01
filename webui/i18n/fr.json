@@ -561,6 +561,21 @@
     "Voices Selected Toast": "Voix de doublage par défaut définie : {voice}",
     "Voices Empty Hint": "Aucune voix disponible pour ce service. Terminez d'abord la configuration du service sur la page « Créer une vidéo ».",
     "Voices Clone Hint": "Vous voulez votre propre voix ? Activez « Cloner ma propre voix » à l'étape 5 de « Créer une vidéo ».",
-    "Voices No Matches": "Aucune voix correspondante. Essayez un autre mot-clé."
+    "Voices No Matches": "Aucune voix correspondante. Essayez un autre mot-clé.",
+    "TTS Free Default Notice": "Le service de doublage précédemment sélectionné {provider} ne dispose pas d'identifiants. Passage par défaut au doublage gratuit (Edge TTS). Vous pourrez revenir après avoir configuré une clé.",
+    "TTS Server Not Ready Warning": "Ce service de doublage n'a pas encore d'identifiants. La génération d'une vidéo utilisera automatiquement le doublage gratuit (Edge TTS).",
+    "TTS Degrade Applied": "Le service de doublage n'a pas d'identifiants. Cette génération a utilisé automatiquement la voix gratuite : {voice}",
+    "Voices Provider Missing Credentials": "(clé manquante)",
+    "Voices Provider Not Ready Warning": "Ce service n'a pas encore d'identifiants, sa liste de voix peut donc être vide. La génération vidéo utilisera automatiquement le doublage gratuit.",
+    "Clone Voice Save Name": "Nommer cette voix",
+    "Clone Voice Save Name Placeholder": "p. ex. la voix de la patronne",
+    "Clone Voice Save Button": "Enregistrer la voix",
+    "Clone Voice Saved Toast": "Voix clonée enregistrée : {name}",
+    "Clone Voice Saved List": "Mes voix clonées",
+    "Clone Voice Delete Button": "Supprimer",
+    "Clone Voice Deleted Toast": "Voix clonée supprimée",
+    "Clone Voice Use Applied Toast": "Passé au doublage cloné : {name}",
+    "Clone Voices Empty Hint": "Aucune voix clonée enregistrée. Enregistrez votre propre voix à l'étape 5 de « Créer une vidéo » et enregistrez-la pour la voir ici.",
+    "Clone Voices Section": "Mes voix clonées"
   }
 }

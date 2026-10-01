@@ -561,6 +561,21 @@
     "Voices Selected Toast": "Đã đặt giọng lồng tiếng mặc định: {voice}",
     "Voices Empty Hint": "Chưa có giọng nói nào cho dịch vụ này. Hãy hoàn tất thiết lập dịch vụ trên trang \"Tạo video\" trước.",
     "Voices Clone Hint": "Muốn dùng giọng của chính bạn? Bật \"Sao chép giọng của tôi\" ở bước 5 của \"Tạo video\".",
-    "Voices No Matches": "Không có giọng nói nào khớp. Thử từ khóa khác."
+    "Voices No Matches": "Không có giọng nói nào khớp. Thử từ khóa khác.",
+    "TTS Free Default Notice": "Dịch vụ lồng tiếng đã chọn trước đó {provider} không có thông tin xác thực. Đã chuyển mặc định sang lồng tiếng miễn phí (Edge TTS). Bạn có thể chuyển lại sau khi cấu hình khóa.",
+    "TTS Server Not Ready Warning": "Dịch vụ lồng tiếng này chưa có thông tin xác thực. Khi tạo video sẽ tự động dùng lồng tiếng miễn phí (Edge TTS).",
+    "TTS Degrade Applied": "Dịch vụ lồng tiếng không có thông tin xác thực. Lần tạo này đã tự động dùng giọng miễn phí: {voice}",
+    "Voices Provider Missing Credentials": "(chưa có khóa)",
+    "Voices Provider Not Ready Warning": "Dịch vụ này chưa có thông tin xác thực nên danh sách giọng nói có thể trống. Khi tạo video sẽ tự động dùng lồng tiếng miễn phí.",
+    "Clone Voice Save Name": "Đặt tên cho giọng nói này",
+    "Clone Voice Save Name Placeholder": "vd: giọng của chủ quán",
+    "Clone Voice Save Button": "Lưu giọng nói",
+    "Clone Voice Saved Toast": "Đã lưu giọng đã sao chép: {name}",
+    "Clone Voice Saved List": "Giọng đã sao chép của tôi",
+    "Clone Voice Delete Button": "Xóa",
+    "Clone Voice Deleted Toast": "Đã xóa giọng đã sao chép",
+    "Clone Voice Use Applied Toast": "Đã chuyển sang lồng tiếng bản sao: {name}",
+    "Clone Voices Empty Hint": "Chưa có giọng đã sao chép nào được lưu. Thu âm giọng của bạn ở bước 5 của \"Tạo video\" và lưu để xem tại đây.",
+    "Clone Voices Section": "Giọng đã sao chép của tôi"
   }
 }

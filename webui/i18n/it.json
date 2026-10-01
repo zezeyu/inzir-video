@@ -561,6 +561,21 @@
     "Voices Selected Toast": "Voce di doppiaggio predefinita impostata: {voice}",
     "Voices Empty Hint": "Nessuna voce ancora disponibile per questo servizio. Completa prima la configurazione del servizio nella pagina \"Crea un video\".",
     "Voices Clone Hint": "Vuoi la tua voce? Attiva \"Clona la mia voce\" nel passaggio 5 di \"Crea un video\".",
-    "Voices No Matches": "Nessuna voce corrispondente. Prova con un'altra parola chiave."
+    "Voices No Matches": "Nessuna voce corrispondente. Prova con un'altra parola chiave.",
+    "TTS Free Default Notice": "Il servizio di doppiaggio precedentemente selezionato {provider} non ha credenziali. Passato per impostazione predefinita alla doppiatura gratuita (Edge TTS). Puoi tornare dopo aver configurato una chiave.",
+    "TTS Server Not Ready Warning": "Questo servizio di doppiaggio non ha ancora credenziali. La generazione di un video userà automaticamente la doppiatura gratuita (Edge TTS).",
+    "TTS Degrade Applied": "Il servizio di doppiaggio non ha credenziali. Questa generazione ha usato automaticamente la voce gratuita: {voice}",
+    "Voices Provider Missing Credentials": "(chiave mancante)",
+    "Voices Provider Not Ready Warning": "Questo servizio non ha ancora credenziali, quindi l'elenco delle voci potrebbe essere vuoto. La generazione del video userà automaticamente la doppiatura gratuita.",
+    "Clone Voice Save Name": "Dai un nome a questa voce",
+    "Clone Voice Save Name Placeholder": "es. la voce della titolare",
+    "Clone Voice Save Button": "Salva voce",
+    "Clone Voice Saved Toast": "Voce clonata salvata: {name}",
+    "Clone Voice Saved List": "Le mie voci clonate",
+    "Clone Voice Delete Button": "Elimina",
+    "Clone Voice Deleted Toast": "Voce clonata eliminata",
+    "Clone Voice Use Applied Toast": "Passato alla doppiatura clonata: {name}",
+    "Clone Voices Empty Hint": "Nessuna voce clonata salvata. Registra la tua voce nel passaggio 5 di \"Crea un video\" e salvala per vederla qui.",
+    "Clone Voices Section": "Le mie voci clonate"
   }
 }

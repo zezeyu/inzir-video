@@ -561,6 +561,21 @@
     "Voices Selected Toast": "Standard-Sprecherstimme festgelegt: {voice}",
     "Voices Empty Hint": "Für diesen Dienst sind noch keine Stimmen verfügbar. Richten Sie den Dienst zuerst auf der Seite „Video erstellen\" ein.",
     "Voices Clone Hint": "Möchten Sie Ihre eigene Stimme? Aktivieren Sie „Meine eigene Stimme klonen“ in Schritt 5 von „Video erstellen“.",
-    "Voices No Matches": "Keine passenden Stimmen. Versuchen Sie ein anderes Schlüsselwort."
+    "Voices No Matches": "Keine passenden Stimmen. Versuchen Sie ein anderes Schlüsselwort.",
+    "TTS Free Default Notice": "Der zuvor gewählte Sprechdienst {provider} hat keine Zugangsdaten. Standardmäßig auf die kostenlose Sprachausgabe (Edge TTS) umgestellt. Nach der Schlüsselkonfiguration können Sie zurückwechseln.",
+    "TTS Server Not Ready Warning": "Dieser Sprechdienst hat noch keine Zugangsdaten. Beim Videoerstellen wird automatisch auf die kostenlose Sprachausgabe (Edge TTS) ausgewichen.",
+    "TTS Degrade Applied": "Der Sprechdienst hat keine Zugangsdaten. Diese Generierung verwendete automatisch die kostenlose Stimme: {voice}",
+    "Voices Provider Missing Credentials": "(Schlüssel fehlt)",
+    "Voices Provider Not Ready Warning": "Dieser Dienst hat noch keine Zugangsdaten, daher kann die Stimmliste leer sein. Die Videogenerierung verwendet automatisch die kostenlose Sprachausgabe.",
+    "Clone Voice Save Name": "Diese Stimme benennen",
+    "Clone Voice Save Name Placeholder": "z. B. Stimme der Chefin",
+    "Clone Voice Save Button": "Stimme speichern",
+    "Clone Voice Saved Toast": "Geklonte Stimme gespeichert: {name}",
+    "Clone Voice Saved List": "Meine geklonten Stimmen",
+    "Clone Voice Delete Button": "Löschen",
+    "Clone Voice Deleted Toast": "Geklonte Stimme gelöscht",
+    "Clone Voice Use Applied Toast": "Zum geklonten Sprecher gewechselt: {name}",
+    "Clone Voices Empty Hint": "Noch keine geklonten Stimmen gespeichert. Nehmen Sie in Schritt 5 von „Video erstellen“ Ihre eigene Stimme auf und speichern Sie sie.",
+    "Clone Voices Section": "Meine geklonten Stimmen"
   }
 }

@@ -51,6 +51,7 @@ from app.models.schema import (
     VideoTransitionMode,
 )
 from app.services import bgm as bgm_service
+from app.services import clone_voices
 from app.services.local_library import (
     LocalLibrary,
     build_work_restore_params,
@@ -282,6 +283,10 @@ TTS_SERVER_OPTIONS = (
     ("voxcpm", "VoxCPM TTS"),
 )
 TTS_SERVER_LABELS = dict(TTS_SERVER_OPTIONS)
+# 免费配音通道（Edge TTS）：无任何凭证即可用，作为凭证缺失时的默认与降级目标。
+FREE_TTS_SERVER = "azure-tts-v1"
+# 免费降级兜底音色：按界面语言匹配 Azure 预置音色，找不到时使用的中文女声。
+FREE_TTS_FALLBACK_VOICE = "zh-CN-XiaoxiaoNeural-Female"
 # 设置预设与密钥备份使用各自的文件标识。导入时先校验 schema 和版本，
 # 避免把任务记录、config.toml 或其它 JSON 误当成本功能的导出文件。
 SETTINGS_PRESET_SCHEMA = "moneyprinterturbo.settings-preset"
@@ -1645,6 +1650,19 @@ def _infer_tts_server_from_voice(voice_name):
 def _set_stable_widget_value(key, value):
     if value is not None:
         st.session_state[localized_widget_key(key)] = value
+
+
+def _default_free_voice_for_language():
+    """免费降级时按界面语言挑选 Azure（Edge TTS）预置音色。"""
+    ui_language = str(st.session_state.get("ui_language", "") or "").lower()
+    language_prefix = ui_language.split("-")[0] if ui_language else ""
+    if not language_prefix:
+        return FREE_TTS_FALLBACK_VOICE
+    azure_voices = voice.get_all_azure_voices()
+    for candidate in azure_voices:
+        if candidate.lower().startswith(language_prefix):
+            return candidate
+    return FREE_TTS_FALLBACK_VOICE
 
 
 def _apply_pending_task_restore():
@@ -7921,6 +7939,36 @@ def _render_clone_my_voice_panel() -> None:
     else:
         st.warning(tr("Clone My Voice Need Sample"))
 
+    # 已通过校验的样本可以命名保存，跨会话复用（storage/clone_voices）。
+    if reference_audio:
+        save_cols = st.columns([3, 1.2])
+        clone_voice_name = save_cols[0].text_input(
+            tr("Clone Voice Save Name"),
+            key="clone_voice_save_name",
+            placeholder=tr("Clone Voice Save Name Placeholder"),
+        )
+        if save_cols[1].button(
+            tr("Clone Voice Save Button"),
+            icon=":material/save:",
+            use_container_width=True,
+            key="clone_voice_save_button",
+        ):
+            payload = st.session_state.get(VOXCPM_REFERENCE_AUDIO_SESSION_KEY)
+            wav_bytes = payload.get("audio_bytes") if isinstance(payload, dict) else None
+            if wav_bytes:
+                meta = clone_voices.save_clone_voice(
+                    clone_voice_name,
+                    wav_bytes,
+                    duration=_clone_voice_duration(wav_bytes),
+                )
+                _flash(
+                    tr("Clone Voice Saved Toast").format(name=meta["name"]),
+                    icon=":material/check_circle:",
+                )
+                st.rerun()
+
+    _render_saved_clone_voices_section()
+
     if not str(config.voxcpm.get("api_key", "") or "").strip() or not str(
         config.voxcpm.get("model_id", "") or ""
     ).strip():
@@ -7932,6 +7980,84 @@ def _render_clone_my_voice_panel() -> None:
             key="clone_voice_setup_open",
         ):
             _render_voxcpm_setup_dialog()
+
+
+def _clone_voice_duration(wav_bytes: bytes) -> float | None:
+    """临时落盘量一下样本时长，供保存的音色列表展示；量不出就存 None。"""
+    temp_path = os.path.join(
+        utils.storage_dir("temp", create=True), f"clone-dur-{uuid4()}.wav"
+    )
+    try:
+        with open(temp_path, "wb") as file:
+            file.write(bytes(wav_bytes or b""))
+        duration = voice.get_audio_duration(temp_path)
+        return duration if isinstance(duration, (int, float)) else None
+    except Exception:  # noqa: BLE001 — 时长仅用于展示，失败不影响保存
+        return None
+    finally:
+        try:
+            os.remove(temp_path)
+        except OSError:
+            pass
+
+
+def _render_saved_clone_voices_section(source: str = "clone_panel") -> None:
+    """已保存克隆音色列表：选用（载入会话）或删除。
+
+    无论 VoxCPM 凭证是否就绪都展示列表——样本管理不该依赖云端状态；
+    「使用」时若缺凭证，沿用克隆面板既有的一键配置引导。
+    """
+    saved_voices = clone_voices.list_clone_voices()
+    if not saved_voices:
+        if source == "voices_page":
+            st.caption(tr("Clone Voices Empty Hint"))
+        return
+
+    st.markdown(f"**{tr('Clone Voice Saved List')}**")
+    for meta in saved_voices:
+        row_cols = st.columns([3, 1.2, 1])
+        duration_text = (
+            f" · {int(meta['duration'])}s" if meta.get("duration") else ""
+        )
+        row_cols[0].markdown(
+            f"{meta['name']}"
+            f"<span style='opacity:.55'> · {meta.get('audio_size', 0) // 1024} KB"
+            f"{duration_text}</span>",
+            unsafe_allow_html=True,
+        )
+        if row_cols[1].button(
+            tr("Voices Use Button"),
+            key=f"clone_voice_use_{meta['id']}_{source}",
+            use_container_width=True,
+        ):
+            wav_bytes = clone_voices.load_clone_voice_audio(meta["id"])
+            if wav_bytes:
+                st.session_state[VOXCPM_REFERENCE_AUDIO_SESSION_KEY] = {
+                    "upload_digest": "",
+                    "audio_digest": meta.get("audio_digest", ""),
+                    "audio_bytes": wav_bytes,
+                }
+                st.session_state.pop(VOXCPM_REFERENCE_AUDIO_ERROR_SESSION_KEY, None)
+                # 进入克隆模式：服务固定 VoxCPM，音色由参考音频决定。
+                _set_runtime_config("ui", "tts_server", "voxcpm")
+                st.session_state[localized_widget_key("tts_server_select")] = "voxcpm"
+                st.session_state[CLONE_MY_VOICE_TOGGLE_KEY] = True
+                _flash(
+                    tr("Clone Voice Use Applied Toast").format(name=meta["name"]),
+                    icon=":material/check_circle:",
+                )
+                st.rerun()
+            else:
+                st.error(tr("VoxCPM Reference Audio Invalid").format(error="file missing"))
+        if row_cols[2].button(
+            tr("Clone Voice Delete Button"),
+            key=f"clone_voice_delete_{meta['id']}_{source}",
+            icon=":material/delete:",
+            use_container_width=True,
+        ):
+            clone_voices.delete_clone_voice(meta["id"])
+            _flash(tr("Clone Voice Deleted Toast"), icon=":material/delete:")
+            st.rerun()
 
 
 def _sync_voxcpm_reference_audio(uploaded_file) -> bytes | None:
@@ -9013,6 +9139,10 @@ def _render_audio_settings(panel, params):
                 selected_tts_server = "voxcpm"
                 _set_runtime_config("ui", "tts_server", "voxcpm")
             elif tts_mode_enabled:
+                # 下拉框默认保留上次选择。未配置凭证的服务被选中时，不阻止
+                # 用户继续选择/去配置 Key，但明确告知：生成时会自动降级为
+                # 免费配音，保证任务不失败。若配置真的为空字符串/无效，
+                # stable_selectbox 的 fallback 机制已会让默认回到免费通道。
                 selected_tts_server = stable_selectbox(
                     tr("Voiceover Service"),
                     options=tts_server_values,
@@ -9022,6 +9152,8 @@ def _render_audio_settings(panel, params):
                         (v, label) for v, label in tts_servers
                     )[value],
                 )
+                if not voice.is_tts_server_ready(selected_tts_server):
+                    st.warning(tr("TTS Server Not Ready Warning"))
             else:
                 # 非自动配音模式不渲染 TTS 控件，但保留上次选择，切回后可以继续使用。
                 selected_tts_server = saved_tts_server
@@ -9587,9 +9719,6 @@ def _render_audio_settings(panel, params):
 
             # 三种模式只渲染当前任务真正需要的控件。自动配音可调音量和语速；
             # 上传音频只需要文件和音量；无配音不再展示无效设置。
-            params.voice_name = (
-                voice.NO_VOICE_NAME if voice_mode == VOICE_MODE_NONE else voice_name
-            )
             params.voice_volume = 1.0
             params.voice_rate = 1.0
             uploaded_audio_file = None
@@ -9640,6 +9769,15 @@ def _render_audio_settings(panel, params):
                     selected_tts_server,
                     voice_name,
                 )
+
+                # 凭证缺失最终兜底：用户已看到上方警告但仍点击生成时，
+                # 把实际交给任务的音色悄悄换成免费的 Edge TTS，避免调用必然
+                # 失败的付费/克隆接口。UI 选择保持原样，方便用户去补配 Key。
+                if not use_my_voice and not voice.is_tts_server_ready(selected_tts_server):
+                    params.voice_name = _default_free_voice_for_language()
+                    _flash(
+                        tr("TTS Degrade Applied").format(voice=params.voice_name)
+                    )
             elif voice_mode == VOICE_MODE_UPLOAD:
                 custom_audio_file_types = sorted(
                     extension.removeprefix(".") for extension in CUSTOM_AUDIO_EXTENSIONS
@@ -10822,6 +10960,67 @@ def _apply_global_voice_selection(tts_server: str, voice_name: str) -> None:
     ] = voice_name
 
 
+def _render_voices_page_card_preview(tts_server: str, voice_value: str) -> None:
+    """音色卡片试听：固定短文案 + 会话级指纹缓存，控制付费 Provider 成本。
+
+    复用第五步的试听合成与指纹机制（`_synthesize_voice_preview` /
+    `_voice_preview_fingerprint` / `_get_voice_preview_sample`），但缓存
+    按指纹独立保存，浏览多个音色时每个音色只合成一次，参数不变不重复
+    扣费。服务未配置凭证时按钮禁用，避免点了必然失败。
+    """
+    if not voice.is_tts_server_ready(tts_server):
+        return
+    preview_requested = st.button(
+        tr("Play Voice"),
+        key=f"voices_page_preview_{voice_value}",
+        icon=":material/graphic_eq:",
+        use_container_width=True,
+    )
+    if not preview_requested:
+        return
+
+    sample_content = _get_voice_preview_sample(voice_value)
+    provider_signature = _get_voice_preview_provider_signature(tts_server)
+    fingerprint = _voice_preview_fingerprint(
+        preview_type="voices_page_sample",
+        content=sample_content,
+        tts_server=tts_server,
+        voice_name=voice_value,
+        voice_rate=1.0,
+        voice_volume=1.0,
+        provider_signature=provider_signature,
+    )
+    preview_cache = st.session_state.setdefault("voices_page_preview_cache", {})
+    cached = preview_cache.get(fingerprint)
+    if cached is None:
+        try:
+            with st.spinner(tr("Synthesizing Voice")):
+                preview_result = _synthesize_voice_preview(
+                    content=sample_content,
+                    preview_type="voices_page_sample",
+                    selected_tts_server=tts_server,
+                    voice_name=voice_value,
+                    voice_rate=1.0,
+                    voice_volume=1.0,
+                )
+        except Exception as exc:
+            logger.exception("voices page voice preview failed")
+            st.error(tr("Voice Preview Failed").format(error=str(exc)))
+            return
+        if preview_result and preview_result.get("busy"):
+            st.warning(tr("Voice Preview Busy"))
+            return
+        if not preview_result:
+            st.error(tr("Voice Preview Failed").format(error="empty audio"))
+            return
+        preview_cache[fingerprint] = preview_result
+        cached = preview_result
+
+    audio_bytes = cached.get("audio_bytes")
+    if audio_bytes:
+        st.audio(audio_bytes, format=cached.get("mime_type") or "audio/mpeg")
+
+
 def _render_voices_page():
     """音色选择：浏览各配音服务的可选音色，选中的音色作为视频配音的默认值。
 
@@ -10831,6 +11030,11 @@ def _render_voices_page():
     """
     st.markdown(f"## {tr('Nav Voices')}")
     st.caption(tr("Voices Page Hint"))
+
+    # 我的克隆声音分区：与预置音色库分开，两种选音色方式一目了然。
+    st.markdown(f"### {tr('Clone Voices Section')}")
+    _render_saved_clone_voices_section(source="voices_page")
+    st.divider()
 
     tts_server_values = [server_value for server_value, _ in TTS_SERVER_OPTIONS]
     saved_tts_server = str(config.ui.get("tts_server", "azure-tts-v1"))
@@ -10843,13 +11047,25 @@ def _render_voices_page():
     last_known_server = st.session_state.get("voices_page_last_known_server")
     if last_known_server is not None and saved_tts_server != last_known_server:
         st.session_state[provider_widget_key] = saved_tts_server
+    # 未配置凭证的服务在下拉框里直接标注，用户不用点进去才发现不可用。
+    # 标注文案在闭包外取好，避免 format_func 在 AppTest 环境访问会话状态。
+    missing_marker = tr("Voices Provider Missing Credentials")
+
+    def _voices_provider_label(value):
+        label = TTS_SERVER_LABELS.get(value, value)
+        if voice.is_tts_server_ready(value):
+            return label
+        return f"{label} {missing_marker}"
+
     tts_server = stable_selectbox(
         tr("Voices Page Provider"),
         options=tts_server_values,
         default_value=saved_tts_server,
         key="voices_page_tts_server_select",
-        format_func=lambda value: TTS_SERVER_LABELS[value],
+        format_func=_voices_provider_label,
     )
+    if not voice.is_tts_server_ready(tts_server):
+        st.warning(tr("Voices Provider Not Ready Warning"))
     if tts_server != saved_tts_server:
         # 服务切换立即写回全局；音色保持原值，由第五步按新服务的语言默认
         # 音色兜底，避免把旧服务的音色 ID 误写进新服务。
@@ -11008,6 +11224,7 @@ def _render_voices_page():
                 on_click=_select_voice_from_voices_page,
                 args=(tts_server, voice_value),
             )
+            _render_voices_page_card_preview(tts_server, voice_value)
 
 
 def _select_voice_from_voices_page(tts_server: str, voice_name: str) -> None:

@@ -861,6 +861,21 @@
     "Voices Selected Toast": "已设为默认配音音色：{voice}",
     "Voices Empty Hint": "该服务暂无可用音色，请先在「做视频」页完成服务配置。",
     "Voices Clone Hint": "想用自己的声音？在「做视频」第五步开启「用我自己克隆的声音」。",
-    "Voices No Matches": "没有匹配的音色，试试其它关键词。"
+    "Voices No Matches": "没有匹配的音色，试试其它关键词。",
+    "TTS Free Default Notice": "上次选择的配音服务 {provider} 缺少凭证，已默认切换为免费配音（Edge TTS）。配置 Key 后可随时切回。",
+    "TTS Server Not Ready Warning": "该配音服务尚未配置凭证：直接生成视频时会自动改用免费配音（Edge TTS）。",
+    "TTS Degrade Applied": "配音服务缺少凭证，本次生成已自动改用免费音色：{voice}",
+    "Voices Provider Missing Credentials": "（未配置 Key）",
+    "Voices Provider Not Ready Warning": "该服务尚未配置凭证，音色列表可能为空；视频生成时会自动改用免费配音。",
+    "Clone Voice Save Name": "给这个音色起个名字",
+    "Clone Voice Save Name Placeholder": "例如：老板娘的声音",
+    "Clone Voice Save Button": "保存音色",
+    "Clone Voice Saved Toast": "克隆音色已保存：{name}",
+    "Clone Voice Saved List": "我的克隆声音",
+    "Clone Voice Delete Button": "删除",
+    "Clone Voice Deleted Toast": "克隆音色已删除",
+    "Clone Voice Use Applied Toast": "已切换到克隆配音，使用：{name}",
+    "Clone Voices Empty Hint": "还没有保存的克隆声音。在「做视频」第五步录一段自己的声音并保存，就会出现在这里。",
+    "Clone Voices Section": "我的克隆声音"
   }
 }

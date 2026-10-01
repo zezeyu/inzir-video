@@ -861,6 +861,21 @@
     "Voices Selected Toast": "Default voiceover voice set: {voice}",
     "Voices Empty Hint": "No voices available for this service yet. Finish the service setup on the \"Make a Video\" page first.",
     "Voices Clone Hint": "Want your own voice? Turn on \"Clone my own voice\" in step 5 of \"Make a Video\".",
-    "Voices No Matches": "No matching voices. Try another keyword."
+    "Voices No Matches": "No matching voices. Try another keyword.",
+    "TTS Free Default Notice": "The previously selected voiceover service {provider} has no credentials. Switched to the free voiceover (Edge TTS) by default. You can switch back after configuring a key.",
+    "TTS Server Not Ready Warning": "This voiceover service has no credentials yet. Generating a video will automatically fall back to the free voiceover (Edge TTS).",
+    "TTS Degrade Applied": "Voiceover service has no credentials. This generation automatically used the free voice: {voice}",
+    "Voices Provider Missing Credentials": "(key not set)",
+    "Voices Provider Not Ready Warning": "This service has no credentials yet, so its voice list may be empty. Video generation will automatically use the free voiceover.",
+    "Clone Voice Save Name": "Name this voice",
+    "Clone Voice Save Name Placeholder": "e.g. Boss's voice",
+    "Clone Voice Save Button": "Save voice",
+    "Clone Voice Saved Toast": "Cloned voice saved: {name}",
+    "Clone Voice Saved List": "My cloned voices",
+    "Clone Voice Delete Button": "Delete",
+    "Clone Voice Deleted Toast": "Cloned voice deleted",
+    "Clone Voice Use Applied Toast": "Switched to cloned voiceover: {name}",
+    "Clone Voices Empty Hint": "No cloned voices saved yet. Record your own voice in step 5 of \"Make a Video\" and save it to see it here.",
+    "Clone Voices Section": "My cloned voices"
   }
 }
