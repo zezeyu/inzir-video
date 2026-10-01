@@ -14,7 +14,7 @@
 3. 将视频生成引擎与账号、租户、套餐、额度、任务等商业平台能力分离；
 4. 交付一个能稳定演示、生成、预览和下载视频的 v1.0 MVP。
 
-产品范围见 [v1.0 产品需求](docs/PRODUCT_REQUIREMENTS_V1.md)，技术边界见 [系统架构](docs/ARCHITECTURE.md)，第三方审计见 [第三方与许可证清单](docs/THIRD_PARTY_AUDIT.md)。执行项见 [实施计划](docs/IMPLEMENTATION_PLAN.md)，开发进展统一记录在 [开发日志](docs/DEVELOPMENT_LOG.md)，需要产品负责人配合的事项记录在 [待配合清单](docs/REQUIRED_INPUTS.md)。
+产品范围见 [v1.0 产品需求](docs/PRODUCT_REQUIREMENTS_V1.md)，技术边界见 [系统架构](docs/ARCHITECTURE.md)，第三方审计见 [第三方与许可证清单](docs/THIRD_PARTY_AUDIT.md)。执行项见 [实施计划](docs/IMPLEMENTATION_PLAN.md)，开发进展统一记录在 [开发日志](docs/DEVELOPMENT_LOG.md)，需要产品负责人配合的事项记录在 [待配合清单](docs/REQUIRED_INPUTS.md)。文案与视频片段匹配的交互设计见 [产品方案](docs/文案与视频片段匹配产品方案.md)。
 
 ## 本地启动
 

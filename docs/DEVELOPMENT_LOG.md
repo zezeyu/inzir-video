@@ -1410,3 +1410,37 @@ Apache-2.0 开源，客户可自行部署完全免费。本软件不代收代付
 - 封面标题条是「视频开场标题」，非平台封面图文件；独立封面图导出
   （首帧 + 标题合成 JPG）留待后续批次。
 - 关键词释义只在中文界面启用，其它语言界面仍显示英文关键词。
+
+## 2026-10-01（第十九批）：修复「保存到电脑」全屏卡死 + 文案-视频匹配产品方案
+
+### 需求
+1. 用户反馈严重 Bug：我的作品页点击「保存到电脑」后，打包 App 进入全屏
+   视频播放且无法退出，只能强制退出软件。
+2. 以资深产品经理身份重新设计「文案与视频片段匹配」的完整产品方案，
+   聚焦时长不匹配、选择前后引导、交互流程、崩溃恢复与边界情况。
+
+### 修改
+- `webui/Main.py`
+  - 新增 `_save_video_with_system_dialog()`：优先调用系统原生保存对话框
+    （macOS osascript / Windows PowerShell SaveFileDialog），把成片复制到
+    用户指定位置。
+  - 我的作品卡片上的「保存到电脑」从 `st.download_button` 改为普通
+    `st.button`；点击成功后 toast「已保存到电脑」，失败则显示 fallback
+    下载按钮并说明「系统对话框不可用，请使用下方按钮下载」。
+- `webui/i18n/*.json`（13 语言）：新增 5 个 key：Saved To Computer、
+  Save Cancelled、Save Failed、Save Fallback Info、Save To Computer Fallback。
+- `test/services/test_webui_works_save.py`：新增 3 条回归测试，验证按钮替换、
+  helper 复制成功、降级下载按钮出现。
+- `docs/文案与视频片段匹配产品方案.md`：新增产品经理方案文档，覆盖
+  时长不匹配策略、选择前后引导约束、完整交互流程、崩溃恢复机制、
+  边界情况与 KPI。
+
+### 数据现状
+按用户提供的测试库信息连接后，库 `inzir_video` 当前为空（SHOW TABLES
+返回 0 张表）。产品方案基于现有代码暴露的业务实体推断；落地时可根据
+实际建表结构映射字段。
+
+### 验证
+- 新增 3 条测试全部通过；全量 `test/services/` 回归 1390 passed。
+- 打包 App 已同步 `webui/Main.py` 与 13 个 i18n 文件，冒烟通过；
+  agent-browser 实测确认「我的作品」页「保存到电脑」按钮已改为普通按钮。
