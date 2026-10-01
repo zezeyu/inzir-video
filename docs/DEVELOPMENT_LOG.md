@@ -1290,3 +1290,74 @@ general。改为 `re.search(r"\b(general|renovation|enterprise|knowledge)\b")`
 ### 验证
 新增 `test_webui_reasoning_logic.py` 2 条 + `test_industry_inference.py`
 1 条；全量见提交记录。
+
+---
+
+## 2026-10-01（第十五批）：克隆服务一键引导配置弹窗 + 计费自付原则落进产品
+
+### 产品决策
+付费模型与技能一律由客户自己的账号承担（用户 2026-10-01 明确）。VoxCPM
+云服务走客户在面壁智能开放平台（platform.modelbest.cn，手机号注册，注册
+送 100 积分）自己的 API Key，按量计费、客户自行充值；VoxCPM 模型本身
+Apache-2.0 开源，客户可自行部署完全免费。本软件不代收代付。
+
+### 修改
+- `webui/Main.py`
+  - 新增 `_apply_voxcpm_setup()`（必填校验 + base_url 空值回退默认）与
+    `@st.dialog _render_voxcpm_setup_dialog()`：三步引导（注册 → 控制台
+    建 Key 充值 → 粘贴保存）、平台直达链接（st.page_link）、计费自付
+    说明（st.info）、API Key / 模型 ID / 高级接口地址输入、保存成功走
+    `_flash` 反馈（跨重跑不被吞）。
+  - 克隆面板凭证缺失时：警告下方出现「一键配置克隆服务」按钮直接打开
+    弹窗，不再让用户去设置页里翻。
+- `webui/i18n/*.json`（13 语言）：新增 Clone Voice Setup 系列 15 个 key。
+- 新增 `test/services/test_webui_clone_voice_setup.py`（2 条）：凭证保存
+  校验（必填缺失不落盘、base_url 回退默认）；缺凭证时面板必须出现
+  一键配置入口与计费说明。
+
+### 测试工程修复（streamlit-tour 导入陷阱）
+`webui/Main.py` 顶部 `from streamlit_tour import Tour` 在纯 pytest 环境
+（无 Streamlit 运行时）直接 import 会报组件声明错误——此前
+`test_webui_reasoning_logic.py` 靠执行顺序碰巧通过（同进程先有 AppTest
+装载过 Main）。修复：需要直接引用模块函数的测试先经 AppTest 装载
+（模块进入 sys.modules）再 import，顺序无关。
+
+---
+
+## 2026-10-01（第十七批）：侧边栏「音色选择」页面 + 配音音色全局同步
+
+### 需求
+用户要求新增独立音色选择页：侧边栏入口、可浏览并选中音色；视频生成
+流程未主动选择时自动采用全局已选音色；选中状态全局同步；页面风格与
+现有侧边栏页面一致。前期已做过放置位置与 TTS 选型分析（结论：VoxCPM
+主干 + Chatterbox 本地自托管备选），本期按用户新需求改为侧边栏整页。
+
+### 修改
+- `webui/Main.py`
+  - 侧边栏新增第七个入口「音色选择」（`nav_voices_button`），与
+    首页/做视频/我的店铺同一视觉体系；
+  - 新增 `_render_voices_page()`：按当前全局 `tts_server` 加载 Provider
+    音色目录（复用 `voice.py` 目录函数），`inzir-store-card` 同款卡片
+    网格，Azure 支持语言筛选（zh-CN/en-US 等）与关键词搜索，MiniMax
+    目录首次进入提供刷新加载入口；
+  - 新增 `_apply_global_voice_selection()`：选中音色写入
+    `config.ui["tts_server"/"voice_name"]`，并预写创作第五步两个下拉框
+    的会话键（`tts_server_select_*`、`speech_synthesis_select_*`），
+    保证同一运行周期两条路径读到一致音色；
+  - `voices_page_last_known_server` 会话标记：服务在其它页面被修改后，
+    回到音色选择页自动跟随全局配置；
+  - 提取 `TTS_SERVER_OPTIONS/TTS_SERVER_LABELS` 常量，统一做视频第五步
+    与音色选择页的配音服务列表，消除两处配置漂移。
+- `webui/i18n/*.json`（13 语言）：新增音色选择页 15 个 key（Nav Voices
+  系列）。
+- 新增 `test/services/test_webui_voices_page.py`（5 条 AppTest）：页面
+  渲染、选中同步到创作流程、跨页面默认音色、服务切换跟随、搜索过滤。
+
+### 验证
+新增 5 条 AppTest 全部通过；全量回归 1364 passed、17 skipped、
+12917 subtests passed。打包 App 已同步 Main.py + 13 个 i18n 文件，
+真机验证侧边栏入口、页面布局、第五步配音服务显示一致。
+
+### 已知限制
+- 音色卡片尚无试听按钮（试听基础设施已具备，待接入）；
+- 克隆音色（VoxCPM 参考音频）未在页面呈现为「我的声音」分区。

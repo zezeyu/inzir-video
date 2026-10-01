@@ -99,6 +99,14 @@ def test_shop_card_industry_badge_classifies_once_across_reruns(
 
 def test_profile_draft_discards_junk_placeholder_values(tmp_path, monkeypatch):
     """模型返回占位话术（信息不足等）时不得写入档案字段。"""
+    monkeypatch.setenv(
+        "INZIR_LOCAL_LIBRARY_PATH", str(tmp_path / "library.db")
+    )
+
+    # streamlit-tour 组件只能在 Streamlit 运行时注册：先经 AppTest 装载
+    # webui.Main（进入 sys.modules），之后才能直接引用模块函数，
+    # 否则 import 直接报组件声明错误。
+    _with_app(tmp_path, lambda app: None)
     from webui import Main as webui_main
 
     # 全部字段都是占位话术：整体放弃，返回 None。
