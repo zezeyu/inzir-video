@@ -1762,4 +1762,62 @@ Apache-2.0 开源，客户可自行部署完全免费。本软件不代收代付
 
 ### 验证
 
-- 相关用例 68 passed；全量回归与打包 App 实机验收见下。
+- 相关用例 68 passed；全量回归 **1452 passed / 17 skipped / 15447 subtests**，
+  打包 App 已同步 + 重签名 + 8501 实测通过，详见第二十七批。
+
+## 2026-10-05（第二十七批）：生成中全屏 Loading + 交接收尾
+
+### 需求
+
+1. 生成期间不向客户暴露技术日志，改为整屏 loading（对齐剪映/罗根式「智能剪辑
+   58%」观感）；技术日志只在任务结束后以折叠形式保留供排查。
+2. 结算交接：把工作区里未提交的全屏 Loading + P2 智能决策落库，跑通全量回归、
+   同步打包 App、补齐跨智能体交接文档。
+
+### 修改
+
+- `webui/styles.css`：新增 `.inzir-loading-overlay` 一族——fixed 全屏磨砂
+  （backdrop-filter blur 20px + 呼吸光晕）、白玻璃面板、顶部 6 阶段步骤条
+  （已完成打勾/当前扩散光圈/未开始留白）、30px 标题、76px tabular-nums 百分比、
+  蓝渐变进度条 + 高光扫过、底部「请勿关闭页面」；含 ≤768px 响应式；全部走
+  `:root --inz-*` 令牌，无裸值。
+- `webui/Main.py`：新增 `_render_fullscreen_loading(task, task_id)`；
+  `_render_generation_task_snapshot` 的 PROCESSING 分支改为全屏 loading，
+  生成期间不再渲染 `_render_generation_logs`（`not task` 窗口期同样不显示日志）；
+  遮罩右下角「后台运行」逃生按钮（z-index 提到遮罩之上），点击写入
+  `GENERATION_OVERLAY_MINIMIZED_KEY` 后回落卡片内联进度。
+- `webui/i18n/zh.json` / `en.json`：各新增 13 词条（标题/执行中/三种阶段状态/
+  6 条阶段说明/底部提示/后台运行），其余 11 语言回落英文。
+
+### 设计决策记录
+
+- 动画实现关键约束（实测结论）：进度 Fragment 每 0.5s 轮询，用
+  `dataset.probe='kept'` + `getAnimations().currentTime` 探针验证，HTML 字符串
+  不变时 React 不重建 DOM（probe 保持、动画连续 12s 未重启）→ 动画不闪；
+  因此所有动画起点都设为「不可见状态」，重建时表现为一次新的自然循环。
+- 完成态打勾保持品牌蓝而非剪映绿：与整套设计令牌统一，单点可改。
+- `Main.py:3572` 调用 `_toast_quick_submission_feedback()`（定义在 7700 行）
+  判定为**安全**：真实脚本流中所有 `def` 均先于底部 `_render_application`
+  执行；此前回归报 NameError 是测试抽取单函数执行的假阳性，测试侧在该用例
+  命名空间补 stub 即可，生产代码不动。
+
+### 验证
+
+- 全量回归（独占环境，App 已退出）：**1452 passed / 17 skipped / 15447 subtests**，
+  3m54s，无新增失败；`test_completed_task_actions_redo_resubmits_with_edited_script`
+  通过。
+- 打包 App：资源与仓库逐文件 `cmp` 一致（上一会话已拷贝但**未重签名**，本次
+  补 `codesign --force --deep --sign -` 并校验通过，排除 TCC 权限退化风险）；
+  重启 8501 实测——首页「两步就好」、做视频页快速通道决策行输入「抖音爆款：
+  装修公司免费量房 三天出效果图」后自动变为「企业宣传 · 轻快活力 · 晓晓女声 ·
+  自己的素材 69 条 · **抖音 · 竖屏**」，两步路由条与 Step A 风格 chips 均正确
+  （截图 `/tmp/app-p2-quick-decision.png`）。
+- 重签名后首次启动会重新走一次冷启动初始化（约 165s，日志出现
+  `Running init_log()`），属预期，非故障。
+
+### 教训
+
+- **同步文件 ≠ 完成同步**：拷贝后必须重签名并 `codesign --verify`，否则
+  App 能跑但 TCC 权限已失效，症状（封面全部变纯色块）会延后爆发。
+- 交接前顺手核对工作区：上一会话遗留的「未同步 App」结论已过时（文件其实
+  已拷入），核对方式是对关键文件 `cmp` + 查签名，而不是只读记忆。

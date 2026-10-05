@@ -38,12 +38,28 @@
 > - `07fce93` 品牌净化（去上游推广链接）
 > - `6b7a2c5` 精细模式简化 R1
 > - `c45e8e8` 精细模式简化 R2
+> - `de6b174` 全屏 Loading 遮罩 + P2 智能决策（含 style_inference / title_tags 新服务）
 
-## 4. 接下来可选的推进项（优先级由上到下，但取决于用户拍板）
+## 3.1 交接时的实际落地状态（2026-10-05 18:xx 核对，可直接采信）
 
-1. **R3 默认值贯通**（P2 已完成）：精细模式各控件初值全部来自自动决策引擎
-   （风格推断/画幅建议已就绪，见 `docs/一键全自动模式改造方案.md` P2 实施记录），
-   含用户上次选择记忆；"改文案重做"闭环与快速通道共用。
+| 项目 | 状态 | 证据 |
+|---|---|---|
+| 源码工作区 | **干净**，无未提交改动（`git status --short` 为空） | 全部落在 `de6b174` |
+| 全量回归 | **1452 passed / 17 skipped / 15447 subtests**（3m54s，独占环境） | R2 基线 1415 → 新增 37 个 P2 用例 |
+| 打包 App | **已同步 + 已重签名**（`codesign --verify --deep --strict` 通过） | 资源与仓库逐文件 `cmp` 一致 |
+| App 实测（8501） | 首页「两步就好」、做视频页快速通道决策行含 **抖音 · 竖屏** 标签、两步路由条、Step A 风格 chips | 截图 `/tmp/app-p2-quick-decision.png` |
+| 遗留缺陷 | **NameError 隐患已排除**：`Main.py:3572` 调 `_toast_quick_submission_feedback()`（定义在 7700 行）在真实脚本流中安全（所有 `def` 先于底部 `_render_application` 执行），测试侧已在该用例命名空间补 stub | `test_completed_task_actions_redo_resubmits_with_edited_script` 通过 |
+
+> 历史坑：这个 NameError 是**测试抽取单函数执行**（`_exec_webui_function` 只 exec 一个函数体）造成的假阳性，
+> 不是生产缺陷。判断此类问题先看调用链是否真的早于定义执行，别急着搬函数。
+
+## 4. 接下来可选的推进项（优先级由上到下）
+
+1. **R3 默认值贯通**（**下一个就该做这个**，P2 已把原料备齐）：精细模式各控件初值
+   全部来自自动决策引擎（风格推断 `style_inference` / 画幅建议
+   `quick_publish.detect_aspect_hint` 已就绪，见 `docs/一键全自动模式改造方案.md`
+   P2 实施记录），含用户上次选择记忆；"改文案重做"闭环与快速通道共用同一决策源。
+   方案细节见 `docs/精细模式简化改造方案.md` R3 章节。
 2. **P3 质量闭环**：违禁词预检 + 自动改写、素材不足换词重搜、轻反馈一键重做。
 3. **卡点剪辑**：BGM 节拍检测 + 素材切换对齐节拍。需要引入音频分析库
    （重量级依赖，须先确认技术选型：librosa vs 自研轻量 onset 检测）。
@@ -71,7 +87,7 @@
 - **任务管线**：`app/services/task.py`
 - **脚本生成/精写**：`app/services/llm.py`（`polish_script`）
 - **视频参数模型**：`app/models/schema.py`
-- **测试回归**：`test/`（全部 1414 passed）
+- **测试回归**：`test/`（当前基线 **1452 passed / 17 skipped**，3m54s，必须独占环境）
 - **打包 App 同步**：`/Applications/引知智影.app/Contents/Resources`，
   任何热更新后必须 `codesign --force --deep --sign -` 重签名。
 
@@ -80,8 +96,9 @@
 - **文档先行**：改动前先更新方案/日志/本文件，改完再补实现记录。
 - **小步提交**：每个逻辑变更单独 commit，message 中英文混合、动词开头，
   写明影响面。
-- **测试必须绿**：提交前跑 `.venv/bin/python -m pytest test/ -q`，
-  基线 1414 passed / 17 skipped。
+- **测试必须绿**：提交前跑 `uv run pytest test/ -q`（本机 uv 环境，或
+  `.venv/bin/python -m pytest test/ -q`），基线 **1452 passed / 17 skipped**；
+  跑之前必须退出打包 App，否则会拖到 30 分钟以上并产生假失败。
 - **打包 App 同步验证**：WebUI 或 app/services 改动后，使用
   `~/.workbuddy/skills/inzir-app-sync-verify` 技能把资源同步到
   `/Applications/引知智影.app`，重签名，重启 8501 实测。
@@ -113,3 +130,57 @@
 
 每次完成用户交付后，最后一个动作必须是：检查并更新本文档 + README 引用 +
 DEVELOPMENT_LOG 批次记录。如果某个阻塞项有进展，必须同步到本文档第 5 节。
+
+## 10. 给下一个智能体的开工指令（复制即用）
+
+> 用法：新开一个会话，把下面整段（或按需裁剪）原样发给智能体即可。它自带
+> 上下文，不需要你再复述项目背景。
+
+```text
+继续开发 /Users/heze/github/inzir-video（引知智影，macOS 桌面客户端，Streamlit 单体 WebUI）。
+
+第一步先建立上下文，别急着写代码：
+1. 读 docs/AGENT_HANDOFF.md —— 项目状态、阻塞项、开发约定、常见陷阱都在里面，
+   尤其第 3.1 节（交接时的实际落地状态）和第 10 节（本指令）。
+2. 读 docs/一键全自动模式改造方案.md 的「P2 实施记录」和 docs/精细模式简化改造方案.md，
+   了解快速通道 + 两步流程的设计意图。
+3. git log --oneline -5 与 git status 确认工作区状态（交接时干净，HEAD=de6b174）。
+
+本次任务：**R3 默认值贯通**（做法见 docs/精细模式简化改造方案.md R3 章节）。
+目标：精细模式各控件的初值全部由自动决策引擎给出（风格/画幅/音色/字幕预设/素材源），
+并记住用户上一次的选择；"改文案重做"闭环与快速通道共用同一决策源。
+可复用已有能力：app/services/style_inference.py（风格推断）、
+app/services/quick_publish.py 的 detect_aspect_hint / detect_platform_hint（画幅）、
+app/services/title_tags.py（标题标签）。
+
+硬性纪律（违反会返工）：
+- 全量回归必须独占环境：先退出打包 App（kill 三件套）再跑 uv run pytest test/ -q；
+  当前基线 1452 passed / 17 skipped，任何新增失败都要查清是本次引入还是存量。
+- 改完 WebUI 或 app/services 后，用 ~/.workbuddy/skills/inzir-app-sync-verify 技能
+  把资源同步进 /Applications/引知智影.app、**重签名**、重启 8501 实测；
+  不重签名会毁掉 TCC 权限（素材封面全变色块）。
+- 界面文案不准出现「五步」这类过时表述，也不准出现 JSON/API/Token/TTS/渲染/参数
+  等程序员词汇；改流程后 grep 全量界面文案里的步骤数。
+- 小步提交，动词开头的中文 commit message，写明影响面；文档先行（改前更新方案/日志/交接文档）。
+- 测样式/串页问题要验「内容归属」，不能只断言控件存在。
+- 不要删除 .workbuddy 文件夹。
+
+完成后：更新 docs/DEVELOPMENT_LOG.md 批次记录 + docs/AGENT_HANDOFF.md 第 3/3.1/4 节，
+把新 commit hash 和回归数字写进去，再向用户汇报。
+```
+
+## 11. 本会话自主决策记录（接手者请勿反复翻烧饼）
+
+以下决策已由产品负责人授权自主拍板，除非用户明确要求改，否则保持不变：
+
+| 决策 | 结论 | 理由 |
+|---|---|---|
+| 字幕模板卡片 | **删除**，只保留 R1 的样式预设位（唯一入口，含 `custom` 哨兵值） | 与预设位是同一状态的两个 UI，同屏会互相覆盖 |
+| 配音风格模板 | 放「高级配音设置」折叠区顶部（widget key 原样保留） | 属偶用-专业项，不占主流程决策点 |
+| `create_step` | 收窄取值域（兼容旧值 1~4→Step A、5→Step B），不改键名 | 任务恢复/快速通道/既有测试零破坏 |
+| 跳转按钮 + 4 个失效渲染函数 | 删除（编辑框与生成按钮同屏后跳转失去意义） | 避免死代码 |
+| 4 条过时文案（"五步"/"五个小步骤"/"第五步"） | 修正为两步表述 | 超出方案文档范围，按一致性标准补齐 |
+| 完成态打勾颜色 | **保持品牌蓝**（`--inz-*` 令牌），不用剪映绿 | 与整套设计令牌统一；单点改动即可切绿，用户若要再说 |
+| `Main.py:3572` 的 `_toast_quick_submission_feedback()` 调用 | **保留**（不删、不上移函数） | 它是素材降级 toast 的功能组成部分；真实脚本流无 NameError 风险 |
+| 卡点剪辑 | **未做** | 需引入音频分析依赖（librosa/自研 onset），属独立工程，待技术选型确认 |
+
