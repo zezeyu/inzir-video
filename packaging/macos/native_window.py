@@ -123,6 +123,15 @@ def _start_debug_server(get_window, port: int = 8519) -> None:
 
 def main() -> int:
     log(f"启动 url={URL}")
+    # 菜单栏应用名取自进程名：在 AppKit 初始化前先把进程名定成产品名
+    # （晚于 NSApplication 初始化设置就不生效），兜底旧包里二进制还叫
+    # python3 的情况
+    try:
+        from Foundation import NSProcessInfo
+
+        NSProcessInfo.processInfo().setProcessName_(APP_TITLE)
+    except Exception:
+        pass
     try:
         import webview
     except Exception:

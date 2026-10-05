@@ -2033,3 +2033,66 @@ Apache-2.0 开源，客户可自行部署完全免费。本软件不代收代付
 - 测试与设计脱节时**先改测试再改代码要谨慎**：本次唯一失败用例断言的是「种子写
   preset」这一已被推翻的设计，属过时断言，改测试是正确处置；但前提是设计变更本身
   已由实测证据支撑（用户设置被覆盖）。
+
+---
+
+## 2026-10-06（第三十一批）：Dock/菜单栏显示「python3」修复——窗口进程以产品名运行
+
+### 需求
+
+用户截图反馈：App 的 Dock 名称显示 `python3.11`、菜单栏应用名显示 `python3`，
+而不是「引知智影」。要求桌面软件在系统各处都以中文产品名出现。
+
+### 修改的主要模块
+
+- `packaging/macos/build_bundle.sh`：构建时把 Python 运行时的真实二进制
+  （原 `python3.11`）改名为产品名 `引知智影`，`python`/`python3`/`python3.11`
+  重建为指向它的符号链接（pip、smoke check 等照常工作）。
+- `packaging/macos/bundle_launcher.template.sh`：`PYTHON_BIN` 直接指向产品名
+  二进制（缺失时回退 `python3` 兼容旧包）。
+- `packaging/macos/native_window.py`：AppKit 初始化前
+  `NSProcessInfo.setProcessName_(APP_TITLE)` 兜底旧包进程名。
+- 已安装的 `/Applications/引知智影.app` 就地执行同样改造 + ad-hoc 重签名。
+
+### 根因
+
+原生窗口（pywebview）跑在 .app 内置的 `runtime/bin/python3.11` 解释器进程里。
+该解释器位于 `Contents/Resources`（不是 `Contents/MacOS`），不带 .app 身份，
+macOS 只能回退到裸文件名：Dock 取可执行文件名 `python3.11`，菜单栏取启动名
+（`python3` 符号链接）去扩展名 `python3`。`Info.plist` 的
+`CFBundleName=引知智影` 只命名 applet 壳进程，而它 `do shell script … &`
+后台拉起 launcher 后立即退出，根本不拥有窗口。故改 plist 无效，必须让窗口
+进程自身的文件名/进程名就是产品名。
+
+### 用户可见结果
+
+Dock 图标下方、菜单栏应用菜单、窗口归属全部显示「引知智影」；WebKit 子进程
+（Networking/GPU/WebContent）也挂名「引知智影 …」。系统设置里的权限条目不再
+出现莫名其妙的 python3.11。注意：二进制身份变了，之前授予 python3.11 的
+「文件与文件夹」权限需要重新授权一次（素材导入时系统会重新弹窗）。
+
+### 验证
+
+- 已安装 App 重签名 `codesign --verify --deep --strict` 通过，重启后服务
+  `HTTP 200`。
+- 进程实测：`ps` 显示窗口与服务均由 `runtime/bin/引知智影` 启动。
+- 系统级实测（包内 pyobjc，无需辅助功能权限）：CGWindowList 窗口归属名
+  `引知智影`（pid 42377）；`lsappinfo info` → `LSDisplayName="引知智影"`，
+  这正是 Dock 与菜单栏渲染所用的登记名。
+- 测试面：`test/` 无任何用例引用 packaging/macos（grep 0 命中），本批不触及
+  测试面。全量门禁当次运行 106 failed / 1415 passed / 17 skipped——失败全部
+  落在 `test_webui_works_save/works_library/task` 等与**并行进行中的另一批次**
+  （未提交的 Main.py/output_templates/task/video/i18n 等 21 个文件改动）相关的
+  用例，同一条用例单独运行通过；与本批无关，留待该批次自己收口。
+
+### 已知限制及下一步
+
+- 下次全量出包（`build_bundle.sh`）自动包含本改造，无需手动步骤。
+- 若菜单栏在极旧包上仍显示 python3，属 setProcessName 兜底未覆盖场景，
+  重新出包即可。
+- 分发包如带旧签名/隔离属性，客户机首次仍需右键打开。
+
+### 文档同步
+
+- 本条开发日志；skill `inzir-video-development` 的
+  `references/macos-packaging.md` 增补「进程名即产品名」构建铁律与坑位记录。

@@ -38,6 +38,18 @@ fi
 log "复制 Python 运行时（python-build-standalone）..."
 cp -R "$UV_PY_SRC" "$STAGE/runtime"
 
+# 窗口进程必须以产品名运行：macOS 的 Dock 名与菜单栏应用名取自 python
+# 二进制的文件名（不带 .app 身份时只能回退到裸文件名，曾显示 python3.11 /
+# python3）。把真实二进制改名为产品名，python/python3/python3.11 保留为
+# 指向它的符号链接（pip、smoke check 等照常工作），启动器直接调产品名。
+PY_REAL="$(readlink "$STAGE/runtime/bin/python3" 2>/dev/null || true)"
+PY_REAL="${PY_REAL:-python3.11}"
+mv "$STAGE/runtime/bin/$PY_REAL" "$STAGE/runtime/bin/$APP_NAME"
+for name in "$PY_REAL" python python3 python3.11; do
+  [ -e "$STAGE/runtime/bin/$name" ] || [ -L "$STAGE/runtime/bin/$name" ] || continue
+  ln -sfn "$APP_NAME" "$STAGE/runtime/bin/$name"
+done
+
 # 2) 静态 FFmpeg
 if [ ! -f "$CACHE_DIR/ffmpeg.zip" ]; then
   log "下载静态 FFmpeg..."

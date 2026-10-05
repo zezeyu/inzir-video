@@ -2,7 +2,10 @@
 # 引知智影 自包含启动器（销售版）：使用 .app 内置 Python 与 FFmpeg，
 # 用户数据写入 ~/Documents/引知智影。不显示终端窗口。
 STAGE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # 自动定位 .app 内的 Resources 目录，装到哪里都能用
-PYTHON_BIN="$STAGE/runtime/bin/python3"
+# 必须以产品名的二进制启动（菜单栏/Dock 显示的就是进程名）；
+# 缺失时回退 python3（旧包兼容）。
+PYTHON_BIN="$STAGE/runtime/bin/引知智影"
+[ -x "$PYTHON_BIN" ] || PYTHON_BIN="$STAGE/runtime/bin/python3"
 APP_BIN_DIR="$STAGE/bin"
 LOG_DIR="$HOME/Library/Logs"
 LOG_FILE="$LOG_DIR/inzir-video.log"
