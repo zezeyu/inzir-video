@@ -1774,3 +1774,71 @@ div[class*="st-key-generation_overlay_minimize_"] button:hover {
         transform: translateX(50%);
     }
 }
+
+/* ===== 2026-10-05 做视频页模式 Tab（一键自动剪辑 / 精细模式） ===== */
+/* 用分段控件当 Tab 条：整行等分、选中态走品牌色下划线，比默认药丸更像
+   标签页；非激活面板由 _hide_inactive_create_mode 的样式折叠。 */
+div[class*="st-key-create_mode_tabs"] {
+    margin: 2px 0 18px !important;
+    width: 100% !important;
+}
+/* 分段控件默认按内容收缩（实测整条只有 210px），会让「一键自动剪辑」被截成
+   「一键自动…」。Streamlit 给 radiogroup 设了 max-width:fit-content，只写
+   width:100% 会被夹回内容宽度，必须同时放开 max-width；整条链拉满宽后，
+   两个 Tab 各占一半（按钮本身已有 flex:1 1 0）。 */
+div[class*="st-key-create_mode_tabs"],
+div[class*="st-key-create_mode_tabs"] [data-testid="stButtonGroup"],
+div[class*="st-key-create_mode_tabs"] [data-testid="stButtonGroup"] > div,
+div[class*="st-key-create_mode_tabs"] [role="radiogroup"] {
+    width: 100% !important;
+    max-width: none !important;
+}
+div[class*="st-key-create_mode_tabs"] [data-testid="stSegmentedControl"] {
+    background: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    border-bottom: 1px solid var(--inz-border) !important;
+}
+div[class*="st-key-create_mode_tabs"] [role="radiogroup"] {
+    gap: 4px !important;
+    flex-wrap: nowrap !important;
+}
+div[class*="st-key-create_mode_tabs"] [role="radiogroup"] > button {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 46px !important;
+    border: 0 !important;
+    border-bottom: 2.5px solid transparent !important;
+    border-radius: 10px 10px 0 0 !important;
+    background: transparent !important;
+    color: var(--inz-ink-3) !important;
+    font-size: 0.98rem !important;
+    font-weight: 600 !important;
+    transition: color var(--inz-dur) var(--inz-ease),
+        border-color var(--inz-dur) var(--inz-ease),
+        background var(--inz-dur) var(--inz-ease) !important;
+}
+div[class*="st-key-create_mode_tabs"] [role="radiogroup"] > button p {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}
+div[class*="st-key-create_mode_tabs"] [role="radiogroup"] > button:hover {
+    background: var(--inz-primary-soft) !important;
+    color: var(--inz-primary) !important;
+}
+div[class*="st-key-create_mode_tabs"]
+    [role="radiogroup"]
+    > button[aria-checked="true"] {
+    background: var(--inz-primary-soft) !important;
+    border-bottom-color: var(--inz-primary) !important;
+    color: var(--inz-primary) !important;
+}
+
+@media (max-width: 480px) {
+    div[class*="st-key-create_mode_tabs"] [role="radiogroup"] > button {
+        height: 42px !important;
+        font-size: 0.9rem !important;
+    }
+}

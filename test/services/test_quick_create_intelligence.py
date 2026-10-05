@@ -1,7 +1,7 @@
 """快速通道智能决策（P2）WebUI 层测试。
 
 用 AST 抽取 Main.py 中的纯决策函数执行：风格推断缓存、画幅平台
-建议、素材源降级。不启动 Streamlit 运行时。
+建议、素材源降级、模式 Tab 切换与「换一批」轮换。不启动 Streamlit 运行时。
 """
 
 import ast
@@ -30,6 +30,34 @@ def _exec_webui_function(name: str, namespace: dict):
     exec(compile(module, str(WEBUI_MAIN), "exec"), namespace)
 
 
+def _exec_webui_functions(names, namespace: dict):
+    """一次抽取多个函数：带内部依赖的函数组（决策 + 轮换辅助）一起执行。"""
+    tree = ast.parse(WEBUI_MAIN.read_text(encoding="utf-8"))
+    wanted = set(names)
+    functions = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name in wanted
+    ]
+    assert {fn.name for fn in functions} == wanted, "Main.py 里的函数被重命名了"
+    module = ast.fix_missing_locations(
+        ast.Module(body=functions, type_ignores=[])
+    )
+    exec(compile(module, str(WEBUI_MAIN), "exec"), namespace)
+
+
+def _webui_module_constant(name: str):
+    """读取 Main.py 顶层的简单常量赋值（字典/字符串/元组）。"""
+    tree = ast.parse(WEBUI_MAIN.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name
+            for target in node.targets
+        ):
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"Main.py 顶层常量不存在：{name}")
+
+
 class _FakeSessionState(dict):
     """模拟 st.session_state：dict 本身即可。"""
 
@@ -38,6 +66,46 @@ def _fake_st(session=None):
     st = MagicMock()
     st.session_state = session if session is not None else _FakeSessionState()
     return st
+
+
+def _decision_namespace(
+    session,
+    stock_sources=(),
+    voices=("zh-female",),
+    industry="general",
+    style="professional",
+):
+    """构造决策函数的执行命名空间（外部依赖全部替换为可控桩）。"""
+    namespace = {
+        "st": _fake_st(session),
+        "industry_inference": SimpleNamespace(
+            infer_industry_template=lambda text: industry
+        ),
+        "quick_publish": quick_publish,
+        "style_inference": style_inference,
+        "VideoAspect": VideoAspect,
+        "config": SimpleNamespace(app={}),
+        "voice": SimpleNamespace(get_all_azure_voices=lambda: list(voices)),
+        "FREE_TTS_FALLBACK_VOICE": "zh-free-fallback",
+        "QUICK_CREATE_VOICE_CANDIDATES": _webui_module_constant(
+            "QUICK_CREATE_VOICE_CANDIDATES"
+        ),
+        "_available_creation_assets": lambda: [],
+        "_selected_merchant_profile": lambda: None,
+        "_default_free_voice_for_language": lambda: "zh-female",
+        "_infer_quick_creation_style": lambda subject: style,
+        "_quick_mode_stock_sources": lambda: list(stock_sources),
+    }
+    _exec_webui_functions(
+        (
+            "_quick_mode_decision",
+            "_quick_decision_rotation",
+            "_rotate_quick_choice",
+            "_quick_free_voice_candidates",
+        ),
+        namespace,
+    )
+    return namespace
 
 
 def test_infer_quick_creation_style_prefers_keyword_hits(monkeypatch):
@@ -82,21 +150,9 @@ def test_quick_mode_decision_follows_landscape_hint():
     session = _FakeSessionState(
         {"quick_create_subject": "做一条横屏品牌宣传片", "creation_style": "cinematic"}
     )
-    namespace = {
-        "st": _fake_st(session),
-        "industry_inference": SimpleNamespace(
-            infer_industry_template=lambda text: "general"
-        ),
-        "quick_publish": quick_publish,
-        "style_inference": style_inference,
-        "VideoAspect": VideoAspect,
-        "_available_creation_assets": lambda: [],
-        "_quick_mode_stock_source": lambda: "pexels",
-        "_selected_merchant_profile": lambda: None,
-        "_default_free_voice_for_language": lambda: "zh-female",
-        "_infer_quick_creation_style": lambda subject: "cinematic",
-    }
-    _exec_webui_function("_quick_mode_decision", namespace)
+    namespace = _decision_namespace(
+        session, stock_sources=("pexels",), style="cinematic"
+    )
     decision = namespace["_quick_mode_decision"]()
 
     assert decision["video_aspect"] == VideoAspect.landscape.value
@@ -107,21 +163,9 @@ def test_quick_mode_decision_follows_landscape_hint():
 
 def test_quick_mode_decision_portrait_hint_with_platform():
     session = _FakeSessionState({"quick_create_subject": "抖音装修案例视频"})
-    namespace = {
-        "st": _fake_st(session),
-        "industry_inference": SimpleNamespace(
-            infer_industry_template=lambda text: "renovation"
-        ),
-        "quick_publish": quick_publish,
-        "style_inference": style_inference,
-        "VideoAspect": VideoAspect,
-        "_available_creation_assets": lambda: [],
-        "_quick_mode_stock_source": lambda: "",
-        "_selected_merchant_profile": lambda: None,
-        "_default_free_voice_for_language": lambda: "zh-female",
-        "_infer_quick_creation_style": lambda subject: "professional",
-    }
-    _exec_webui_function("_quick_mode_decision", namespace)
+    namespace = _decision_namespace(
+        session, stock_sources=(), industry="renovation"
+    )
     decision = namespace["_quick_mode_decision"]()
 
     assert decision["video_aspect"] == VideoAspect.portrait.value
@@ -174,3 +218,336 @@ def test_degrade_quick_local_source_ignores_non_local_sources():
 
     assert namespace["_degrade_quick_local_source"](params, []) == ""
     assert params.video_source == "pexels"
+
+
+# ---------------------------------------------------------------------------
+# 「换一批」轮换：点击后展示内容必须真的换一组（原实现只 rerun，等于没反应）
+# ---------------------------------------------------------------------------
+
+
+def test_decision_keeps_auto_pick_at_rotation_zero():
+    """轮换序号为 0 时全部取自动推断的首选，不能被轮换逻辑带偏。"""
+    session = _FakeSessionState(
+        {
+            "quick_create_subject": "开业促销活动",
+            "voice_name": "",  # 未显式选音色 → 走免费短名单
+            "ui_language": "zh-CN",
+        }
+    )
+    namespace = _decision_namespace(
+        session,
+        stock_sources=("pexels", "pixabay"),
+        voices=("zh-A", "zh-B", "zh-C"),
+        style="energetic",
+    )
+    decision = namespace["_quick_mode_decision"]()
+
+    assert decision["creation_style"] == "energetic"
+    assert decision["voice_name"] == "zh-A"
+    assert decision["video_source"] == "pexels"
+
+
+def test_decision_rotation_switches_style_voice_and_source():
+    """rotation=1 时风格/音色/素材源都要换到下一个候选。"""
+    session = _FakeSessionState(
+        {
+            "quick_create_subject": "开业促销活动",
+            "voice_name": "",
+            "ui_language": "zh-CN",
+        }
+    )
+    namespace = _decision_namespace(
+        session,
+        stock_sources=("pexels", "pixabay"),
+        voices=("zh-A", "zh-B", "zh-C"),
+        style="energetic",
+    )
+    session["quick_decision_rotation"] = 1
+    decision = namespace["_quick_mode_decision"]()
+
+    assert decision["creation_style"] != "energetic"
+    assert decision["creation_style"] in style_inference.STYLE_IDS
+    assert decision["voice_name"] == "zh-B"
+    assert decision["video_source"] == "pixabay"
+
+
+def test_decision_rotation_keeps_explicit_voice_choice():
+    """用户在音色页显式选过声音时，「换一批」不擅自改他的音色。"""
+    session = _FakeSessionState(
+        {
+            "quick_create_subject": "开业促销",
+            "voice_name": "my-voice",
+            "ui_language": "zh-CN",
+        }
+    )
+    namespace = _decision_namespace(
+        session, stock_sources=("pexels",), voices=("zh-A", "zh-B")
+    )
+    session["quick_decision_rotation"] = 1
+    assert namespace["_quick_mode_decision"]()["voice_name"] == "my-voice"
+
+
+def test_rotate_quick_choice_handles_empty_and_bad_rotation():
+    namespace = {}
+    _exec_webui_function("_rotate_quick_choice", namespace)
+    rotate = namespace["_rotate_quick_choice"]
+
+    assert rotate([], 3) == ""
+    assert rotate([None, ""], 3) == ""
+    assert rotate(["only"], 5) == "only"
+    assert rotate(["a", "b"], "bad") == "a"
+
+
+def test_reroll_quick_decision_bumps_rotation_and_clears_style_cache():
+    """「换一批」回调：推进轮换序号，并清掉当前主题的风格精判缓存。"""
+    session = _FakeSessionState(
+        {
+            "quick_create_subject": "主题A",
+            "quick_style_inference_cache": {"主题A": "warm", "主题B": "cinematic"},
+        }
+    )
+    namespace = {"st": _fake_st(session), "logger": MagicMock()}
+    _exec_webui_functions(
+        ("_reroll_quick_decision", "_quick_decision_rotation"), namespace
+    )
+    namespace["_reroll_quick_decision"]()
+
+    assert session["quick_decision_rotation"] == 1
+    assert session["quick_style_inference_cache"] == {"主题B": "cinematic"}
+
+    namespace["_reroll_quick_decision"]()
+    assert session["quick_decision_rotation"] == 2
+
+
+# ---------------------------------------------------------------------------
+# 「调整」：把一句话带进精细模式，并把页面切到精细模式 Tab
+# ---------------------------------------------------------------------------
+
+
+def test_switch_quick_card_to_fine_mode_sets_subject_step_and_tab(monkeypatch):
+    session = _FakeSessionState()
+    namespace = {
+        "st": _fake_st(session),
+        "localized_widget_key": lambda name: f"{name}_zh",
+        "CREATE_MODE_TAB_KEY": _webui_module_constant("CREATE_MODE_TAB_KEY"),
+        "CREATE_MODE_FINE": _webui_module_constant("CREATE_MODE_FINE"),
+    }
+    monkeypatch.setattr(
+        "streamlit.session_state", session, raising=False
+    )
+    _exec_webui_function("_switch_quick_card_to_fine_mode", namespace)
+    namespace["_switch_quick_card_to_fine_mode"]("  装修公司工地巡检  ")
+
+    assert session["video_subject"] == "装修公司工地巡检"
+    assert session["create_step"] == 1
+    assert session["create_mode_tabs_zh"] == "fine"
+
+
+def test_switch_quick_card_to_fine_mode_ignores_blank_subject():
+    session = _FakeSessionState({"video_subject": "原有主题"})
+    namespace = {
+        "st": _fake_st(session),
+        "localized_widget_key": lambda name: f"{name}_zh",
+        "CREATE_MODE_TAB_KEY": _webui_module_constant("CREATE_MODE_TAB_KEY"),
+        "CREATE_MODE_FINE": _webui_module_constant("CREATE_MODE_FINE"),
+    }
+    _exec_webui_function("_switch_quick_card_to_fine_mode", namespace)
+    namespace["_switch_quick_card_to_fine_mode"]("   ")
+
+    assert session["video_subject"] == "原有主题"
+    assert session["create_mode_tabs_zh"] == "fine"
+
+
+# ---------------------------------------------------------------------------
+# 模式 Tab：不用 st.tabs（服务端无法切换），改为面板 + 隐藏样式
+# ---------------------------------------------------------------------------
+
+
+def test_hide_inactive_create_mode_collapses_without_removing_from_layout():
+    """未激活面板必须「折叠但仍在布局里」。
+
+    回归：用 display:none 隐藏时列宽会被测成 0，切回该 Tab 时旧 DOM 先以
+    0 宽露出来（文字竖排、整页炸开），几秒后才恢复。
+    """
+    namespace = {
+        "st": _fake_st(),
+        "CREATE_MODE_QUICK": _webui_module_constant("CREATE_MODE_QUICK"),
+        "CREATE_MODE_FINE": _webui_module_constant("CREATE_MODE_FINE"),
+    }
+    _exec_webui_function("_hide_inactive_create_mode", namespace)
+
+    namespace["_hide_inactive_create_mode"](namespace["CREATE_MODE_QUICK"])
+    html = namespace["st"].markdown.call_args.args[0]
+    assert "st-key-create_mode_panel_fine" in html
+    assert "flex:0 0 0" in html
+    assert "height:0" in html
+    assert "visibility:hidden" in html
+    assert "display:none" not in html
+
+    namespace["st"].markdown.reset_mock()
+    namespace["_hide_inactive_create_mode"](namespace["CREATE_MODE_FINE"])
+    html = namespace["st"].markdown.call_args.args[0]
+    assert "st-key-create_mode_panel_quick" in html
+    assert "st-key-create_mode_panel_fine" not in html
+
+
+# ---------------------------------------------------------------------------
+# 页面渲染：决策行 HTML 不能被 Markdown 判成代码块而漏出 </div> 文本
+# ---------------------------------------------------------------------------
+
+
+class _FakeContainer:
+    def __init__(self, st):
+        self._st = st
+
+    def __enter__(self):
+        return self._st
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _markdown_html_blocks(fake_st):
+    return [
+        call.args[0]
+        for call in fake_st.markdown.call_args_list
+        if call.args and isinstance(call.args[0], str) and "<div" in call.args[0]
+    ]
+
+
+def _looks_like_markdown_codeblock(html: str) -> bool:
+    """HTML 里出现"空行 + 缩进的闭合标签"时，Markdown 会把它当代码块显示。"""
+    lines = html.splitlines()
+    for index, line in enumerate(lines[1:], start=1):
+        if line.strip() == "" and lines[index - 1].strip() == "":
+            continue
+        if line.startswith("    ") and line.strip().startswith("</"):
+            return True
+    return False
+
+
+def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
+    """回归：决策行曾因多行缩进 + 空行，把 </div> 当文本显示在页面上。"""
+    fake_st = MagicMock()
+    fake_st.session_state = _FakeSessionState(
+        {"last_generation_mode": "quick"}  # 快速任务在前台时才渲染进度
+    )
+    fake_st.container = lambda **kwargs: _FakeContainer(fake_st)
+    fake_st.text_area.return_value = ""
+    fake_st.columns = lambda spec: [_FakeContainer(fake_st) for _ in spec]
+    fake_st.button.return_value = False
+
+    namespace = {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "logger": MagicMock(),
+        "_active_create_mode": lambda: "quick",
+        "_quick_mode_decision": lambda: {
+            "industry_template": "general",
+            "creation_style": "professional",
+            "voice_name": "zh-female",
+            "video_source": "local",
+            "local_asset_count": 3,
+            "aspect_hint": "",
+            "platform_hint": "",
+        },
+        "_friendly_voice_label": lambda name: name,
+        "_QUICK_CREATE_INDUSTRY_LABELS": _webui_module_constant(
+            "_QUICK_CREATE_INDUSTRY_LABELS"
+        ),
+        "_QUICK_CREATE_STYLE_LABELS": _webui_module_constant(
+            "_QUICK_CREATE_STYLE_LABELS"
+        ),
+        "quick_publish": quick_publish,
+        "_submit_quick_generation": MagicMock(),
+        "_toast_quick_submission_feedback": MagicMock(),
+        "_render_current_generation_task": MagicMock(),
+        "_switch_quick_card_to_fine_mode": MagicMock(),
+        "_reroll_quick_decision": MagicMock(),
+    }
+    _exec_webui_function("_render_quick_create_card", namespace)
+    namespace["_render_quick_create_card"]()
+
+    blocks = _markdown_html_blocks(fake_st)
+    assert blocks, "快速通道卡片没有渲染任何 HTML"
+    for html in blocks:
+        assert html.count("<div") == html.count("</div>"), html
+        assert not _looks_like_markdown_codeblock(html), html
+    decision = next(html for html in blocks if "inzir-quick-decision" in html)
+    assert decision.count("<span") == decision.count("</span>")
+
+
+# ---------------------------------------------------------------------------
+# 同一任务的进度全页只能渲染一处：两个模式面板都会渲染（未激活的仅被样式
+# 隐藏），任一面板无条件渲染都会触发 StreamlitDuplicateElementKey 崩页。
+# ---------------------------------------------------------------------------
+
+
+def _card_namespace(session, current_task_renderer):
+    fake_st = MagicMock()
+    fake_st.session_state = session
+    fake_st.container = lambda **kwargs: _FakeContainer(fake_st)
+    fake_st.text_area.return_value = ""
+    fake_st.columns = lambda spec: [_FakeContainer(fake_st) for _ in spec]
+    fake_st.button.return_value = False
+    return {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "logger": MagicMock(),
+        "_quick_mode_decision": lambda: {
+            "industry_template": "general",
+            "creation_style": "professional",
+            "voice_name": "zh-female",
+            "video_source": "local",
+            "local_asset_count": 3,
+            "aspect_hint": "",
+            "platform_hint": "",
+        },
+        "_friendly_voice_label": lambda name: name,
+        "_QUICK_CREATE_INDUSTRY_LABELS": _webui_module_constant(
+            "_QUICK_CREATE_INDUSTRY_LABELS"
+        ),
+        "_QUICK_CREATE_STYLE_LABELS": _webui_module_constant(
+            "_QUICK_CREATE_STYLE_LABELS"
+        ),
+        "quick_publish": quick_publish,
+        "_submit_quick_generation": MagicMock(),
+        "_toast_quick_submission_feedback": MagicMock(),
+        "_render_current_generation_task": current_task_renderer,
+        "_switch_quick_card_to_fine_mode": MagicMock(),
+        "_reroll_quick_decision": MagicMock(),
+    }
+
+
+def test_quick_card_renders_task_progress_only_while_quick_tab_is_active():
+    renderer = MagicMock()
+    session = _FakeSessionState(
+        {"last_generation_mode": "quick", "current_generation_task_id": "task-1"}
+    )
+    namespace = _card_namespace(session, renderer)
+    namespace["_active_create_mode"] = lambda: "fine"
+    _exec_webui_function("_render_quick_create_card", namespace)
+    namespace["_render_quick_create_card"]()
+    renderer.assert_not_called()
+
+    namespace["_active_create_mode"] = lambda: "quick"
+    namespace["_render_quick_create_card"]()
+    renderer.assert_called_once()
+
+
+def test_active_create_mode_defaults_to_quick_and_reads_tab_state():
+    session = _FakeSessionState({"ui_language": "zh-CN"})
+    namespace = {
+        "st": _fake_st(session),
+        "localized_widget_key": lambda name: f"{name}_zh-CN",
+        "CREATE_MODE_QUICK": _webui_module_constant("CREATE_MODE_QUICK"),
+        "CREATE_MODE_FINE": _webui_module_constant("CREATE_MODE_FINE"),
+        "CREATE_MODE_TAB_KEY": _webui_module_constant("CREATE_MODE_TAB_KEY"),
+    }
+    _exec_webui_function("_active_create_mode", namespace)
+
+    assert namespace["_active_create_mode"]() == "quick"
+    session["create_mode_tabs_zh-CN"] = "fine"
+    assert namespace["_active_create_mode"]() == "fine"
+    session["create_mode_tabs_zh-CN"] = "bogus"
+    assert namespace["_active_create_mode"]() == "quick"

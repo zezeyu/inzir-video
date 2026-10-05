@@ -3266,6 +3266,8 @@ def render_onboarding_tour():
                 f.write("done")
         except Exception:
             pass
+    # 三个入口都落在默认展示的「一键自动剪辑」面板上：精细模式面板在
+    # Tab 未选中时是隐藏的，引导不能指向看不见的元素。
     steps = [
         Tour.bind(
             "open_settings_dialog_button",
@@ -3275,14 +3277,14 @@ def render_onboarding_tour():
             align="start",
         ),
         Tour.bind(
-            "main_settings_grid",
+            "quick_create_card",
             title=tr("Onboarding Creation Settings Title"),
             desc=tr("Onboarding Creation Settings Description"),
             side="top",
             align="center",
         ),
         Tour.bind(
-            "generate_video_button",
+            "quick_create_generate_button",
             title=tr("Onboarding Generate Video Title"),
             desc=tr("Onboarding Generate Video Description"),
             side="top",
@@ -7444,6 +7446,13 @@ def _creation_step_card(step_index: int):
 
 
 QUICK_CREATE_MAX_LOCAL_MATERIALS = 12
+# 「换一批」轮换时最多向下试几个免费音色，避免一次刷出长名单里的冷门音色。
+QUICK_CREATE_VOICE_CANDIDATES = 4
+
+# 做视频页的两种模式：顶部 Tab 切换（默认一键自动剪辑）。
+CREATE_MODE_QUICK = "quick"
+CREATE_MODE_FINE = "fine"
+CREATE_MODE_TAB_KEY = "create_mode_tabs"
 
 _QUICK_CREATE_INDUSTRY_LABELS = {
     "general": "Industry General",
@@ -7460,20 +7469,72 @@ _QUICK_CREATE_STYLE_LABELS = {
 }
 
 
-def _quick_mode_stock_source():
-    """素材阶梯的第二级：返回第一个已配置 Key 的免费库存素材源。
+def _quick_mode_stock_sources():
+    """素材阶梯的第二级候选：全部已配置 Key 的免费库存源，按优先级排序。
 
-    本地素材库优先级在调用方处理；付费的 AI 文生视频源永远不会在快速
-    通道里自动选择（产品原则：付费 Provider 必须报价确认）。
+    「换一批」在这些源之间轮换；付费的 AI 文生视频源永远不会自动出现
+    （产品原则：付费 Provider 必须报价确认）。
     """
+    sources = []
     for source, config_key in (
         ("pexels", "pexels_api_keys"),
         ("pixabay", "pixabay_api_keys"),
         ("coverr", "coverr_api_keys"),
     ):
         if config.app.get(config_key, ""):
-            return source
-    return ""
+            sources.append(source)
+    return sources
+
+
+def _quick_mode_stock_source():
+    """素材阶梯的第二级：返回第一个已配置 Key 的免费库存素材源。
+
+    本地素材库优先级在调用方处理；付费的 AI 文生视频源永远不会在快速
+    通道里自动选择（产品原则：付费 Provider 必须报价确认）。
+    """
+    sources = _quick_mode_stock_sources()
+    return sources[0] if sources else ""
+
+
+def _quick_decision_rotation() -> int:
+    """「换一批」的轮换序号：每次点击 +1，用于在候选之间轮转。"""
+    try:
+        return int(st.session_state.get("quick_decision_rotation") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _rotate_quick_choice(candidates, rotation):
+    """按轮换序号取候选；序号为 0 时取首个（即自动推断出来的首选）。"""
+    values = [str(value) for value in (candidates or []) if value]
+    if not values:
+        return ""
+    try:
+        index = int(rotation)
+    except (TypeError, ValueError):
+        index = 0
+    return values[index % len(values)]
+
+
+def _quick_free_voice_candidates():
+    """当前界面语言的免费（Edge TTS）音色短名单，供「换一批」轮换。
+
+    与 ``_default_free_voice_for_language`` 同源：必须排除 ``-V2`` 音色，
+    它们只在需要 Key 的 Azure V2 通道可用，混进来会让"免费兜底"反而
+    调用付费接口。
+    """
+    ui_language = str(st.session_state.get("ui_language", "") or "").lower()
+    language_prefix = ui_language.split("-")[0] if ui_language else ""
+    candidates = []
+    if language_prefix:
+        candidates = [
+            name
+            for name in voice.get_all_azure_voices()
+            if "V2" not in name and name.lower().startswith(language_prefix)
+        ]
+    if not candidates:
+        candidates = [FREE_TTS_FALLBACK_VOICE]
+    return candidates[:QUICK_CREATE_VOICE_CANDIDATES]
 
 
 def _infer_quick_creation_style(subject: str) -> str:
@@ -7506,9 +7567,13 @@ def _quick_mode_decision():
 
     行业/风格关键词与已保存默认值全部离线可得；风格的主题精判与画幅的
     平台提示按会话缓存，避免卡片每次 rerun 都触发 LLM 调用。
+
+    「换一批」通过会话里的轮换序号在同一组候选之间轮转：序号为 0 时
+    全部取自动推断的首选，点击一次才偏离首选，且轮转范围始终是合理
+    候选（风格四选一、音色的免费短名单、已配置的免费库存源）。
     """
     assets = _available_creation_assets()
-    stock_source = _quick_mode_stock_source()
+    rotation = _quick_decision_rotation()
 
     profile = _selected_merchant_profile()
     profile_text = " ".join(
@@ -7527,22 +7592,36 @@ def _quick_mode_decision():
     aspect_hint = quick_publish.detect_aspect_hint(subject)
     if aspect_hint == "landscape":
         video_aspect = VideoAspect.landscape.value
-    elif aspect_hint == "portrait":
-        video_aspect = VideoAspect.portrait.value
     else:
         video_aspect = VideoAspect.portrait.value
 
+    inferred_style = _infer_quick_creation_style(subject)
+    style_candidates = [inferred_style] + [
+        style_id
+        for style_id in style_inference.STYLE_IDS
+        if style_id != inferred_style
+    ]
+
+    # 用户在音色页显式选过声音就尊重他的选择，不参与轮换。
+    explicit_voice = str(st.session_state.get("voice_name") or "")
+    if explicit_voice:
+        voice_name = explicit_voice
+    else:
+        voice_name = _rotate_quick_choice(
+            _quick_free_voice_candidates(), rotation
+        ) or _default_free_voice_for_language()
+
     decision = {
         "industry_template": industry_template,
-        "creation_style": _infer_quick_creation_style(subject),
-        "voice_name": str(
-            st.session_state.get("voice_name")
-            or _default_free_voice_for_language()
-        ),
+        "creation_style": _rotate_quick_choice(style_candidates, rotation)
+        or inferred_style,
+        "voice_name": voice_name,
         "video_aspect": video_aspect,
         "aspect_hint": aspect_hint,
         "platform_hint": quick_publish.detect_platform_hint(subject),
-        "video_source": "local" if assets else stock_source,
+        "video_source": "local"
+        if assets
+        else _rotate_quick_choice(_quick_mode_stock_sources(), rotation),
         "local_asset_count": len(assets),
     }
     return decision
@@ -7711,6 +7790,37 @@ def _toast_quick_submission_feedback():
         st.toast(tr("Quick Create Source Degraded").format(source=label))
 
 
+def _reroll_quick_decision() -> None:
+    """「换一批」按钮回调：换一组自动决策。
+
+    轮换序号 +1 让风格/音色/素材源在候选之间轮转；同时清掉当前主题的
+    风格精判缓存，让大模型有机会给出不同判断（无模型时立即回落关键词，
+    零成本）。必须作为 on_click 回调执行：它要在下一次页面脚本运行前
+    改会话状态。
+    """
+    subject = str(st.session_state.get("quick_create_subject") or "").strip()
+    if subject:
+        cache = dict(st.session_state.get("quick_style_inference_cache") or {})
+        if cache.pop(subject, None) is not None:
+            st.session_state["quick_style_inference_cache"] = cache
+    rotation = _quick_decision_rotation() + 1
+    st.session_state["quick_decision_rotation"] = rotation
+    logger.info(f"quick create decision rerolled: rotation={rotation}")
+
+
+def _switch_quick_card_to_fine_mode(subject: str) -> None:
+    """「调整」按钮回调：把这一句话带进精细模式并切到精细模式 Tab。
+
+    以回调形式执行（而不是在按钮分支里直接写状态）：Tab 控件的会话键
+    在本轮脚本里已经实例化过，回调在脚本重跑前运行，写状态才合法。
+    """
+    text = str(subject or "").strip()
+    if text:
+        st.session_state["video_subject"] = text
+    st.session_state["create_step"] = 1
+    st.session_state[localized_widget_key(CREATE_MODE_TAB_KEY)] = CREATE_MODE_FINE
+
+
 def _render_quick_create_card():
     """快速通道：一句话出片。做视频页顶部的默认推荐路径。
 
@@ -7720,10 +7830,10 @@ def _render_quick_create_card():
     decision = _quick_mode_decision()
     with st.container(key="quick_create_card"):
         st.markdown(
-            f"""<div class="inzir-quick-card">
-                <p class="inzir-quick-title">{tr("Quick Create Title")}</p>
-                <p class="inzir-quick-hint">{tr("Quick Create Hint")}</p>
-            </div>""",
+            f'<div class="inzir-quick-card">'
+            f'<p class="inzir-quick-title">{tr("Quick Create Title")}</p>'
+            f'<p class="inzir-quick-hint">{tr("Quick Create Hint")}</p>'
+            f"</div>",
             unsafe_allow_html=True,
         )
         subject = st.text_area(
@@ -7754,7 +7864,12 @@ def _render_quick_create_card():
             material_label = tr("Quick Create No Materials")
         voice_label = _friendly_voice_label(decision["voice_name"])
         # 主题里识别到平台/横竖屏信号时，画幅建议也进入决策标签行。
-        aspect_tags = []
+        decision_tags = [
+            f'<span class="inzir-quick-tag">{industry_label}</span>',
+            f'<span class="inzir-quick-tag">{style_label}</span>',
+            f'<span class="inzir-quick-tag">{voice_label}</span>',
+            f'<span class="inzir-quick-tag">{material_label}</span>',
+        ]
         if decision.get("aspect_hint"):
             aspect_text = tr(
                 "Aspect Landscape Short"
@@ -7768,18 +7883,17 @@ def _render_quick_create_card():
                     + " · "
                     + aspect_text
                 )
-            aspect_tags.append(
+            decision_tags.append(
                 f'<span class="inzir-quick-tag">{aspect_text}</span>'
             )
+        # 决策行必须拼成一整行输出：多行缩进的 HTML 一旦出现空行，会被
+        # Markdown 判成代码块，尾部的 </div> 就会当作文本显示在页面上。
         st.markdown(
-            f"""<div class="inzir-quick-decision">
-                <span class="inzir-quick-decision-label">{tr("Quick Create Auto Using")}</span>
-                <span class="inzir-quick-tag">{industry_label}</span>
-                <span class="inzir-quick-tag">{style_label}</span>
-                <span class="inzir-quick-tag">{voice_label}</span>
-                <span class="inzir-quick-tag">{material_label}</span>
-                {"".join(aspect_tags)}
-            </div>""",
+            f'<div class="inzir-quick-decision">'
+            f'<span class="inzir-quick-decision-label">'
+            f'{tr("Quick Create Auto Using")}</span>'
+            f'{"".join(decision_tags)}'
+            f"</div>",
             unsafe_allow_html=True,
         )
 
@@ -7793,25 +7907,22 @@ def _render_quick_create_card():
                 icon=":material/auto_awesome:",
             )
         with action_cols[1]:
-            if st.button(
+            st.button(
                 tr("Quick Create Adjust"),
                 key="quick_create_adjust_button",
                 use_container_width=True,
                 help=tr("Quick Create Adjust Hint"),
-            ):
-                # 把一句话带回精细模式 Step A（写文案），自动决策可被推翻。
-                if subject:
-                    st.session_state["video_subject"] = subject
-                st.session_state["create_step"] = 1
-                st.rerun(scope="app")
+                on_click=_switch_quick_card_to_fine_mode,
+                args=(subject,),
+            )
         with action_cols[2]:
-            if st.button(
+            st.button(
                 tr("Quick Create Refresh Decision"),
                 key="quick_create_refresh_button",
                 use_container_width=True,
                 help=tr("Quick Create Refresh Hint"),
-            ):
-                st.rerun(scope="app")
+                on_click=_reroll_quick_decision,
+            )
 
         if generate_clicked:
             if not subject:
@@ -7833,9 +7944,56 @@ def _render_quick_create_card():
             return
 
     # 快速通道提交过的任务，进度持续展示在卡片下方；精细模式提交的任务
-    # 仍由 Step B 的生成控制区负责展示，避免同一页面出现两份重复进度。
-    if st.session_state.get("last_generation_mode") == "quick":
+    # 仍由 Step B 的生成控制区负责展示。只有本面板在前后台时才渲染：另一个
+    # 模式激活时由页面级补渲染接管（同一任务全页只渲染一处，见 _active_create_mode）。
+    if (
+        st.session_state.get("last_generation_mode") == "quick"
+        and _active_create_mode() == "quick"
+    ):
         _render_current_generation_task()
+
+
+def _active_create_mode() -> str:
+    """当前处于哪个做视频模式（Tab 选中项）。
+
+    两个模式面板都会渲染（未激活的只被样式隐藏），因此面板内部需要知道
+    "自己在不在前台"：任务进度必须全页只渲染一处，否则重试/取消这类带
+    key 的按钮会触发 StreamlitDuplicateElementKey 直接崩页。
+    """
+    value = st.session_state.get(localized_widget_key(CREATE_MODE_TAB_KEY))
+    if value in (CREATE_MODE_QUICK, CREATE_MODE_FINE):
+        return value
+    return CREATE_MODE_QUICK
+
+
+def _hide_inactive_create_mode(active_mode: str) -> None:
+    """做视频页的 Tab 切换：把未激活的模式面板折叠掉。
+
+    没有直接用 ``st.tabs``：它的选中项只能在浏览器里点，服务端无法切换，
+    而「调整」按钮需要把用户直接送进精细模式。因此两个面板都渲染（两种
+    模式的状态与控件始终存活，切换零成本），只补一条样式隐藏非激活面板。
+
+    **不能用 display:none**：Streamlit 的列宽是按容器实测宽度算出来的，
+    隐藏期间全部测成 0；切回该面板时旧 DOM 会先以 0 宽露出来（文字竖排、
+    布局炸开），要等重测完成才恢复。改用「零高度 + 不可见」，面板宽度
+    始终是真实值，列宽从一开始就是对的。
+    """
+    inactive = (
+        CREATE_MODE_FINE if active_mode == CREATE_MODE_QUICK else CREATE_MODE_QUICK
+    )
+    # 面板高度已归零，父级纵向 gap（Streamlit 默认 1rem）留下的空档要一并
+    # 抵消，否则两个模式面板之间会多出一段空白。
+    #
+    # 关键点：Streamlit 给纵向块的子节点设了 flex:1 1 0%，主尺寸由 flex 算法
+    # 决定，只写 height:0 不起作用（会被 grow 撑回来），必须同时把 flex 归零；
+    # overflow:hidden 还顺带把自动最小尺寸（min-height:auto）降为 0。
+    st.markdown(
+        f'<style>div[class*="st-key-create_mode_panel_{inactive}"]'
+        f"{{flex:0 0 0 !important;height:0 !important;min-height:0 !important;"
+        f"overflow:hidden !important;visibility:hidden !important;"
+        f"pointer-events:none !important;margin:-1rem 0 0 !important;}}</style>",
+        unsafe_allow_html=True,
+    )
 
 
 def _render_creation_step_bar():
@@ -11504,7 +11662,6 @@ def _render_generation_controls(
         key="generate_video_button",
         on_click=_prepare_generation_task,
     )
-    render_onboarding_tour()
     if start_button:
         _save_runtime_config()
         task_id = st.session_state.get("pending_generation_task_id") or str(uuid4())
@@ -11950,7 +12107,11 @@ def _render_generation_controls(
         st.session_state["last_generation_mode"] = "fine"
         logger.info(f"WebUI generation task submitted: task_id={task_id}")
 
-    if st.session_state.get("last_generation_mode") != "quick":
+    # Step B 只负责自己前台时的任务进度；切到快速通道时由页面级补渲染接管。
+    if (
+        st.session_state.get("last_generation_mode") != "quick"
+        and _active_create_mode() == "fine"
+    ):
         _render_current_generation_task()
     return start_button
 
@@ -12685,101 +12846,124 @@ def _render_application():
         _save_runtime_config()
         return
 
-    # 做视频：顶部快速通道（一句话出片）+ 两步精细模式（Step A/B）。
+    # 做视频：顶部 Tab 在「一键自动剪辑」与「精细模式」之间切换，默认一键。
+    # 两种模式不再上下堆叠：一次只看一种，切换由顶部 Tab 完成。
     st.markdown(
-        f"""<div class="inzir-page-head">
-            <h1>{tr("Create Page Title")}</h1>
-            <p>{tr("Create Page Sub")}</p>
-        </div>""",
+        f'<div class="inzir-page-head"><h1>{tr("Create Page Title")}</h1>'
+        f'<p>{tr("Create Page Sub")}</p></div>',
         unsafe_allow_html=True,
     )
-    _render_quick_create_card()
-    st.markdown(
-        f"""<div class="inzir-quick-divider">
-            <span>{tr("Quick Create Divider")}</span>
-        </div>""",
-        unsafe_allow_html=True,
-    )
-    _render_creation_step_bar()
-    params = VideoParams(video_subject="")
-    params.match_materials_to_script = bool(
-        st.session_state.get("match_materials_to_script", False)
-    )
-    with st.container(key="main_settings_grid"):
-        _render_script_settings(st.container(), params)
+    mode_labels = {
+        CREATE_MODE_QUICK: tr("Create Mode Quick Tab"),
+        CREATE_MODE_FINE: tr("Create Mode Fine Tab"),
+    }
+    active_mode = stable_segmented_control(
+        tr("Create Mode Tabs"),
+        options=[CREATE_MODE_QUICK, CREATE_MODE_FINE],
+        default_value=CREATE_MODE_QUICK,
+        key=CREATE_MODE_TAB_KEY,
+        format_func=lambda mode: mode_labels.get(mode, mode),
+        label_visibility="collapsed",
+    ) or CREATE_MODE_QUICK
+    _hide_inactive_create_mode(active_mode)
+    # 引导浮层放在两个面板之外：面板会被 Tab 折叠，引导必须始终可见。
+    render_onboarding_tour()
 
-    with _creation_step_card(2):
-        st.subheader(tr("Creation Step B"))
-        template_labels = {
-            "general": tr("Industry General"),
-            "renovation": tr("Industry Renovation"),
-            "enterprise": tr("Industry Enterprise"),
-            "knowledge": tr("Industry Knowledge"),
-        }
-        style_labels = {
-            "professional": tr("Style Professional"),
-            "energetic": tr("Style Energetic"),
-            "warm": tr("Style Warm"),
-            "cinematic": tr("Style Cinematic"),
-        }
-        st.info(
-            tr("Creation Summary").format(
-                template=template_labels.get(
-                    str(st.session_state.get("industry_template") or ""),
-                    tr("Industry General"),
-                ),
-                style=style_labels.get(
-                    str(st.session_state.get("creation_style") or ""),
-                    tr("Style Professional"),
-                ),
+    with st.container(key="create_mode_panel_quick"):
+        _render_quick_create_card()
+
+    with st.container(key="create_mode_panel_fine"):
+        _render_creation_step_bar()
+        params = VideoParams(video_subject="")
+        params.match_materials_to_script = bool(
+            st.session_state.get("match_materials_to_script", False)
+        )
+        with st.container(key="main_settings_grid"):
+            _render_script_settings(st.container(), params)
+
+        with _creation_step_card(2):
+            st.subheader(tr("Creation Step B"))
+            template_labels = {
+                "general": tr("Industry General"),
+                "renovation": tr("Industry Renovation"),
+                "enterprise": tr("Industry Enterprise"),
+                "knowledge": tr("Industry Knowledge"),
+            }
+            style_labels = {
+                "professional": tr("Style Professional"),
+                "energetic": tr("Style Energetic"),
+                "warm": tr("Style Warm"),
+                "cinematic": tr("Style Cinematic"),
+            }
+            st.info(
+                tr("Creation Summary").format(
+                    template=template_labels.get(
+                        str(st.session_state.get("industry_template") or ""),
+                        tr("Industry General"),
+                    ),
+                    style=style_labels.get(
+                        str(st.session_state.get("creation_style") or ""),
+                        tr("Style Professional"),
+                    ),
+                )
             )
-        )
 
-        video_count_options = [1, 3, 5]
-        video_count_option_template = tr("Video Version Count Option")
-        params.video_count = stable_selectbox(
-            tr("How Many Video Versions"),
-            options=video_count_options,
-            default_value=_saved_ui_choice("video_count", video_count_options, 1),
-            key="video_count_select",
-            format_func=lambda count: video_count_option_template.format(count=count),
-            help=tr("How Many Video Versions Help"),
-        )
-        _set_runtime_config("ui", "video_count", params.video_count)
+            video_count_options = [1, 3, 5]
+            video_count_option_template = tr("Video Version Count Option")
+            params.video_count = stable_selectbox(
+                tr("How Many Video Versions"),
+                options=video_count_options,
+                default_value=_saved_ui_choice("video_count", video_count_options, 1),
+                key="video_count_select",
+                format_func=lambda count: video_count_option_template.format(count=count),
+                help=tr("How Many Video Versions Help"),
+            )
+            _set_runtime_config("ui", "video_count", params.video_count)
 
-        # 封面标题样式（原第三步卡片迁入）：随风格 chips 取默认值，
-        # 需要时在这里推翻；收进折叠区保持 Step B 在 1.5 屏内。
-        with st.expander(tr("Cover Title Style"), expanded=False):
-            st.caption(tr("Cover Title Style Help"))
-            _render_cover_title_style_cards()
+            # 封面标题样式（原第三步卡片迁入）：随风格 chips 取默认值，
+            # 需要时在这里推翻；收进折叠区保持 Step B 在 1.5 屏内。
+            with st.expander(tr("Cover Title Style"), expanded=False):
+                st.caption(tr("Cover Title Style Help"))
+                _render_cover_title_style_cards()
 
-        # 素材是一等入口：用户最关心“用什么画面”，先于声音/字幕展示。
-        uploaded_files = _render_material_pickup_section(params)
+            # 素材是一等入口：用户最关心“用什么画面”，先于声音/字幕展示。
+            uploaded_files = _render_material_pickup_section(params)
 
-        # 声音与字幕是小白最关心的选择，按设计规范从详细设置提升为主流程显眼
-        # 区块；画面细节（画幅、转场等）继续收在详细设置里。
-        st.subheader(tr("Voice & Subtitle Section"))
-        voice_panels = st.columns(2)
-        uploaded_audio_file, uploaded_bgm_file, voice_mode = _render_audio_settings(
-            voice_panels[0], params
-        )
-        _render_subtitle_settings(voice_panels[1], params)
+            # 声音与字幕是小白最关心的选择，按设计规范从详细设置提升为主流程显眼
+            # 区块；画面细节（画幅、转场等）继续收在详细设置里。
+            st.subheader(tr("Voice & Subtitle Section"))
+            voice_panels = st.columns(2)
+            uploaded_audio_file, uploaded_bgm_file, voice_mode = _render_audio_settings(
+                voice_panels[0], params
+            )
+            _render_subtitle_settings(voice_panels[1], params)
 
-        with st.container(key="advanced_settings_creation"):
-            with st.expander(tr("Advanced Settings"), expanded=False):
-                _render_advanced_script_settings(params)
-                _render_video_settings(st.container(), params)
+            with st.container(key="advanced_settings_creation"):
+                with st.expander(tr("Advanced Settings"), expanded=False):
+                    _render_advanced_script_settings(params)
+                    _render_video_settings(st.container(), params)
 
-        # Step B 也要能退回上一步（用户要求：跳页必须可返回）。
-        _render_step_nav(2)
+            # Step B 也要能退回上一步（用户要求：跳页必须可返回）。
+            _render_step_nav(2)
 
-        generation_submitted = _render_generation_controls(
-            params,
-            uploaded_files,
-            uploaded_audio_file,
-            uploaded_bgm_file,
-            voice_mode,
-        )
+            generation_submitted = _render_generation_controls(
+                params,
+                uploaded_files,
+                uploaded_audio_file,
+                uploaded_bgm_file,
+                voice_mode,
+            )
+
+    # 生成中的任务进度不能随模式面板折叠被隐藏：当正在看的模式不是提交任务
+    # 的那个模式时，把当前任务的进度补渲染到页面级（同一任务始终只渲染一处）。
+    submitted_mode = st.session_state.get("last_generation_mode")
+    viewing_other_mode = (
+        submitted_mode == CREATE_MODE_QUICK and active_mode == CREATE_MODE_FINE
+    ) or (
+        active_mode == CREATE_MODE_QUICK and submitted_mode != CREATE_MODE_QUICK
+    )
+    if viewing_other_mode and st.session_state.get("current_generation_task_id"):
+        _render_current_generation_task()
 
     # 生成分支在启动后台线程前已经请求过保存。普通控件交互继续请求非阻塞保存；
     # 如果后台任务正在使用配置，配置层会在任务结束时自动应用并落盘最新值。
