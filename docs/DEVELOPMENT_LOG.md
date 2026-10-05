@@ -2209,3 +2209,67 @@ Dock 图标下方、菜单栏应用菜单、窗口归属全部显示「引知智
 
 - 本条开发日志；`docs/智能包装模板方案.md`（§2.2 marketing 标题条、§2.3 一键
   下拉、§2.3.1 逐字→整句与标题条启发式）；`docs/AGENT_HANDOFF.md` 第 3/6/8/11 节。
+
+---
+
+## 2026-10-06（第三十四批）：设置弹窗卡顿治理——只渲染当前页签（懒渲染）
+
+> 注：本批代码在工作区提交时被并行批次（P3 质量闭环 74fb07e）的 `git add -A`
+> 一并扫入该提交；功能与测试归属本条记录。
+
+### 需求
+
+用户反馈「设置页面 UI 反应速度这么的慢」（截图为空壳弹窗、内容迟迟不出现）。
+目标：找到设置弹窗慢的根因并直接优化，用实测数字验证。
+
+### 修改的主要模块
+
+- `webui/Main.py` `_render_settings_dialog`：**七个页签全部渲染 → 只渲染当前
+  页签**。此前每次弹窗交互（切页签、点按钮、任何控件）都要整段执行七个分区
+  的构建与重绘，DOM 实测 **950 个元素 / 90KB HTML**；现在按
+  `active_tab_id` 门控，仅当前页签构建内容，其它页签留空壳容器。
+  - 活动页签以普通会话键 `_settings_active_tab_label`（`SETTINGS_ACTIVE_TAB_LABEL_KEY`）
+    为准，每轮渲染前重申回 `st.tabs` 的控件状态。原因：**st.tabs 的控件状态
+    会被 Streamlit 控件机制偶发重置回第一个页签**（实测触发条件：在弹窗内
+    切换配音引擎；写入不经过 `SafeSessionState.__setitem__`，是控件注册期
+    直写）。懒渲染门控与可见页签一旦分家，用户会看到一个空标签页。
+  - `st.tabs(on_change=...)` 由 `"rerun"` 换成 `_on_settings_tab_changed`，
+    用户切换页签时把新页签记入普通键。
+  - 诊断/缓存/密钥备份等分区的采集逻辑随懒渲染只在打开该页时执行，
+    弹窗内其它交互不再反复扫任务目录/缓存目录。
+- `test/services/test_webui_tts_settings.py` `test_settings_tabs_host_their_own_controls`：
+  懒渲染后同一时刻只有一个页签有内容，改为**逐页签激活**分别校验控件归属
+  （保留防「标签写着 A、内容是 B」串页的原始意图）。
+- `test/services/test_webui_ofox_placement.py`：顺序断言的是素材来源页输入框，
+  补 `settings_dialog_target_tab = "material"` 激活后再断言。
+
+### 用户可见结果
+
+- 设置弹窗打开与交互明显变快（Chrome 实测：内容就绪 515ms→156ms，DOM 稳定
+  同步改善；元素数 950→135，HTML 90KB→14KB）。慢设备/WKWebView 的收益更大
+  （渲染量降为约 1/7）。
+- 切换配音引擎后设置弹窗仍停留在「声音引擎」页签（修复了一个与懒渲染伴生的
+  页签状态漂移问题，浏览器实测确认）。
+
+### 验证
+
+- 定向回归：`test_webui_tts_settings.py` 12 项 + `test_webui_llm_settings.py` /
+  `test_webui_ofox_placement.py` / `test_webui_metaso_minimax.py` /
+  `test_webui_kokoro.py` / `test_webui_settings_transfer.py` 共 46 项，**58 项
+  全部通过**。
+- 浏览器实测（开发实例 8502）：弹窗打开壳+内容 156-176ms 稳定；切「声音引擎」
+  页 74ms；切换引擎到 SiliconFlow 后页签不丢、凭证分区正确渲染、无报错块。
+
+### 已知限制及下一步
+
+- 弹窗首次打开仍是一次整页 rerun（含背后页面），背后页面越重打开越慢；
+  如仍有感知卡顿，下一步做「弹窗打开时跳过背后页面渲染」。
+- 后台 streamlit 起服务时若 stdout 接管道不消费，DEBUG 日志写满管道会让脚本
+  线程阻塞在日志写入（页面永远停在 "Running init_log()"）；起服务一律
+  `> /tmp/xxx.log 2>&1` 重定向。浏览器侧的僵尸会话（死服务器重连残影）也会
+  显示同样的假死画面，排查前先 `agent-browser close --all` 开新页。
+- 待办：用户需求「克隆音色支持在音色管理（音色选择页）直接添加」尚未开工。
+
+### 文档同步
+
+- 本条开发日志；PENDING_CONFIRMATIONS 决策记录补一条（懒渲染 + 守护测试更新）。
