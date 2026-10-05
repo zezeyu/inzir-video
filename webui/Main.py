@@ -67,6 +67,7 @@ except Exception:  # noqa: BLE001 — 封面只是展示增强：模块缺失/�
 from app.services import diagnostics as diagnostics_service
 from app.services import demo_content
 from app.services import output_templates
+from app.services import packaging_templates
 from app.services import text_templates
 from app.services import industry_inference
 from app.services import style_inference
@@ -7188,6 +7189,108 @@ def _special_card_preview_html(icon: str, text: str) -> str:
     )
 
 
+def _packaging_rhythm_dots_html(preset) -> str:
+    """用圆点数量示意节奏快慢：4 点=快、3 点=中、2 点=慢。"""
+    dots = {"fast": 4, "medium": 3, "slow": 2}.get(preset.rhythm_key, 3)
+    return "".join(
+        f'<i style="display:inline-block;width:12px;height:5px;border-radius:3px;'
+        f'background:{preset.accent};opacity:{0.95 - index * 0.18:.2f};"></i>'
+        for index in range(dots)
+    )
+
+
+def _packaging_preview_html(preset) -> str:
+    """包装卡片缩略图：按模板真实字幕样式渲染示意条，不依赖外部图片资源。"""
+    subtitle = output_templates.get_subtitle_template(preset.subtitle_template)
+    params = subtitle.params
+    fore = str(params.get("text_fore_color") or "#FFFFFF")
+    raw_background = params.get("text_background_color", False)
+    if isinstance(raw_background, str) and raw_background:
+        background = raw_background
+    elif raw_background:
+        background = "rgba(255,255,255,.92)"
+    else:
+        background = "transparent"
+    stroke_width = float(params.get("stroke_width") or 0)
+    stroke = str(params.get("stroke_color") or "#000000")
+    border = (
+        f"1.5px solid {stroke}" if stroke_width > 0 and background == "transparent" else "none"
+    )
+    return (
+        f'<div style="background:linear-gradient(135deg,{preset.accent}1F,{preset.accent}0A);'
+        f"border-radius:10px;min-height:{_PREVIEW_FRAME_MIN_HEIGHT}px;"
+        f'display:flex;flex-direction:column;align-items:center;justify-content:center;'
+        f'gap:6px;">'
+        f'<span style="font-size:20px;line-height:1;">{preset.icon}</span>'
+        f'<span style="font-size:12px;font-weight:700;padding:2px 8px;'
+        f"border-radius:4px;background:{background};color:{fore};border:{border};"
+        f'box-shadow:0 1px 3px rgba(0,0,0,.08);">Aa</span>'
+        f'<span style="display:flex;gap:3px;">{_packaging_rhythm_dots_html(preset)}</span>'
+        f"</div>"
+    )
+
+
+def _select_packaging_template(template_id: str):
+    """卡片选择包装模板：写会话/配置，并把字幕预设同步成模板自带的样式。
+
+    同步字幕预设是为了让「字幕样式」下拉与包装保持一致——否则用户选了
+    综艺包装、字幕却还停在经典样式，出片效果与卡片预览不符。选「智能推荐」
+    时反把字幕交还给自动匹配。
+    """
+    template_id = str(template_id or "").strip().lower()
+    st.session_state["packaging_template"] = template_id
+    _set_runtime_config("ui", "packaging_template", template_id)
+    if template_id == packaging_templates.PACKAGING_ID_AUTO:
+        _select_subtitle_template("auto")
+        return
+    if template_id in packaging_templates.PACKAGING_TEMPLATES:
+        preset = packaging_templates.PACKAGING_TEMPLATES[template_id]
+        _select_subtitle_template(preset.subtitle_template)
+
+
+def _current_packaging_template() -> str:
+    current = str(
+        st.session_state.get("packaging_template")
+        or config.ui.get("packaging_template")
+        or packaging_templates.PACKAGING_ID_AUTO
+    ).strip().lower()
+    if not packaging_templates.is_valid_packaging_id(current):
+        return packaging_templates.PACKAGING_ID_AUTO
+    return current
+
+
+def _render_packaging_gallery():
+    """「画面包装」卡片画廊：一键套用整套成片效果（剪辑+字幕+节奏+配乐）。"""
+    options = packaging_templates.packaging_option_ids()
+    current = _current_packaging_template()
+    columns = st.columns(4)
+    for index, template_id in enumerate(options):
+        with columns[index % 4]:
+            if template_id == packaging_templates.PACKAGING_ID_AUTO:
+                preview = _special_card_preview_html("✨", tr("Packaging Auto"))
+                name = tr("Packaging Auto")
+            else:
+                preset = packaging_templates.PACKAGING_TEMPLATES[template_id]
+                preview = _packaging_preview_html(preset)
+                name = tr(preset.name_key)
+            with st.container(border=True):
+                st.markdown(preview, unsafe_allow_html=True)
+                st.caption(("✅ " if template_id == current else "") + name)
+                st.button(
+                    tr("Style Card Selected")
+                    if template_id == current
+                    else tr("Style Card Use"),
+                    key=f"packaging_card_{template_id}",
+                    use_container_width=True,
+                    type="primary" if template_id == current else "secondary",
+                    on_click=_select_packaging_template,
+                    args=(template_id,),
+                )
+    if current != packaging_templates.PACKAGING_ID_AUTO:
+        preset = packaging_templates.PACKAGING_TEMPLATES[current]
+        st.caption(tr(preset.desc_key))
+
+
 def _select_subtitle_template(template_id: str):
     """应用字幕模板：写会话/配置并立即同步字幕控件。"""
     widget_key = localized_widget_key("subtitle_template")
@@ -7446,8 +7549,6 @@ def _creation_step_card(step_index: int):
 
 
 QUICK_CREATE_MAX_LOCAL_MATERIALS = 12
-# 「换一批」轮换时最多向下试几个免费音色，避免一次刷出长名单里的冷门音色。
-QUICK_CREATE_VOICE_CANDIDATES = 4
 
 # 做视频页的两种模式：顶部 Tab 切换（默认一键自动剪辑）。
 CREATE_MODE_QUICK = "quick"
@@ -7516,27 +7617,6 @@ def _rotate_quick_choice(candidates, rotation):
     return values[index % len(values)]
 
 
-def _quick_free_voice_candidates():
-    """当前界面语言的免费（Edge TTS）音色短名单，供「换一批」轮换。
-
-    与 ``_default_free_voice_for_language`` 同源：必须排除 ``-V2`` 音色，
-    它们只在需要 Key 的 Azure V2 通道可用，混进来会让"免费兜底"反而
-    调用付费接口。
-    """
-    ui_language = str(st.session_state.get("ui_language", "") or "").lower()
-    language_prefix = ui_language.split("-")[0] if ui_language else ""
-    candidates = []
-    if language_prefix:
-        candidates = [
-            name
-            for name in voice.get_all_azure_voices()
-            if "V2" not in name and name.lower().startswith(language_prefix)
-        ]
-    if not candidates:
-        candidates = [FREE_TTS_FALLBACK_VOICE]
-    return candidates[:QUICK_CREATE_VOICE_CANDIDATES]
-
-
 def _infer_quick_creation_style(subject: str) -> str:
     """快速通道的创作风格：主题文本驱动，会话级缓存 LLM 结果。
 
@@ -7562,15 +7642,29 @@ def _infer_quick_creation_style(subject: str) -> str:
     return style_id
 
 
+def _quick_packaging_voice(packaging_id: str) -> str:
+    """包装模板自带的配音腔调；非中文界面回落到该语言的免费默认音色。
+
+    模板音色本身就是中文腔调选择（活力女声 / 沉稳男声…），直接套到
+    其它语言会让英文、日文视频配上中文声音，因此这里按界面语言分流。
+    """
+    ui_language = str(st.session_state.get("ui_language", "") or "").lower()
+    language_prefix = ui_language.split("-")[0] if ui_language else ""
+    if language_prefix and language_prefix != "zh":
+        return _default_free_voice_for_language()
+    preset = packaging_templates.get_packaging_template(packaging_id)
+    return output_templates.get_voice_template(preset.voice_template).voice_name
+
+
 def _quick_mode_decision():
-    """计算快速通道的自动决策（行业、风格、声音、画幅、素材来源）。
+    """计算快速通道的自动决策（行业、风格、包装、声音、画幅、素材来源）。
 
     行业/风格关键词与已保存默认值全部离线可得；风格的主题精判与画幅的
     平台提示按会话缓存，避免卡片每次 rerun 都触发 LLM 调用。
 
     「换一批」通过会话里的轮换序号在同一组候选之间轮转：序号为 0 时
     全部取自动推断的首选，点击一次才偏离首选，且轮转范围始终是合理
-    候选（风格四选一、音色的免费短名单、已配置的免费库存源）。
+    候选（风格四选一、包装七选一、已配置的免费库存源）。
     """
     assets = _available_creation_assets()
     rotation = _quick_decision_rotation()
@@ -7602,19 +7696,27 @@ def _quick_mode_decision():
         if style_id != inferred_style
     ]
 
+    # 智能包装：按内容自动匹配，首选排第一；「换一批」换的是整套包装
+    # （字幕/配音/转场/节奏/配乐一起变），而不是只换一个标签。
+    packaging_template = _rotate_quick_choice(
+        packaging_templates.packaging_candidates(subject=subject), rotation
+    ) or packaging_templates.recommend_packaging_template(subject=subject)
+
     # 用户在音色页显式选过声音就尊重他的选择，不参与轮换。
     explicit_voice = str(st.session_state.get("voice_name") or "")
     if explicit_voice:
         voice_name = explicit_voice
     else:
-        voice_name = _rotate_quick_choice(
-            _quick_free_voice_candidates(), rotation
-        ) or _default_free_voice_for_language()
+        voice_name = _quick_packaging_voice(packaging_template)
 
     decision = {
         "industry_template": industry_template,
         "creation_style": _rotate_quick_choice(style_candidates, rotation)
         or inferred_style,
+        "packaging_template": packaging_template,
+        "packaging_name_key": packaging_templates.get_packaging_template(
+            packaging_template
+        ).name_key,
         "voice_name": voice_name,
         "video_aspect": video_aspect,
         "aspect_hint": aspect_hint,
@@ -7720,13 +7822,16 @@ def _submit_quick_generation(subject, decision, script=""):
     params.merchant_profile_id = selected_profile.id if selected_profile else None
     params.industry_template = decision.get("industry_template") or "general"
     params.creation_style = decision.get("creation_style") or "professional"
-    params.subtitle_template = str(
-        st.session_state.get(localized_widget_key("subtitle_template"))
-        or output_templates.DEFAULT_SUBTITLE_TEMPLATE_ID
-    )
+    # 一键通道的包装全部交给智能匹配：字幕样式由包装模板带回，
+    # 因此这里显式置为 auto，避免精细模式里选过的样式串到这条路径上。
+    params.subtitle_template = "auto"
     params.voice_template = str(
         st.session_state.get(localized_widget_key("voice_template"))
         or output_templates.DEFAULT_VOICE_TEMPLATE_ID
+    )
+    # 智能包装：剪辑风格 + 字幕样式 + 镜头节奏 + 配乐一次配齐。
+    params.packaging_template = str(
+        decision.get("packaging_template") or packaging_templates.PACKAGING_ID_AUTO
     )
     # 封面标题默认交给智能模板包。
     params.cover_title_locked = False
@@ -7793,7 +7898,8 @@ def _toast_quick_submission_feedback():
 def _reroll_quick_decision() -> None:
     """「换一批」按钮回调：换一组自动决策。
 
-    轮换序号 +1 让风格/音色/素材源在候选之间轮转；同时清掉当前主题的
+    轮换序号 +1 让包装模板/风格/素材源在候选之间轮转（包装换的是整套
+    成片效果：字幕、配音、转场、节奏、配乐一起变）；同时清掉当前主题的
     风格精判缓存，让大模型有机会给出不同判断（无模型时立即回落关键词，
     零成本）。必须作为 on_click 回调执行：它要在下一次页面脚本运行前
     改会话状态。
@@ -7863,8 +7969,18 @@ def _render_quick_create_card():
         else:
             material_label = tr("Quick Create No Materials")
         voice_label = _friendly_voice_label(decision["voice_name"])
+        # 包装排在最前：它决定成片的整体观感，也是「换一批」真正会换的东西。
+        packaging_preset = packaging_templates.get_packaging_template(
+            decision.get("packaging_template")
+        )
+        packaging_label = (
+            f"{packaging_preset.icon} "
+            f"{tr(decision.get('packaging_name_key') or packaging_preset.name_key)}"
+        )
         # 主题里识别到平台/横竖屏信号时，画幅建议也进入决策标签行。
         decision_tags = [
+            f'<span class="inzir-quick-tag inzir-quick-tag-packaging">'
+            f"{packaging_label}</span>",
             f'<span class="inzir-quick-tag">{industry_label}</span>',
             f'<span class="inzir-quick-tag">{style_label}</span>',
             f'<span class="inzir-quick-tag">{voice_label}</span>',
@@ -12051,6 +12167,9 @@ def _render_generation_controls(
             st.session_state.get(localized_widget_key("voice_template"))
             or output_templates.DEFAULT_VOICE_TEMPLATE_ID
         )
+        # 智能包装：整套成片效果的入口。auto 时由内容自动匹配模板，
+        # 具体模板则按用户选定的风格落参（详见 packaging_templates）。
+        params.packaging_template = _current_packaging_template()
         # 封面标题（Step B 选择）：auto 交给智能模板包；none/具体样式是用户
         # 显式选择，锁定后模板包不再覆盖。标题文字默认取视频主题第一行。
         cover_style = str(
@@ -12919,6 +13038,12 @@ def _render_application():
                 help=tr("How Many Video Versions Help"),
             )
             _set_runtime_config("ui", "video_count", params.video_count)
+
+            # 画面包装：剪辑风格 + 字幕样式 + 镜头节奏 + 配乐打包成一套效果，
+            # 点一张卡就完成「智能包装」，不用逐项调参数。
+            st.subheader(tr("Packaging Section"))
+            st.caption(tr("Packaging Section Help"))
+            _render_packaging_gallery()
 
             # 封面标题样式（原第三步卡片迁入）：随风格 chips 取默认值，
             # 需要时在这里推翻；收进折叠区保持 Step B 在 1.5 屏内。

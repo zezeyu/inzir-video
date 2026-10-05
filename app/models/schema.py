@@ -118,6 +118,10 @@ class VideoParams(BaseModel):
     creation_style: Optional[str] = None
     subtitle_template: Optional[str] = None
     voice_template: Optional[str] = None
+    # 智能包装模板（"auto" 或 packaging_templates 里的具体 ID）：一套模板
+    # 同时决定字幕样式、配音腔调、转场、镜头节奏、配乐与标题条。为空表示
+    # 不走包装链路，沿用既有的字幕模板/详细设置行为。
+    packaging_template: Optional[str] = None
     video_aspect: Optional[VideoAspect] = VideoAspect.portrait.value
     video_fit_mode: VideoFitMode = VideoFitMode.cover
     video_concat_mode: Optional[VideoConcatMode] = VideoConcatMode.random.value

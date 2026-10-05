@@ -1337,6 +1337,17 @@ div[class*="st-key-media_card_"],
     border-color: var(--inz-primary-border);
     color: var(--inz-primary);
 }
+/* 包装标签是决策行的主角（决定整片观感），用实心品牌色把它顶出来 */
+.inzir-quick-tag-packaging {
+    background: var(--inz-primary);
+    border-color: var(--inz-primary-deep);
+    color: #FFFFFF;
+}
+/* 包装画廊：卡片缩略图与说明之间压缩留白，让 8 张卡在一屏内看完 */
+div[class*="st-key-packaging_card_"] button {
+    font-size: 12.5px;
+    padding: 2px 6px;
+}
 
 /* 阶段条/步骤条：面与描边对齐令牌 */
 .inzir-stagebar {

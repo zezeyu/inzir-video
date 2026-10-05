@@ -679,6 +679,24 @@
     "Task Loading Hint Materials": "Hər cümlə üçün görüntü seçir…",
     "Task Loading Hint Video": "Montaj və render — demək olar bitdi…",
     "Task Loading Foot": "Lütfən səhifəni açıq saxlayın; video hazır olanda burada görünəcək",
-    "Task Loading Minimize": "Arxa planda işlət"
+    "Task Loading Minimize": "Arxa planda işlət",
+    "Packaging Section": "Vizual paketləmə",
+    "Packaging Section Help": "Bir toxunuşla tam görünüş hazır olur: montaj ritmi, altyazı üslubu, keçidlər və musiqi.",
+    "Packaging Auto": "Ağıllı uyğunlaşdırma",
+    "Packaging Marketing": "Satış aksiyası",
+    "Packaging Marketing Desc": "Böyük altyazılar, sürətli montaj, ritmik musiqi.",
+    "Packaging Tech": "Texnologiya",
+    "Packaging Tech Desc": "Neon altyazılar, səliqəli keçidlər, soyuq ton.",
+    "Packaging Vlog": "Gündəlik vlog",
+    "Packaging Vlog Desc": "Rahat ritm, təmiz altyazılar, yumşaq musiqi.",
+    "Packaging Variety": "Əyləncə",
+    "Packaging Variety Desc": "Sürətli montaj, tullanən altyazılar, canlı musiqi.",
+    "Packaging Knowledge": "Məlumat",
+    "Packaging Knowledge Desc": "Kart altyazılar, sabit ritm, yüngül musiqi.",
+    "Packaging Quote": "Qiymət siyahısı",
+    "Packaging Quote Desc": "Böyük qiymət altyazıları, vurğulanmış rəqəmlər.",
+    "Packaging Story": "Hekayə",
+    "Packaging Story Desc": "Yavaş ritm, mərkəzdə altyazılar, yumşaq musiqi.",
+    "Subtitle Template Tech Neon": "Texno neon"
   }
 }

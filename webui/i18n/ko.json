@@ -679,6 +679,24 @@
     "Task Loading Hint Materials": "문장마다 알맞은 화면을 고르는 중…",
     "Task Loading Hint Video": "편집과 렌더링 중 — 곧 완료…",
     "Task Loading Foot": "페이지를 닫지 말아 주세요; 완성된 영상이 여기에 나타납니다",
-    "Task Loading Minimize": "백그라운드로 실행"
+    "Task Loading Minimize": "백그라운드로 실행",
+    "Packaging Section": "화면 패키징",
+    "Packaging Section Help": "한 번 누르면 컷 리듬, 자막 스타일, 전환, 음악까지 한 번에 적용됩니다.",
+    "Packaging Auto": "스마트 매칭",
+    "Packaging Marketing": "판매 홍보",
+    "Packaging Marketing Desc": "큰 자막, 빠른 컷, 리듬감 있는 음악.",
+    "Packaging Tech": "테크",
+    "Packaging Tech Desc": "네온 자막, 깔끔한 전환, 차가운 톤.",
+    "Packaging Vlog": "일상 브이로그",
+    "Packaging Vlog Desc": "편안한 리듬, 깔끔한 자막, 잔잔한 음악.",
+    "Packaging Variety": "예능",
+    "Packaging Variety Desc": "빠른 컷, 통통 튀는 자막, 경쾌한 음악.",
+    "Packaging Knowledge": "지식 정보",
+    "Packaging Knowledge Desc": "카드 자막, 안정적인 리듬, 가벼운 음악.",
+    "Packaging Quote": "가격 안내",
+    "Packaging Quote Desc": "큰 가격 자막, 숫자 강조.",
+    "Packaging Story": "감성 스토리",
+    "Packaging Story Desc": "느린 리듬, 중앙 자막, 따뜻한 음악.",
+    "Subtitle Template Tech Neon": "테크 네온"
   }
 }

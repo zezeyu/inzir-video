@@ -176,6 +176,27 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "stroke_width": 5,
         },
     ),
+    "tech_neon": SubtitleTemplate(
+        # 科技感：深色圆角底板 + 青蓝霓虹描边，关键词高亮同色，适合数码/科技题材
+        id="tech_neon",
+        name_key="Subtitle Template Tech Neon",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiBold.ttc",
+            "subtitle_position": "bottom",
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "none",
+            "text_fore_color": "#EAF6FF",
+            "font_size": 46,
+            "stroke_color": "#22D3EE",
+            "stroke_width": 1.5,
+            "text_background_color": "#0B1220",
+            "rounded_subtitle_background": True,
+            "subtitle_highlight_style": "color",
+            "subtitle_keyword_color": "#22D3EE",
+            "subtitle_highlight_color": "#22D3EE",
+        },
+    ),
     "white_outline": SubtitleTemplate(
         # 白描边：深色粗字 + 纯白描边，无底色，任何画面上都清晰可读
         id="white_outline",

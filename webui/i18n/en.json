@@ -980,6 +980,24 @@
     "Context Row Expander": "Shop profile & industry",
     "Aspect Portrait Short": "Portrait",
     "Aspect Landscape Short": "Landscape",
-    "Quick Create Source Degraded": "No local materials left, switched to {source} footage automatically"
+    "Quick Create Source Degraded": "No local materials left, switched to {source} footage automatically",
+    "Packaging Section": "Visual Packaging",
+    "Packaging Section Help": "One tap applies a complete look: cutting rhythm, subtitle style, transitions and music.",
+    "Packaging Auto": "Smart Match",
+    "Packaging Marketing": "Sales Promo",
+    "Packaging Marketing Desc": "Bold captions, quick cuts, punchy music.",
+    "Packaging Tech": "Tech",
+    "Packaging Tech Desc": "Neon captions, clean transitions, cool tone.",
+    "Packaging Vlog": "Daily Vlog",
+    "Packaging Vlog Desc": "Relaxed pace, clean captions, soft music.",
+    "Packaging Variety": "Entertainment",
+    "Packaging Variety Desc": "Fast cuts, bouncy captions, lively music.",
+    "Packaging Knowledge": "How-to",
+    "Packaging Knowledge Desc": "Card captions, steady pace, light music.",
+    "Packaging Quote": "Price List",
+    "Packaging Quote Desc": "Big price captions with highlighted numbers.",
+    "Packaging Story": "Storytelling",
+    "Packaging Story Desc": "Slow pace, centered captions, gentle music.",
+    "Subtitle Template Tech Neon": "Tech Neon"
   }
 }

@@ -679,6 +679,24 @@
     "Task Loading Hint Materials": "Eligiendo imágenes para cada frase…",
     "Task Loading Hint Video": "Editando y renderizando — ya casi está…",
     "Task Loading Foot": "Mantén esta página abierta; el vídeo aparecerá aquí cuando esté listo",
-    "Task Loading Minimize": "Ejecutar en segundo plano"
+    "Task Loading Minimize": "Ejecutar en segundo plano",
+    "Packaging Section": "Empaquetado visual",
+    "Packaging Section Help": "Un toque aplica el look completo: ritmo de corte, estilo de subtítulos, transiciones y música.",
+    "Packaging Auto": "Coincidencia inteligente",
+    "Packaging Marketing": "Promoción de ventas",
+    "Packaging Marketing Desc": "Subtítulos grandes, cortes rápidos, música potente.",
+    "Packaging Tech": "Tecnología",
+    "Packaging Tech Desc": "Subtítulos neón, transiciones limpias, tono frío.",
+    "Packaging Vlog": "Vlog diario",
+    "Packaging Vlog Desc": "Ritmo relajado, subtítulos limpios, música suave.",
+    "Packaging Variety": "Entretenimiento",
+    "Packaging Variety Desc": "Cortes rápidos, subtítulos con rebote, música animada.",
+    "Packaging Knowledge": "Consejos",
+    "Packaging Knowledge Desc": "Subtítulos en tarjeta, ritmo estable, música ligera.",
+    "Packaging Quote": "Lista de precios",
+    "Packaging Quote Desc": "Subtítulos grandes de precio, cifras resaltadas.",
+    "Packaging Story": "Narrativa",
+    "Packaging Story Desc": "Ritmo lento, subtítulos centrados, música suave.",
+    "Subtitle Template Tech Neon": "Neón tecnológico"
   }
 }

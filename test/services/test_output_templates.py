@@ -36,6 +36,7 @@ def test_template_ids_are_stable_business_ids():
         "marketing",
         "hot_quote",
         "white_outline",
+        "tech_neon",
     }
     assert set(output_templates.VOICE_TEMPLATES) == {
         "friendly_owner",

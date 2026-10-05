@@ -679,6 +679,24 @@
     "Task Loading Hint Materials": "Escolhendo imagens para cada frase…",
     "Task Loading Hint Video": "Editando e renderizando — quase pronto…",
     "Task Loading Foot": "Mantenha esta página aberta; o vídeo aparecerá aqui quando estiver pronto",
-    "Task Loading Minimize": "Executar em segundo plano"
+    "Task Loading Minimize": "Executar em segundo plano",
+    "Packaging Section": "Pacote visual",
+    "Packaging Section Help": "Um toque aplica o visual completo: ritmo de corte, estilo de legendas, transições e música.",
+    "Packaging Auto": "Correspondência inteligente",
+    "Packaging Marketing": "Promoção de vendas",
+    "Packaging Marketing Desc": "Legendas grandes, cortes rápidos, música marcante.",
+    "Packaging Tech": "Tecnologia",
+    "Packaging Tech Desc": "Legendas neon, transições limpas, tom frio.",
+    "Packaging Vlog": "Vlog diário",
+    "Packaging Vlog Desc": "Ritmo tranquilo, legendas limpas, música suave.",
+    "Packaging Variety": "Entretenimento",
+    "Packaging Variety Desc": "Cortes rápidos, legendas saltitantes, música animada.",
+    "Packaging Knowledge": "Dicas",
+    "Packaging Knowledge Desc": "Legendas em cartão, ritmo constante, música leve.",
+    "Packaging Quote": "Lista de preços",
+    "Packaging Quote Desc": "Legendas de preço grandes, números destacados.",
+    "Packaging Story": "Narrativa",
+    "Packaging Story Desc": "Ritmo lento, legendas centradas, música suave.",
+    "Subtitle Template Tech Neon": "Neon tech"
   }
 }

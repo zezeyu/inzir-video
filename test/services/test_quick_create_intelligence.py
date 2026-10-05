@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.models.schema import VideoAspect
-from app.services import quick_publish, style_inference
+from app.services import output_templates, packaging_templates, quick_publish, style_inference
 
 ROOT_DIR = Path(__file__).parent.parent.parent
 WEBUI_MAIN = ROOT_DIR / "webui" / "Main.py"
@@ -68,6 +68,23 @@ def _fake_st(session=None):
     return st
 
 
+def _fake_quick_decision(**overrides):
+    """快速通道决策的最小可用替身（字段与 _quick_mode_decision 对齐）。"""
+    decision = {
+        "industry_template": "general",
+        "creation_style": "professional",
+        "packaging_template": "marketing",
+        "packaging_name_key": "Packaging Marketing",
+        "voice_name": "zh-female",
+        "video_source": "local",
+        "local_asset_count": 3,
+        "aspect_hint": "",
+        "platform_hint": "",
+    }
+    decision.update(overrides)
+    return decision
+
+
 def _decision_namespace(
     session,
     stock_sources=(),
@@ -83,13 +100,12 @@ def _decision_namespace(
         ),
         "quick_publish": quick_publish,
         "style_inference": style_inference,
+        "packaging_templates": packaging_templates,
+        "output_templates": output_templates,
         "VideoAspect": VideoAspect,
         "config": SimpleNamespace(app={}),
         "voice": SimpleNamespace(get_all_azure_voices=lambda: list(voices)),
         "FREE_TTS_FALLBACK_VOICE": "zh-free-fallback",
-        "QUICK_CREATE_VOICE_CANDIDATES": _webui_module_constant(
-            "QUICK_CREATE_VOICE_CANDIDATES"
-        ),
         "_available_creation_assets": lambda: [],
         "_selected_merchant_profile": lambda: None,
         "_default_free_voice_for_language": lambda: "zh-female",
@@ -101,7 +117,7 @@ def _decision_namespace(
             "_quick_mode_decision",
             "_quick_decision_rotation",
             "_rotate_quick_choice",
-            "_quick_free_voice_candidates",
+            "_quick_packaging_voice",
         ),
         namespace,
     )
@@ -230,7 +246,7 @@ def test_decision_keeps_auto_pick_at_rotation_zero():
     session = _FakeSessionState(
         {
             "quick_create_subject": "开业促销活动",
-            "voice_name": "",  # 未显式选音色 → 走免费短名单
+            "voice_name": "",  # 未显式选音色 → 用包装模板自带的腔调
             "ui_language": "zh-CN",
         }
     )
@@ -242,13 +258,27 @@ def test_decision_keeps_auto_pick_at_rotation_zero():
     )
     decision = namespace["_quick_mode_decision"]()
 
+    # 无任何关键词命中时回落到通用包装，音色由该包装决定（中文界面直接用）
+    expected_packaging = packaging_templates.recommend_packaging_template(
+        subject="开业促销活动"
+    )
+    expected_voice = output_templates.get_voice_template(
+        packaging_templates.get_packaging_template(
+            expected_packaging
+        ).voice_template
+    ).voice_name
+    assert decision["packaging_template"] == expected_packaging
+    assert decision["voice_name"] == expected_voice
     assert decision["creation_style"] == "energetic"
-    assert decision["voice_name"] == "zh-A"
     assert decision["video_source"] == "pexels"
 
 
-def test_decision_rotation_switches_style_voice_and_source():
-    """rotation=1 时风格/音色/素材源都要换到下一个候选。"""
+def test_decision_rotation_switches_packaging_style_and_source():
+    """rotation=1 时包装/风格/素材源都要换到下一个候选。
+
+    「换一批」换的是整套包装（字幕、配音、转场、节奏、配乐一起变），
+    因此音色必须跟着包装走，而不是只换一个展示标签。
+    """
     session = _FakeSessionState(
         {
             "quick_create_subject": "开业促销活动",
@@ -262,12 +292,14 @@ def test_decision_rotation_switches_style_voice_and_source():
         voices=("zh-A", "zh-B", "zh-C"),
         style="energetic",
     )
+    candidates = packaging_templates.packaging_candidates(subject="开业促销活动")
     session["quick_decision_rotation"] = 1
     decision = namespace["_quick_mode_decision"]()
 
+    assert decision["packaging_template"] == candidates[1]
+    assert decision["packaging_template"] != candidates[0]
     assert decision["creation_style"] != "energetic"
     assert decision["creation_style"] in style_inference.STYLE_IDS
-    assert decision["voice_name"] == "zh-B"
     assert decision["video_source"] == "pixabay"
 
 
@@ -285,6 +317,25 @@ def test_decision_rotation_keeps_explicit_voice_choice():
     )
     session["quick_decision_rotation"] = 1
     assert namespace["_quick_mode_decision"]()["voice_name"] == "my-voice"
+
+
+def test_packaging_voice_falls_back_to_language_default_for_non_chinese():
+    """模板音色是中文腔调，非中文界面必须回落到该语言的免费默认音色。"""
+    session = _FakeSessionState({"ui_language": "en-US"})
+    namespace = _decision_namespace(session)
+    assert namespace["_quick_packaging_voice"]("variety") == "zh-female"  # 桩返回值
+    assert namespace["_quick_packaging_voice"]("variety") != output_templates.get_voice_template(
+        packaging_templates.PACKAGING_TEMPLATES["variety"].voice_template
+    ).voice_name
+
+
+def test_packaging_voice_uses_template_voice_for_chinese():
+    session = _FakeSessionState({"ui_language": "zh-CN"})
+    namespace = _decision_namespace(session)
+    expected = output_templates.get_voice_template(
+        packaging_templates.PACKAGING_TEMPLATES["variety"].voice_template
+    ).voice_name
+    assert namespace["_quick_packaging_voice"]("variety") == expected
 
 
 def test_rotate_quick_choice_handles_empty_and_bad_rotation():
@@ -322,6 +373,66 @@ def test_reroll_quick_decision_bumps_rotation_and_clears_style_cache():
 # ---------------------------------------------------------------------------
 # 「调整」：把一句话带进精细模式，并把页面切到精细模式 Tab
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# 画面包装画廊：选卡片要把字幕预设一起同步，否则出片与卡片预览不符
+# ---------------------------------------------------------------------------
+
+
+def _packaging_namespace(session):
+    calls = []
+    namespace = {
+        "st": _fake_st(session),
+        "logger": MagicMock(),
+        "config": SimpleNamespace(ui={}),
+        "packaging_templates": packaging_templates,
+        "output_templates": output_templates,
+        "_set_runtime_config": lambda section, key, value: calls.append(
+            (section, key, value)
+        ),
+        "_select_subtitle_template": lambda template_id: calls.append(
+            ("subtitle", template_id)
+        ),
+    }
+    _exec_webui_functions(
+        ("_select_packaging_template", "_current_packaging_template"),
+        namespace,
+    )
+    namespace["calls"] = calls
+    return namespace
+
+
+def test_select_packaging_template_syncs_subtitle_preset():
+    session = _FakeSessionState()
+    namespace = _packaging_namespace(session)
+    namespace["_select_packaging_template"]("variety")
+
+    preset = packaging_templates.PACKAGING_TEMPLATES["variety"]
+    assert session["packaging_template"] == "variety"
+    assert ("ui", "packaging_template", "variety") in namespace["calls"]
+    # 字幕预设必须跟着包装走，否则用户看到的是综艺卡片 + 经典字幕
+    assert ("subtitle", preset.subtitle_template) in namespace["calls"]
+
+
+def test_select_packaging_auto_hands_subtitle_back_to_matching():
+    session = _FakeSessionState()
+    namespace = _packaging_namespace(session)
+    namespace["_select_packaging_template"](packaging_templates.PACKAGING_ID_AUTO)
+
+    assert session["packaging_template"] == "auto"
+    assert ("subtitle", "auto") in namespace["calls"]
+
+
+def test_current_packaging_template_normalizes_bad_state():
+    session = _FakeSessionState({"packaging_template": "bogus"})
+    namespace = _packaging_namespace(session)
+    assert namespace["_current_packaging_template"]() == (
+        packaging_templates.PACKAGING_ID_AUTO
+    )
+
+    session["packaging_template"] = "tech"
+    assert namespace["_current_packaging_template"]() == "tech"
 
 
 def test_switch_quick_card_to_fine_mode_sets_subject_step_and_tab(monkeypatch):
@@ -442,15 +553,7 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
         "tr": lambda key: key,
         "logger": MagicMock(),
         "_active_create_mode": lambda: "quick",
-        "_quick_mode_decision": lambda: {
-            "industry_template": "general",
-            "creation_style": "professional",
-            "voice_name": "zh-female",
-            "video_source": "local",
-            "local_asset_count": 3,
-            "aspect_hint": "",
-            "platform_hint": "",
-        },
+        "_quick_mode_decision": lambda: _fake_quick_decision(),
         "_friendly_voice_label": lambda name: name,
         "_QUICK_CREATE_INDUSTRY_LABELS": _webui_module_constant(
             "_QUICK_CREATE_INDUSTRY_LABELS"
@@ -459,6 +562,7 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
             "_QUICK_CREATE_STYLE_LABELS"
         ),
         "quick_publish": quick_publish,
+        "packaging_templates": packaging_templates,
         "_submit_quick_generation": MagicMock(),
         "_toast_quick_submission_feedback": MagicMock(),
         "_render_current_generation_task": MagicMock(),
@@ -494,15 +598,7 @@ def _card_namespace(session, current_task_renderer):
         "st": fake_st,
         "tr": lambda key: key,
         "logger": MagicMock(),
-        "_quick_mode_decision": lambda: {
-            "industry_template": "general",
-            "creation_style": "professional",
-            "voice_name": "zh-female",
-            "video_source": "local",
-            "local_asset_count": 3,
-            "aspect_hint": "",
-            "platform_hint": "",
-        },
+        "_quick_mode_decision": lambda: _fake_quick_decision(),
         "_friendly_voice_label": lambda name: name,
         "_QUICK_CREATE_INDUSTRY_LABELS": _webui_module_constant(
             "_QUICK_CREATE_INDUSTRY_LABELS"
@@ -511,6 +607,7 @@ def _card_namespace(session, current_task_renderer):
             "_QUICK_CREATE_STYLE_LABELS"
         ),
         "quick_publish": quick_publish,
+        "packaging_templates": packaging_templates,
         "_submit_quick_generation": MagicMock(),
         "_toast_quick_submission_feedback": MagicMock(),
         "_render_current_generation_task": current_task_renderer,

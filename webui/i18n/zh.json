@@ -980,6 +980,24 @@
     "Context Row Expander": "店铺档案与行业",
     "Aspect Portrait Short": "竖屏",
     "Aspect Landscape Short": "横屏",
-    "Quick Create Source Degraded": "本地素材为空，已自动改用{source}画面"
+    "Quick Create Source Degraded": "本地素材为空，已自动改用{source}画面",
+    "Packaging Section": "画面包装",
+    "Packaging Section Help": "点一张卡就套用整套效果：镜头节奏、字幕样式、转场和配乐一次配齐。",
+    "Packaging Auto": "智能推荐",
+    "Packaging Marketing": "营销带货",
+    "Packaging Marketing Desc": "大字花字、快切镜头、节奏感配乐。",
+    "Packaging Tech": "科技风",
+    "Packaging Tech Desc": "霓虹字幕、利落滑动、冷色调。",
+    "Packaging Vlog": "生活Vlog",
+    "Packaging Vlog Desc": "舒缓节奏、干净字幕、轻柔配乐。",
+    "Packaging Variety": "综艺娱乐",
+    "Packaging Variety Desc": "快剪镜头、弹跳花字、活泼配乐。",
+    "Packaging Knowledge": "知识干货",
+    "Packaging Knowledge Desc": "卡片字幕、稳健节奏、轻背景乐。",
+    "Packaging Quote": "价格报价",
+    "Packaging Quote Desc": "大字报价、数字自动高亮。",
+    "Packaging Story": "情感口播",
+    "Packaging Story Desc": "慢节奏、居中字幕、温润配乐。",
+    "Subtitle Template Tech Neon": "科技霓虹"
   }
 }

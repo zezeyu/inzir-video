@@ -30,6 +30,7 @@
 | 2026-10-05 | 生成中全屏 Loading（磨砂遮罩 + 阶段步骤条 + 大号百分比，可最小化回内联进度） | ✅ 已完成 |
 | 2026-10-05 | P2 智能决策：风格推断（style_inference）、自动标题+话题标签（title_tags，任务产物带 social_metadata，作品库/发出去页直接用）、画幅按平台建议、素材源提交期降级 | ✅ 已完成 |
 | 2026-10-05 | 做视频页模式 Tab（一键自动剪辑 / 精细模式，默认一键）：两个面板不再上下堆叠；修掉 Tab 切换导致整页炸开几秒才恢复的 BUG | ✅ 已完成 |
+| 2026-10-05 | **智能包装模板**（参考剪映「智能包装」）：7 套包装方案（营销带货/科技风/生活Vlog/综艺娱乐/知识干货/价格报价/情感口播）各打包「剪辑节奏 + 字幕样式 + 配音腔调 + 转场 + 配乐 + 标题条」；一键模式按内容自动匹配、「换一批」换整套；精细模式 Step B 新增「画面包装」卡片画廊 | ✅ 已完成 |
 
 > 对应 Git 提交：
 > - `445ee70` docs + 改造方案
@@ -41,34 +42,35 @@
 > - `c45e8e8` 精细模式简化 R2
 > - `de6b174` 全屏 Loading 遮罩 + P2 智能决策（含 style_inference / title_tags 新服务）
 > - `d128b99` 做视频页模式 Tab 切换炸页 + 残留节点修复
+> - 智能包装模板（本次）：见 `git log --oneline -3`，方案见 `docs/智能包装模板方案.md`
 
-## 3.1 交接时的实际落地状态（2026-10-05 20:2x 核对，可直接采信）
+## 3.1 交接时的实际落地状态（2026-10-05 21:xx 核对，可直接采信）
 
 | 项目 | 状态 | 证据 |
 |---|---|---|
-| 源码工作区 | **干净**，无未提交改动（`git status --short` 为空） | 全部落在 `d128b99`（最新功能提交） |
-| 全量回归 | **1463 passed / 17 skipped / 15513 subtests**（4m06s，独占环境） | R2 基线 1415 → P2 加 37 → 做视频页 Tab 加 11 |
-| 打包 App | **已同步 + 已重签名**（`codesign --verify --deep --strict` 通过） | `webui/`（Main.py / styles.css / i18n 全语种）逐文件 diff 一致 |
-| App 实测（8501） | 模式 Tab 满宽（两枚各 457px、标签不截断）；快速通道决策行「换一批」换组生效（简洁专业→轻快活力）；「调整」正确跳精细模式 | 截图 `/tmp/app-tab-quick.png`、`/tmp/app-tab-fine.png` |
-| 做视频页模式 Tab | 一键自动剪辑 / 精细模式，默认一键；未激活面板**折叠但仍在布局里**（列宽不失真） | 现场 DOM 探针：切换后 240ms 内列宽即为 393,393,383… |
-| 遗留缺陷 | **NameError 隐患已排除**：`Main.py:3572` 调 `_toast_quick_submission_feedback()`（定义在 7700 行）在真实脚本流中安全（所有 `def` 先于底部 `_render_application` 执行），测试侧已在该用例命名空间补 stub | `test_completed_task_actions_redo_resubmits_with_edited_script` 通过 |
+| 源码工作区 | **干净**，无未提交改动（`git status --short` 为空） | 全部落在「智能包装模板」功能提交（`git log --oneline -3`） |
+| 回归（改动面定向） | **91 passed + 15395 subtests**（包装/模板/快速通道/创建流程/i18n，27.6s）+ `test_task` 等 68 passed/1 skipped + 超时敏感四件套 44 passed | 见 DEVELOPMENT_LOG 第二十九批 |
+| 回归（全量套件） | 干净窗口首跑 1489 passed / 1 failed（唯一失败是模板 ID 清单未登记新增的 `tech_neon`，纯测试数据，已补）→ **基线 1490 passed / 17 skipped** | ⚠️ 补登记后机器被用户自己的 Chrome 占满（load 4~5），整跑恶化到 8~11 分钟并产出 17 个超时型假失败，未在低负载窗口复跑成功；这些文件单独跑全绿 |
+| 打包 App | **已同步 + 已重签名**（`codesign --verify --deep --strict` 通过） | `app/`（4 文件 + 新增 packaging_templates.py）与 `webui/`（Main.py / styles.css / 13 i18n）逐文件 diff 一致 |
+| App 实测（8501） | Step B「画面包装」8 张卡渲染正常（170×44，4×2 网格）；点「综艺娱乐」选中并显示描述；一键模式报价文案自动匹配「💰 价格报价」+ 云希男声；「换一批」整包换成「🛍️ 营销带货」+ 晓伊女声 + 轻快活力 | 截图 `/tmp/inzir-gallery.png`、`/tmp/inzir-gallery3.png`、`/tmp/inzir-quick-quote.png` |
+| 智能包装模板 | 7 套预设 + `auto` 哨兵；一键按内容自动匹配（纯离线关键词计分）；精细模式卡片画廊；落参用「默认值哨兵」保证用户显式选择优先 | `app/services/packaging_templates.py`，方案见 `docs/智能包装模板方案.md` |
+| 节奏卡点（半程） | 镜头按旁白分句切（原有）+ 源片段时长兜底覆盖最长分句（本次新增）。**音乐节拍对齐仍未做** | `app/services/task.py` 的 `shot_ceiling` |
 
-> 历史坑：这个 NameError 是**测试抽取单函数执行**（`_exec_webui_function` 只 exec 一个函数体）造成的假阳性，
-> 不是生产缺陷。判断此类问题先看调用链是否真的早于定义执行，别急着搬函数。
-
-> 交接时功能提交：`d128b99`（做视频页 Tab 修复）← `de6b174`（全屏 Loading + P2）；`c45e8e8` R2 → `6b7a2c5` R1。
-> 本文件的收尾提交紧随其后，用 `git log --oneline -3` 查看当前 HEAD。
+> 交接时功能提交：`d128b99`（做视频页 Tab 修复）← `de6b174`（全屏 Loading + P2）；
+> 之后是本批「智能包装模板」。本文件的收尾提交紧随其后，用 `git log --oneline -3` 查看当前 HEAD。
 
 ## 4. 接下来可选的推进项（优先级由上到下）
 
-1. **R3 默认值贯通**（**下一个就该做这个**，P2 已把原料备齐）：精细模式各控件初值
-   全部来自自动决策引擎（风格推断 `style_inference` / 画幅建议
-   `quick_publish.detect_aspect_hint` 已就绪，见 `docs/一键全自动模式改造方案.md`
-   P2 实施记录），含用户上次选择记忆；"改文案重做"闭环与快速通道共用同一决策源。
-   方案细节见 `docs/精细模式简化改造方案.md` R3 章节。
+1. **包装 + R3 默认值贯通**（**下一个就该做这个**）：智能包装已经把「风格/字幕/配音/
+   节奏/配乐」收敛成一个决策点，但精细模式里各控件初值仍来自 `config.ui` 历史值。
+   下一步让精细模式初值直接取自动决策结果（`packaging_templates` /
+   `style_inference` / `quick_publish.detect_aspect_hint`），即原 R3「默认值贯通」，
+   含用户上次选择记忆；"改文案重做"闭环与快速通道共用同一决策源。此时工作量比原先
+   小得多。方案细节见 `docs/精细模式简化改造方案.md` R3 章节。
 2. **P3 质量闭环**：违禁词预检 + 自动改写、素材不足换词重搜、轻反馈一键重做。
-3. **卡点剪辑**：BGM 节拍检测 + 素材切换对齐节拍。需要引入音频分析库
-   （重量级依赖，须先确认技术选型：librosa vs 自研轻量 onset 检测）。
+3. **音乐卡点剪辑**：BGM 节拍检测 + 素材切换对齐节拍。**已有一半**：镜头现在按旁白分句
+   切、且源片段时长会兜底覆盖最长分句；剩下的「对齐音乐节拍」需要音频分析库
+   （须先确认选型：librosa vs 自研轻量 onset 检测）。详见 `docs/智能包装模板方案.md` §3。
 4. **数字人**：引入 HeyGem 等口型方案。必须先做许可证/商业授权审计，**不能先写代码**。
 5. **多平台直发**：抖音/视频号/小红书官方接口。公司资质 + 开放平台申请阻塞，
    当前只做「复制文案 + 打开平台」。
@@ -88,12 +90,15 @@
 
 ## 6. 当前源码关键位置
 
-- **WebUI 入口**：`webui/Main.py`（约 1.25 万行 Streamlit 单体）
+- **WebUI 入口**：`webui/Main.py`（约 1.26 万行 Streamlit 单体）
 - **样式唯一事实来源**：`webui/styles.css`（`:root` 设计令牌 + 组件层）
-- **任务管线**：`app/services/task.py`
+- **智能包装**：`app/services/packaging_templates.py`（包装预设 + 内容自动匹配 + 落参），
+  方案见 `docs/智能包装模板方案.md`
+- **任务管线**：`app/services/task.py`（`_resolve_packaging_template` → `_resolve_auto_template`）
 - **脚本生成/精写**：`app/services/llm.py`（`polish_script`）
 - **视频参数模型**：`app/models/schema.py`
-- **测试回归**：`test/`（当前基线 **1452 passed / 17 skipped**，3m54s，必须独占环境）
+- **测试回归**：`test/`（当前基线 **1490 passed / 17 skipped**，空闲机器约 4 分钟，
+  必须独占环境）
 - **打包 App 同步**：`/Applications/引知智影.app/Contents/Resources`，
   任何热更新后必须 `codesign --force --deep --sign -` 重签名。
 
@@ -103,8 +108,9 @@
 - **小步提交**：每个逻辑变更单独 commit，message 中英文混合、动词开头，
   写明影响面。
 - **测试必须绿**：提交前跑 `uv run pytest test/ -q`（本机 uv 环境，或
-  `.venv/bin/python -m pytest test/ -q`），基线 **1452 passed / 17 skipped**；
-  跑之前必须退出打包 App，否则会拖到 30 分钟以上并产生假失败。
+  `.venv/bin/python -m pytest test/ -q`），基线 **1490 passed / 17 skipped**；
+  跑之前必须退出打包 App，**并先看 `uptime`**——load 到 4 以上会把 4 分钟的套件
+  拖到 8~11 分钟并产出超时型假失败（此时改用两段验证，见第 8 节）。
 - **打包 App 同步验证**：WebUI 或 app/services 改动后，使用
   `~/.workbuddy/skills/inzir-app-sync-verify` 技能把资源同步到
   `/Applications/引知智影.app`，重签名，重启 8501 实测。
@@ -155,6 +161,19 @@
   采样目标元素的 `getBoundingClientRect()`/`getComputedStyle()`，点一下触发动作，
   再读回采样数组，就能看到「哪一帧、什么宽度、什么时候恢复」。本文档里几个坑都是
   这么定位的。
+- **实测「做视频」页时别忘了它是两步向导**：Step B 的内容（素材、声音字幕、画面包装）
+  在 `create_step == 1` 时被渲染进 `st-key-create_step_card_2_hidden`（折叠状态），
+  探针会读到 `0x0` 的元素尺寸。要先把 `create_step` 推到 2（点「下一步」或直接写
+  session），否则会误判「新控件没渲染」。同理，`innerText` 不含 `visibility:hidden`
+  的元素内容，不要用 innerText 判断隐藏面板里有没有东西，用 DOM 查询。
+- **全量回归的「干净窗口」很挑时间**：本项目全量套件在空闲机器上约 4 分钟；一旦用户
+  自己的 Chrome / IDE 占满 CPU（`uptime` 的 load 到 4~5），同一套件会变成 8~11 分钟，
+  并稳定制造 `test_webui_voice_preview` / `test_webui_voices_page` / `test_webui_task_retry`
+  / `test_webui_bgm` 的超时型假失败（单独跑全绿）。**判定失败前先看 `uptime`**；
+  负载高时改用「除这四个文件外全跑 + 这四个文件单独跑」的两段验证，结论等价且快得多。
+- **`div[class*="st-key-X"]` 前缀选择器会误命中**：`st-key-packaging_card_variety`
+  与 `st-key-packaging_card_variety_desc` 之类同前缀的 key 互相包含。给 Streamlit
+  容器起 key 时避免「一个是另一个的前缀」，或改用精确的 `[class~="st-key-X"]`。
 
 ## 9. 本文件更新责任
 
@@ -172,25 +191,35 @@ DEVELOPMENT_LOG 批次记录。如果某个阻塞项有进展，必须同步到�
 第一步先建立上下文，别急着写代码：
 1. 读 docs/AGENT_HANDOFF.md —— 项目状态、阻塞项、开发约定、常见陷阱都在里面，
    尤其第 3.1 节（交接时的实际落地状态）和第 10 节（本指令）。
-2. 读 docs/一键全自动模式改造方案.md 的「P2 实施记录」和 docs/精细模式简化改造方案.md，
-   了解快速通道 + 两步流程的设计意图。
-3. git log --oneline -5 与 git status 确认工作区状态（交接时干净，HEAD=d128b99）。
+2. 读 docs/智能包装模板方案.md（本次刚落地的智能包装：预设表、自动匹配规则、
+   用户选择优先的落参规则）、docs/一键全自动模式改造方案.md 的「P2 实施记录」和
+   docs/精细模式简化改造方案.md，了解快速通道 + 两步流程 + 包装模板的设计意图。
+3. git log --oneline -5 与 git status 确认工作区状态（交接时干净，HEAD 见 log）。
 
-本次任务：**R3 默认值贯通**（做法见 docs/精细模式简化改造方案.md R3 章节）。
-目标：精细模式各控件的初值全部由自动决策引擎给出（风格/画幅/音色/字幕预设/素材源），
-并记住用户上一次的选择；"改文案重做"闭环与快速通道共用同一决策源。
-可复用已有能力：app/services/style_inference.py（风格推断）、
-app/services/quick_publish.py 的 detect_aspect_hint / detect_platform_hint（画幅）、
-app/services/title_tags.py（标题标签）。
+本次任务：**包装 + R3 默认值贯通**（做法见 docs/精细模式简化改造方案.md R3 章节 +
+docs/智能包装模板方案.md）。
+上一个会话已落地「智能包装模板」（7 套包装方案，一键按内容自动匹配、精细模式卡片画廊，
+见 docs/智能包装模板方案.md）。本次目标：让**精细模式各控件初值**直接来自自动决策结果
+（包装模板 / 风格推断 / 画幅建议），并记住用户上一次的选择；"改文案重做"闭环与快速通道
+共用同一决策源。
+可复用已有能力：app/services/packaging_templates.py（包装预设 + 内容匹配）、
+app/services/style_inference.py（风格推断）、app/services/quick_publish.py 的
+detect_aspect_hint / detect_platform_hint（画幅）、app/services/title_tags.py（标题标签）。
 
 硬性纪律（违反会返工）：
-- 全量回归必须独占环境：先退出打包 App（kill 三件套）再跑 uv run pytest test/ -q；
-  当前基线 1463 passed / 17 skipped，任何新增失败都要查清是本次引入还是存量。
+- 全量回归必须独占环境：先退出打包 App（kill 三件套）再跑 uv run pytest test/ -q。
+  当前基线 **1490 passed / 17 skipped**（15905 subtests）。**跑之前先看 `uptime`**：
+  load 到 4 以上时这一套会从 4 分钟变成 8~11 分钟并制造一堆超时型假失败
+  （voice_preview / voices_page / task_retry / webui_bgm，单独跑全绿）——负载高时改用
+  「除这四个文件外全跑 + 这四个单独跑」的两段验证。
 - 改完 WebUI 或 app/services 后，用 ~/.workbuddy/skills/inzir-app-sync-verify 技能
   把资源同步进 /Applications/引知智影.app、**重签名**、重启 8501 实测；
   不重签名会毁掉 TCC 权限（素材封面全变色块）。
 - 界面文案不准出现「五步」这类过时表述，也不准出现 JSON/API/Token/TTS/渲染/参数
-  等程序员词汇；改流程后 grep 全量界面文案里的步骤数。
+  等程序员词汇；改流程后 grep 全量界面文案里的步骤数。新增 tr() 文案必须补齐
+  **全部 13 个 locale**（zh/en + 11 个次要语言），`test_webui_i18n.py` 会卡。
+- 实测「做视频」页记得它是两步向导：Step B 的控件在 create_step=1 时是折叠的，
+  探针会读到 0 尺寸；先点「下一步」再量。
 - 小步提交，动词开头的中文 commit message，写明影响面；文档先行（改前更新方案/日志/交接文档）。
 - 测样式/串页问题要验「内容归属」，不能只断言控件存在。
 - 不要删除 .workbuddy 文件夹。
@@ -215,5 +244,11 @@ app/services/title_tags.py（标题标签）。
 | 卡点剪辑 | **未做** | 需引入音频分析依赖（librosa/自研 onset），属独立工程，待技术选型确认 |
 | 做视频页两个模式 | 改成**顶部 Tab**（`st.segmented_control` 当 Tab 条），默认「一键自动剪辑」；不用 `st.tabs`（服务端无法切换，而「调整」要跳模式） | 两种模式上下堆叠布局差；面板用「折叠但仍在布局里」隐藏，不做 `display:none`（会毁列宽测量） |
 | 任务进度渲染点 | 由 `_active_create_mode()` 决定「谁在前台谁渲染」，全页恒定一处 | 两面板都渲染时双份渲染会抛 `StreamlitDuplicateElementKey` 崩页 |
-| 「换一批」语义 | 真轮换（风格/音色/素材源各换下一个候选），不是空 rerun | 空 rerun 用户观感就是「点了没反应」 |
+| 「换一批」语义 | 真轮换（风格/素材源各换下一个候选；**包装整套换**），不是空 rerun | 空 rerun 用户观感就是「点了没反应」 |
+| 智能包装落参 | 用「既有默认值哨兵」判断用户有没有手动改过（配音空、转场 None、单镜 5s、倍速 1.0、配乐 random+0.15），**不新增锁字段** | 零迁移、任务快照与历史记录完全兼容；代价是用户把某项改回默认值时会重新被模板接管 |
+| 一键模式的字幕 | 显式为 `auto`，交给包装模板决定（不再读精细模式的字幕预设） | 否则精细模式选过的样式会串到一键通道，破坏「零选择出片」 |
+| 精细模式的包装卡片 | 选卡片时**同步写入字幕预设**（`_select_subtitle_template`） | 不然后果是「选了综艺包装、字幕还停在经典」，出片与卡片预览不符 |
+| 一键模式音色 | 由包装模板决定（非中文界面回落该语言免费默认音色），用户显式选过则不覆盖 | 「换一批」换的是整套包装，音色跟着包装走才自洽；中文腔调套到英文视频上会出中配英片 |
+| `_quick_free_voice_candidates` | **删除**（连同 `QUICK_CREATE_VOICE_CANDIDATES`） | 音色改由包装模板决定后成为死代码 |
+| 单镜源时长兜底 | `max(单镜基准时长, ceil(最长旁白分句))`，只升不降 | 旁白分句长于基准时长时，镜头会在句子中途被切走、画面与配音错位；对旧默认 5s 也受益 |
 

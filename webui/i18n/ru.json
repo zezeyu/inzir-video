@@ -679,6 +679,24 @@
     "Task Loading Hint Materials": "Подбираю кадры для каждой фразы…",
     "Task Loading Hint Video": "Монтаж и рендеринг — почти готово…",
     "Task Loading Foot": "Не закрывайте страницу; видео появится здесь, как только будет готово",
-    "Task Loading Minimize": "Запустить в фоне"
+    "Task Loading Minimize": "Запустить в фоне",
+    "Packaging Section": "Визуальная упаковка",
+    "Packaging Section Help": "Одно нажатие задаёт весь вид: ритм монтажа, стиль субтитров, переходы и музыка.",
+    "Packaging Auto": "Умный подбор",
+    "Packaging Marketing": "Товарная акция",
+    "Packaging Marketing Desc": "Крупные субтитры, быстрый монтаж, энергичная музыка.",
+    "Packaging Tech": "Техно",
+    "Packaging Tech Desc": "Неоновые субтитры, чёткие переходы, холодный тон.",
+    "Packaging Vlog": "Влог",
+    "Packaging Vlog Desc": "Спокойный темп, чистые субтитры, мягкая музыка.",
+    "Packaging Variety": "Развлечение",
+    "Packaging Variety Desc": "Быстрый монтаж, прыгающие субтитры, живая музыка.",
+    "Packaging Knowledge": "Полезное",
+    "Packaging Knowledge Desc": "Субтитры-карточки, ровный темп, лёгкая музыка.",
+    "Packaging Quote": "Прайс-лист",
+    "Packaging Quote Desc": "Крупные субтитры с ценами, выделенные цифры.",
+    "Packaging Story": "История",
+    "Packaging Story Desc": "Медленный темп, субтитры по центру, мягкая музыка.",
+    "Subtitle Template Tech Neon": "Техно-неон"
   }
 }

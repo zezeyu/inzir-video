@@ -851,6 +851,17 @@ def generate_final_videos(
             if allocate_batch_materials else {}
         )
         try:
+            # 节奏卡点：镜头按旁白分句切换（每镜跟一句），单镜源片段的读取时长
+            # 必须覆盖最长分句，否则长句会在中途被切走、画面与配音错位。包装
+            # 模板给的「单镜基准时长」是节奏下限，这里只向上兜底、不压缩。
+            phrase_durations = video.phrase_durations_from_srt(
+                path.join(utils.task_dir(task_id), "subtitle.srt")
+            )
+            shot_ceiling = int(params.video_clip_duration or 5)
+            if phrase_durations:
+                shot_ceiling = max(
+                    shot_ceiling, min(9, math.ceil(max(phrase_durations)))
+                )
             video.combine_videos(
                 combined_video_path=combined_video_path,
                 video_paths=downloaded_videos,
@@ -859,12 +870,10 @@ def generate_final_videos(
                 video_fit_mode=params.video_fit_mode,
                 video_concat_mode=video_concat_mode,
                 video_transition_mode=video_transition_mode,
-                max_clip_duration=params.video_clip_duration,
+                max_clip_duration=shot_ceiling,
                 threads=params.n_threads,
                 clip_speed=params.video_clip_speed,
-                clip_durations=video.phrase_durations_from_srt(
-                    path.join(utils.task_dir(task_id), "subtitle.srt")
-                ),
+                clip_durations=phrase_durations,
                 **batch_options,
             )
         except Exception as exc:
@@ -1368,6 +1377,44 @@ def _run_pipeline(
     return kwargs
 
 
+def _resolve_packaging_template(params: VideoParams) -> str:
+    """解析智能包装模板（一键/精细两条路都走这里）。
+
+    ``packaging_template="auto"`` 时按文案内容自动匹配；命中具体模板后，
+    字幕/配音/转场/节奏/配乐/标题条一次性落参。成功落参会把
+    ``subtitle_template`` 写成具体值，因此后面的 ``_resolve_auto_template``
+    自然变成空操作，两条链路不会互相覆盖。
+    """
+    requested = str(getattr(params, "packaging_template", "") or "").strip().lower()
+    if not requested:
+        return ""
+    try:
+        from app.services import packaging_templates
+
+        # 用户已经手动定过字幕（具体样式或"自定义"）时不覆盖字幕，只补节奏、
+        # 转场、配乐这些他没动过的要素。
+        subtitle_template = str(getattr(params, "subtitle_template", "") or "").strip().lower()
+        subtitle_locked = subtitle_template not in ("", "auto", "custom")
+        resolved = packaging_templates.apply_packaging_template(
+            params,
+            requested,
+            subtitle_locked=subtitle_locked,
+            title_locked=bool(getattr(params, "cover_title_locked", False)),
+        )
+        logger.info(
+            "packaging template applied: "
+            f"requested={requested} resolved={resolved} "
+            f"subtitle={params.subtitle_template} voice={params.voice_name} "
+            f"transition={params.video_transition_mode} clip={params.video_clip_duration}s "
+            f"speed={params.video_clip_speed} bgm={params.bgm_type}/{params.bgm_volume}"
+        )
+        return resolved
+    except Exception as exc:  # noqa: BLE001
+        # 包装失败不能让任务挂掉：保留原参数，由既有字幕模板链路兜底。
+        logger.warning(f"packaging template resolve failed, keep raw params: {exc}")
+        return ""
+
+
 def _resolve_auto_template(params: VideoParams) -> None:
     """subtitle_template=auto 时由 AI 配模板包（花字字幕 + 配音腔 + 标题条）。"""
     if str(getattr(params, "subtitle_template", "") or "").strip().lower() != "auto":
@@ -1411,6 +1458,7 @@ def start(
     ``allow_server_file_input`` 只供本机 CLI 使用。HTTP API 和 WebUI 必须保持
     默认值，让自定义音频始终受当前任务目录约束。
     """
+    _resolve_packaging_template(params)
     _resolve_auto_template(params)
 
     try:

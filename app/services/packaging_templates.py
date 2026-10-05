@@ -1,0 +1,385 @@
+"""智能包装模板：一套模板 = 一整套成片效果。
+
+参考剪映「智能包装」的产品形态：用户不需要逐项调参数，选一个风格（或干脆
+不选，交给内容自动匹配），字幕样式、配音腔调、转场、镜头节奏、配乐、标题条
+就一次性配齐，出片直接到精剪水准。
+
+设计要点：
+
+* 模板只描述「包装要素」，落到既有 :class:`VideoParams` 字段上，不新增渲染
+  分支，因此完全复用现有花字引擎、字幕渲染、转场与配乐链路。
+* 落参遵守「用户显式选择优先」：用户动过的要素（配音、转场、单镜时长、倍速、
+  配乐、封面标题）不再被模板覆盖，见 :func:`apply_packaging_template`。
+* 自动匹配完全离线可用：关键词启发式兜底，有大模型时才做一次精判。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from app.services.output_templates import (
+    SUBTITLE_TEMPLATES,
+    VOICE_TEMPLATES,
+    get_subtitle_template,
+    get_voice_template,
+)
+
+# 智能匹配哨兵值：由内容分析决定具体模板。
+PACKAGING_ID_AUTO = "auto"
+
+
+@dataclass(frozen=True)
+class PackagingTemplate:
+    """一套包装方案：剪辑风格 + 字幕 + 配音 + 节奏 + 配乐 + 标题条。"""
+
+    id: str
+    name_key: str
+    desc_key: str
+    icon: str
+    accent: str
+    subtitle_template: str
+    voice_template: str
+    # VideoTransitionMode 的值；空串表示不加转场（硬切）。
+    transition: str
+    # 单镜基准时长（秒）：决定成片节奏快慢。
+    clip_duration: int
+    # 素材播放倍速：>1 更利落，<1 更舒缓。
+    clip_speed: float
+    bgm_type: str
+    bgm_volume: float
+    # 顶部标题条样式（text_templates.TEXT_TEMPLATES 的 id）；空串不加标题条。
+    title_style: str
+
+    @property
+    def rhythm_key(self) -> str:
+        """节奏档位：给界面展示用的粗粒度描述（快/中/慢）。"""
+        if self.clip_duration <= 3:
+            return "fast"
+        if self.clip_duration >= 6:
+            return "slow"
+        return "medium"
+
+
+# 预设顺序即界面展示顺序：推荐位在最前，其后按商家高频场景排列。
+PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
+    "marketing": PackagingTemplate(
+        id="marketing",
+        name_key="Packaging Marketing",
+        desc_key="Packaging Marketing Desc",
+        icon="🛍️",
+        accent="#E60023",
+        subtitle_template="viral_seeding",
+        voice_template="energetic_seeding",
+        transition="ZoomIn",
+        clip_duration=3,
+        clip_speed=1.05,
+        bgm_type="random",
+        bgm_volume=0.22,
+        title_style="",
+    ),
+    "tech": PackagingTemplate(
+        id="tech",
+        name_key="Packaging Tech",
+        desc_key="Packaging Tech Desc",
+        icon="🚀",
+        accent="#4F46E5",
+        subtitle_template="tech_neon",
+        voice_template="pro_narrator",
+        transition="SlideIn",
+        clip_duration=3,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.16,
+        title_style="outline_cyan",
+    ),
+    "vlog": PackagingTemplate(
+        id="vlog",
+        name_key="Packaging Vlog",
+        desc_key="Packaging Vlog Desc",
+        icon="☕",
+        accent="#2E9E5B",
+        subtitle_template="classic",
+        voice_template="friendly_owner",
+        transition="FadeIn",
+        clip_duration=5,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.16,
+        title_style="cream_sweet",
+    ),
+    "variety": PackagingTemplate(
+        id="variety",
+        name_key="Packaging Variety",
+        desc_key="Packaging Variety Desc",
+        icon="🎉",
+        accent="#F59E0B",
+        subtitle_template="bold_pop",
+        voice_template="hot_pitch",
+        transition="Shuffle",
+        clip_duration=3,
+        clip_speed=1.1,
+        bgm_type="random",
+        bgm_volume=0.24,
+        title_style="",
+    ),
+    "knowledge": PackagingTemplate(
+        id="knowledge",
+        name_key="Packaging Knowledge",
+        desc_key="Packaging Knowledge Desc",
+        icon="📚",
+        accent="#0891B2",
+        subtitle_template="knowledge_card",
+        voice_template="pro_narrator",
+        transition="FadeIn",
+        clip_duration=4,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.12,
+        title_style="blue_bubble",
+    ),
+    "quote": PackagingTemplate(
+        id="quote",
+        name_key="Packaging Quote",
+        desc_key="Packaging Quote Desc",
+        icon="💰",
+        accent="#D97706",
+        subtitle_template="hot_quote",
+        voice_template="hot_pitch",
+        transition="ZoomIn",
+        clip_duration=3,
+        clip_speed=1.05,
+        bgm_type="random",
+        bgm_volume=0.18,
+        title_style="hot_red",
+    ),
+    "story": PackagingTemplate(
+        id="story",
+        name_key="Packaging Story",
+        desc_key="Packaging Story Desc",
+        icon="🌙",
+        accent="#475569",
+        subtitle_template="emotional",
+        voice_template="calm_boss",
+        transition="FadeIn",
+        clip_duration=6,
+        clip_speed=0.95,
+        bgm_type="random",
+        bgm_volume=0.14,
+        title_style="ink_cloud",
+    ),
+}
+
+# 界面展示顺序（自动匹配位由 :func:`packaging_option_ids` 单独拼在最前）。
+PACKAGING_ORDER: tuple[str, ...] = (
+    "marketing",
+    "tech",
+    "vlog",
+    "variety",
+    "knowledge",
+    "quote",
+    "story",
+)
+
+DEFAULT_PACKAGING_ID = "story"
+
+# 内容类型关键词：命中的分数最高者优先。与 template_matcher 的品类判定
+# 同源（报价/种草/干货/故事），另外补充科技、Vlog、综艺三个风格向信号。
+_CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "quote": ("报价", "价格", "多少钱", "运费", "费用", "价目", "成本", "元起"),
+    "marketing": ("推荐", "种草", "好物", "必买", "入手", "安利", "神器", "闭眼入", "优惠", "特价"),
+    "knowledge": ("教程", "方法", "技巧", "如何", "怎么", "注意", "学会", "干货", "科普", "原理"),
+    "tech": ("科技", "数码", "AI", "人工智能", "芯片", "手机", "电脑", "系统", "数据", "算法", "黑科技"),
+    "vlog": ("日常", "记录", "生活", "一天", "探店", "vlog", "Vlog", "随拍", "早餐"),
+    "variety": ("搞笑", "挑战", "整活", "沙雕", "游戏", "开箱", "测评", "刺激", "反转"),
+}
+
+# 主题里的字体/画面质感信号 → 风格预设。
+_STYLE_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "tech": ("未来感", "赛博", "极简科技", "冷色调"),
+    "story": ("情感", "温暖", "治愈", "回忆", "故事", "走心"),
+}
+
+# 画幅/平台信号：横屏长视频更偏纪实口播，不套用短平快的带货包装。
+_LONG_FORM_KEYWORDS = ("知识", "讲解", "课程", "访谈", "纪录片")
+
+
+def packaging_option_ids(include_auto: bool = True) -> list[str]:
+    """界面用的模板 ID 列表：自动匹配位在最前。"""
+    options = list(PACKAGING_ORDER)
+    return ([PACKAGING_ID_AUTO] if include_auto else []) + options
+
+
+def get_packaging_template(template_id: str | None) -> PackagingTemplate:
+    """按 ID 返回包装模板；未知 ID 回退到默认预设（不抛异常）。"""
+    key = str(template_id or "").strip().lower()
+    return PACKAGING_TEMPLATES.get(key, PACKAGING_TEMPLATES[DEFAULT_PACKAGING_ID])
+
+
+def is_valid_packaging_id(template_id: str | None) -> bool:
+    key = str(template_id or "").strip().lower()
+    return key == PACKAGING_ID_AUTO or key in PACKAGING_TEMPLATES
+
+
+def _score_categories(text: str) -> dict[str, int]:
+    return {
+        name: sum(1 for kw in keywords if kw in text)
+        for name, keywords in _CATEGORY_KEYWORDS.items()
+    }
+
+
+def recommend_packaging_template(script: str = "", subject: str = "") -> str:
+    """按内容自动匹配包装模板，返回具体模板 ID（永不返回 auto）。
+
+    纯离线启发式：先按品类/风格关键词计分，主题信号不足时回落到
+    「生活 Vlog」这种最不容易出错的通用包装。调用方拿到结果后可直接
+    展示，保证一键生成永远是零选择出片。
+    """
+    text = f"{subject}\n{script}".strip()
+    if not text:
+        return DEFAULT_PACKAGING_ID
+
+    scores = _score_categories(text)
+    for preset_id, keywords in _STYLE_KEYWORDS.items():
+        if any(keyword in text for keyword in keywords):
+            scores[preset_id] = scores.get(preset_id, 0) + 1
+    # 长视频口播不适合套用快节奏带货包装，轻微加权知识风。
+    if any(keyword in text for keyword in _LONG_FORM_KEYWORDS):
+        scores["knowledge"] = scores.get("knowledge", 0) + 1
+
+    best = max(scores, key=lambda name: scores[name])
+    if scores[best] <= 0:
+        return DEFAULT_PACKAGING_ID
+    return best
+
+
+def packaging_candidates(script: str = "", subject: str = "") -> list[str]:
+    """一键模式「换一批」的候选顺序：自动匹配的首选排第一，其余依次跟上。"""
+    preferred = recommend_packaging_template(script, subject)
+    return [preferred] + [item for item in PACKAGING_ORDER if item != preferred]
+
+
+def _heuristic_title_lines(subject: str) -> list[str]:
+    """从主题生成 1-2 行标题条文字（每行不超过 8 字，避免标题条溢出）。"""
+    text = re.sub(r"[，。！？、,.!?\s]", "", str(subject or "").strip())
+    if not text:
+        return []
+    if len(text) <= 8:
+        return [text]
+    # 语义切分：优先在“到”后切（东北到三亚 | 托运汽车价格），避免拦腰断词。
+    cut = text.find("到")
+    if 1 <= cut <= 6:
+        cut = cut + 3
+    else:
+        cut = 8
+    cut = max(2, min(cut, len(text) - 2))
+    return [text[:cut], text[cut:]]
+
+
+def apply_packaging_template(
+    params,
+    template_id: str | None,
+    *,
+    subtitle_locked: bool = False,
+    title_locked: bool = False,
+) -> str:
+    """把包装模板落到参数上，返回真正生效的模板 ID。
+
+    「用户显式选择优先」的判定使用**既有默认值哨兵**，不引入新字段：
+
+    * 配音：``voice_name`` 为空才由模板指定（用户在音色页选过就不动）；
+    * 转场 / 单镜时长 / 倍速：仍是系统默认值（无转场 / 5 秒 / 1.0x）时才写入；
+    * 配乐：``bgm_type``/``bgm_volume`` 仍是默认组合时才写入；
+    * 字幕：``subtitle_locked=True``（用户选了具体样式或"自定义"）时不动；
+    * 封面标题：``title_locked=True`` 时不动（与既有智能模板包规则一致）。
+    """
+    key = str(template_id or "").strip().lower()
+    if key == PACKAGING_ID_AUTO or key not in PACKAGING_TEMPLATES:
+        key = recommend_packaging_template(
+            str(getattr(params, "video_script", "") or ""),
+            str(getattr(params, "video_subject", "") or ""),
+        )
+    template = PACKAGING_TEMPLATES[key]
+
+    if not subtitle_locked:
+        subtitle = get_subtitle_template(template.subtitle_template)
+        for field_name, value in subtitle.params.items():
+            setattr(params, field_name, value)
+        params.subtitle_template = subtitle.id
+
+    voice_name = str(getattr(params, "voice_name", "") or "").strip()
+    if not voice_name:
+        voice = get_voice_template(template.voice_template)
+        params.voice_name = voice.voice_name
+        params.voice_rate = voice.voice_rate
+        params.voice_volume = voice.voice_volume
+        params.voice_template = voice.id
+
+    transition_value = getattr(params, "video_transition_mode", None)
+    if transition_value in (None, "", "None") and template.transition:
+        params.video_transition_mode = template.transition
+
+    try:
+        clip_duration = int(getattr(params, "video_clip_duration", 0) or 0)
+    except (TypeError, ValueError):
+        clip_duration = 0
+    if clip_duration in (0, 5):
+        params.video_clip_duration = template.clip_duration
+
+    try:
+        clip_speed = float(getattr(params, "video_clip_speed", 0) or 0)
+    except (TypeError, ValueError):
+        clip_speed = 0.0
+    if abs(clip_speed - 1.0) < 1e-6 or clip_speed <= 0:
+        params.video_clip_speed = template.clip_speed
+
+    bgm_type = str(getattr(params, "bgm_type", "") or "").strip().lower()
+    try:
+        bgm_volume = float(getattr(params, "bgm_volume", 0) or 0)
+    except (TypeError, ValueError):
+        bgm_volume = 0.0
+    if bgm_type in ("", "random") and abs(bgm_volume - 0.15) < 1e-6:
+        params.bgm_type = template.bgm_type
+        params.bgm_volume = template.bgm_volume
+
+    if not title_locked:
+        params.title_style = template.title_style
+        if template.title_style and not list(getattr(params, "title_lines", None) or []):
+            params.title_lines = _heuristic_title_lines(
+                str(getattr(params, "video_subject", "") or "")
+            )
+
+    # 报价类：把文案里的数字（价格）圈进关键词，字幕自动高亮报价。
+    if key == "quote":
+        numbers = re.findall(r"\d{3,5}", str(getattr(params, "video_script", "") or ""))
+        terms = getattr(params, "video_terms", None) or []
+        if isinstance(terms, str):
+            terms = [item for item in re.split(r"[,，\s]+", terms) if item]
+        merged = list(dict.fromkeys([*terms, *numbers]))
+        if merged:
+            params.video_terms = merged
+
+    params.packaging_template = key
+    return key
+
+
+def packaging_summary(template_id: str | None) -> dict:
+    """给界面/日志用的模板摘要（避免调用方各自拆字段）。"""
+    template = get_packaging_template(template_id)
+    subtitle = SUBTITLE_TEMPLATES.get(template.subtitle_template)
+    voice = VOICE_TEMPLATES.get(template.voice_template)
+    return {
+        "id": template.id,
+        "icon": template.icon,
+        "accent": template.accent,
+        "subtitle_template": template.subtitle_template,
+        "voice_template": template.voice_template,
+        "transition": template.transition,
+        "clip_duration": template.clip_duration,
+        "clip_speed": template.clip_speed,
+        "bgm_volume": template.bgm_volume,
+        "title_style": template.title_style,
+        "rhythm": template.rhythm_key,
+        "subtitle_name_key": subtitle.name_key if subtitle else "",
+        "voice_name": voice.voice_name if voice else "",
+    }
