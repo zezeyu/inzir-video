@@ -1,10 +1,10 @@
-"""第十八批：创建流程体验修复的回归测试。
+"""创建流程体验修复的回归测试。
 
 覆盖四块：
-1. 第二步 AI 生成后就地回显结果卡片 + 跳转第四步；
-2. 第四步不再展示素材关键词控件（搜索词只服务素材检索，静默复用会话值）；
-3. 第三步字幕模板/封面标题样式卡片选择（含智能模板包锁定保护）；
-4. 第五步素材一等区块与 video_source 双向同步。
+1. Step A 内 AI 生成后就地回显成功提示，文案落入同页编辑框；
+2. 文案区不展示素材关键词控件（搜索词只服务素材检索，静默复用会话值）；
+3. Step B 字幕样式预设选择（含智能模板包锁定保护）；
+4. Step B 素材一等区块与 video_source 双向同步。
 """
 
 from pathlib import Path
@@ -79,12 +79,12 @@ def test_translate_terms_degrades_on_error():
 
 
 # ---------------------------------------------------------------------------
-# 第二步：生成结果回显
+# Step A：生成结果回显
 # ---------------------------------------------------------------------------
 
 
 def test_step2_generation_result_shown_inline():
-    """本地 LLM 生成成功后：成功提示 + 结果卡片 + 跳转第四步按钮。"""
+    """本地 LLM 生成成功后：成功提示 + 文案落入同页编辑框（R2 两步流程）。"""
     test_ui_config = dict(config.ui, language="en")
 
     with (
@@ -106,14 +106,18 @@ def test_step2_generation_result_shown_inline():
         assert app.session_state["video_script"] == "Hello generated script"
         assert app.session_state["video_terms"] == "car shipping"
 
-        goto_button = _widget_by_key(app.button, "goto_step4_after_generation")
-        assert goto_button is not None
-        goto_button.click().run()
-        assert app.session_state["create_step"] == 4
+        # R2：文案编辑框与生成按钮同在 Step A，生成结果就地可编辑，
+        # 不再有"去第四步确认"的跳转按钮。
+        assert not any(
+            item.key == "goto_step4_after_generation" for item in app.button
+        )
         assert (
             _widget_by_key(app.text_area, "video_script").value
             == "Hello generated script"
         )
+        # 编辑框就地下一步可直接进入 Step B。
+        _widget_by_key(app.button, "create_step_next_1").click().run()
+        assert app.session_state["create_step"] == 2
 
 
 def test_step2_generation_error_does_not_show_result_card():
@@ -133,18 +137,21 @@ def test_step2_generation_error_does_not_show_result_card():
         _widget_by_key(app.button, "auto_generate_script").click().run()
 
         assert not any(
-            item.key == "goto_step4_after_generation" for item in app.button
+            "ready" in str(item.value).lower() for item in app.success
         )
         assert "script_generation_succeeded" not in app.session_state
 
 
 # ---------------------------------------------------------------------------
-# 第四步：素材关键词不再展示，静默复用会话搜索词
+# 文案区：素材关键词不再展示，静默复用会话搜索词
 # ---------------------------------------------------------------------------
 
 
 def test_step4_hides_keywords_and_reuses_session_terms():
-    """第四步不渲染关键词生成按钮/输入框；会话搜索词静默进入任务参数。"""
+    """文案区不渲染关键词生成按钮/输入框；会话搜索词静默进入任务参数。
+
+    R2 后文案区（原第四步）与主题输入同在 Step A，无需切换步骤。
+    """
     test_ui_config = dict(config.ui, language="zh")
 
     with (
@@ -155,7 +162,6 @@ def test_step4_hides_keywords_and_reuses_session_terms():
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "zh"
         app.session_state["current_page"] = "create"
-        app.session_state["create_step"] = 4
         app.session_state["video_script"] = "国庆出行把车托运到目的地"
         # 模拟文案生成阶段写入的英文搜索词（对用户不可见）。
         app.session_state["video_terms"] = "car transport, logistics"
@@ -184,7 +190,6 @@ def test_step4_keywords_translation_skipped_for_non_chinese_ui():
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
         app.session_state["current_page"] = "create"
-        app.session_state["create_step"] = 4
         app.session_state["video_script"] = "Ship the car"
         app.run()
         assert [str(item.value) for item in app.exception] == []
@@ -192,12 +197,15 @@ def test_step4_keywords_translation_skipped_for_non_chinese_ui():
 
 
 # ---------------------------------------------------------------------------
-# 第三步：样式卡片
+# Step B：样式预设与封面卡片
 # ---------------------------------------------------------------------------
 
 
 def test_step3_subtitle_card_selection_applies_template():
-    """点击字幕卡片：会话/配置写入模板 ID，并应用到第五步字幕控件。"""
+    """切换 Step B 字幕预设：会话/配置写入模板 ID，并应用到字幕控件。
+
+    R2 后第三步字幕卡片移除，预设下拉是模板状态的唯一入口。
+    """
     test_ui_config = dict(config.ui, language="en")
 
     with (
@@ -206,16 +214,15 @@ def test_step3_subtitle_card_selection_applies_template():
         patch.object(config, "try_save_config", return_value=True),
     ):
         app = _new_create_app()
-        assert any(
-            item.key == "subtitle_card_viral_seeding" for item in app.button
-        )
-        _widget_by_key(app.button, "subtitle_card_viral_seeding").click().run()
+        _widget_by_key(app.selectbox, "subtitle_preset_select").set_value(
+            "viral_seeding"
+        ).run()
 
         assert (
             app.session_state["subtitle_template_en"] == "viral_seeding"
         )
         assert test_ui_config["subtitle_template"] == "viral_seeding"
-        # 模板参数同步进第五步字体控件。
+        # 模板参数同步进字幕字体控件。
         assert (
             _widget_by_key(app.selectbox, "font_name_select").value
             == "MicrosoftYaHeiBold.ttc"
@@ -223,7 +230,7 @@ def test_step3_subtitle_card_selection_applies_template():
 
 
 def test_step3_cover_title_style_cards_and_title_lines():
-    """点击封面标题卡片：写入选择并可编辑标题文字。"""
+    """点击 Step B 封面标题卡片：写入选择并可编辑标题文字。"""
     test_ui_config = dict(config.ui, language="en")
 
     with (
@@ -278,7 +285,7 @@ def test_apply_package_respects_cover_title_lock():
 
 
 # ---------------------------------------------------------------------------
-# 第五步：素材一等区块
+# Step B：素材一等区块
 # ---------------------------------------------------------------------------
 
 

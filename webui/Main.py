@@ -266,7 +266,7 @@ _RUNTIME_CONFIG_SECTIONS = {
     "voxcpm": config.voxcpm,
     "ui": config.ui,
 }
-# 自动配音服务选项的唯一来源：做视频第五步的 Provider 下拉和音色选择页
+# 自动配音服务选项的唯一来源：做视频 Step B 的 Provider 下拉和音色选择页
 # 共用同一份列表，新增服务时不会再出现两处配置漂移。
 TTS_SERVER_OPTIONS = (
     ("azure-tts-v1", "Azure TTS V1 (Edge TTS)"),
@@ -476,12 +476,10 @@ def _run_llm_read_operation(operation_name, operation):
 
 
 def _render_script_generation_result():
-    """第二步就地回显 AI 生成的文案。
+    """文案生成后就地回显成功状态。
 
-    生成结果原本只写入第四步的输入框，第二步页面上没有任何变化，用户无法
-    判断成功与否。这里在生成按钮下方直接展示结果摘要，并提供“去确认文案”
-    快捷入口，把第二步与第四步串起来。素材搜索词只服务于素材检索（素材库
-    只接受英文查询），对用户没有阅读价值，回显卡不再展示。
+    R2 步骤合并后，文案编辑框就在生成按钮下方（同一 Step A），生成结果
+    直接落入编辑框，不再需要"去第四步确认"的跳转按钮。
     """
     if not st.session_state.get("script_generation_succeeded"):
         return
@@ -489,20 +487,10 @@ def _render_script_generation_result():
     if not script:
         return
     st.success(tr("Script Generated Notice"))
-    with st.container(border=True, key="script_generation_result"):
-        st.markdown(script)
-    if st.button(
-        tr("Go Confirm Script"),
-        key="goto_step4_after_generation",
-        type="primary",
-        icon=":material/arrow_forward:",
-        use_container_width=True,
-    ):
-        st.session_state["create_step"] = 4
 
 
 def _mark_script_generation_succeeded():
-    """标记“本会话已成功生成文案”，供第二步回显结果卡片。"""
+    """标记“本会话已成功生成文案”，供 Step A 回显结果提示。"""
     st.session_state["script_generation_succeeded"] = True
 
 
@@ -3489,7 +3477,7 @@ def _render_completed_task_actions(task_id, task):
                 use_container_width=True,
                 icon=":material/tune:",
             ):
-                # 复用历史任务恢复机制，把本任务的完整参数带回五步精细模式。
+                # 复用历史任务恢复机制，把本任务的完整参数带回精细模式。
                 st.session_state["task_restore_candidate_id"] = task_id
                 st.rerun(scope="app")
         with action_cols[2]:
@@ -4111,7 +4099,7 @@ def reset_subtitle_settings():
             _set_runtime_config("ui", key, defaults[key])
 
     # 恢复默认值等价于「简洁」预设（与 classic 模板一致）：同步模板状态并
-    # 让第五步预设位在下一轮按新配置初始化。
+    # 让 Step B 预设位在下一轮按新配置初始化。
     _set_runtime_config("ui", "subtitle_template", "classic")
     st.session_state[localized_widget_key("subtitle_template")] = "classic"
     st.session_state.pop(localized_widget_key("subtitle_preset_select"), None)
@@ -5593,7 +5581,7 @@ def _effective_loomloom_api_token():
 
 def _effective_script_generation_backend():
     """读取包含 WebUI 待保存修改的文案生成方式。"""
-    # 控件位于第五步高级设置，但文案生成区在页面执行顺序上更早。优先读取
+    # 控件位于 Step B 高级设置，但文案生成区在页面执行顺序上更早。优先读取
     # Streamlit 已保存的控件状态，使用户切换生成方式后的同一次 rerun 就能
     # 展示对应入口，而不要求额外操作一次页面。
     widget_backend = st.session_state.get(
@@ -6163,7 +6151,7 @@ def _render_local_script_generation(params):
             st.session_state["loomloom_video_scene_autofill_digest"] = (
                 hashlib.sha256(script.strip().encode("utf-8")).hexdigest()
             )
-            # 就地回显生成结果：用户不必切到第四步也能确认成功并预览内容。
+            # 就地回显生成结果：生成内容直接落入下方编辑框，立即可见。
             _mark_script_generation_succeeded()
             st.toast(tr("Script Generated Toast"))
 
@@ -6206,7 +6194,7 @@ def _render_loomloom_candidates():
         st.session_state["loomloom_video_scene_autofill_digest"] = (
             hashlib.sha256(selected.script.strip().encode("utf-8")).hexdigest()
         )
-        # 候选应用后同样在第二步回显结果，保持两条生成路径体验一致。
+        # 候选应用后同样在 Step A 回显结果，保持两条生成路径体验一致。
         _mark_script_generation_succeeded()
         st.toast(tr("LoomLoom Candidate Applied"))
 
@@ -7023,54 +7011,10 @@ def _render_industry_template_step():
     )
 
 
-# —— 样式卡片预览（第三步）——
-# 卡片用 HTML 模拟成片里的字幕/标题条观感：深色"画面"底 + 按模板参数内联
+# —— 样式卡片预览 ——
+# 卡片用 HTML 模拟成片里的标题条观感：深色"画面"底 + 按模板参数内联
 # 渲染的文字样式。纯展示，不承载任何交互状态，交互仍走 Streamlit 按钮。
 _PREVIEW_FRAME_MIN_HEIGHT = 72
-
-
-def _subtitle_preview_html(template, sample_text: str) -> str:
-    """按字幕模板参数生成预览卡片里的字幕样式 HTML。"""
-    values = template.params
-    text_color = values.get("text_fore_color", "#FFFFFF")
-    font_css = (
-        "font-weight:700;"
-        if "Bold" in str(values.get("font_name", ""))
-        else "font-weight:500;"
-    )
-    stroke_color = values.get("stroke_color")
-    stroke_width = float(values.get("stroke_width") or 0)
-    if stroke_color and stroke_width > 0:
-        offset = max(1, round(stroke_width))
-        shadow = ",".join(
-            f"{dx * offset}px {dy * offset}px 0 {stroke_color}"
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1))
-        )
-        font_css += f"text-shadow:{shadow};"
-    background_color = values.get("text_background_color")
-    if background_color:
-        radius = "999px" if values.get("rounded_subtitle_background") else "4px"
-        font_css += (
-            f"background:{background_color};padding:4px 12px;border-radius:{radius};"
-        )
-    # 花字模板：把样例词的最后两个字染成强调色，模拟关键词高亮效果。
-    highlight_color = values.get("subtitle_highlight_color")
-    display_text = sample_text
-    if highlight_color and len(sample_text) > 2:
-        display_text = (
-            f'{sample_text[:-2]}<span style="color:{highlight_color}">'
-            f"{sample_text[-2:]}</span>"
-        )
-    position = values.get("subtitle_position", "bottom")
-    align = "center" if position in ("bottom", "top", "center") else "left"
-    return (
-        f'<div style="background:linear-gradient(135deg,#3a4a5a,#1d2630);'
-        f"border-radius:8px;min-height:{_PREVIEW_FRAME_MIN_HEIGHT}px;"
-        f'display:flex;align-items:{ "center" if position == "center" else "flex-end" };'
-        f'justify-content:center;padding:10px 6px;">'
-        f'<span style="color:{text_color};{font_css}font-size:15px;'
-        f'line-height:1.4;text-align:{align};">{display_text}</span></div>'
-    )
 
 
 def _cover_preview_html(template, sample_text: str) -> str:
@@ -7135,13 +7079,13 @@ def _special_card_preview_html(icon: str, text: str) -> str:
 
 
 def _select_subtitle_template(template_id: str):
-    """卡片选择字幕模板：写会话/配置并立即应用到第五步字幕控件。"""
+    """应用字幕模板：写会话/配置并立即同步字幕控件。"""
     widget_key = localized_widget_key("subtitle_template")
     st.session_state[widget_key] = template_id
     _set_runtime_config("ui", "subtitle_template", template_id)
     if template_id != "auto":
         _apply_subtitle_template()
-    # 第五步预设下拉与第三步卡片共享同一份模板状态，切换后让预设位
+    # 预设下拉与模板状态共享同一份 ui.subtitle_template；切换后让预设位
     # 重新按配置初始化，避免显示上一轮的旧选项。
     st.session_state.pop(localized_widget_key("subtitle_preset_select"), None)
 
@@ -7160,55 +7104,8 @@ def _cover_title_default_lines() -> str:
     return subject.splitlines()[0].strip()[:14]
 
 
-def _render_subtitle_template_cards():
-    """第三步字幕样式卡片：可视化预览替代下拉框，一眼看懂效果。"""
-    options = ["auto", *output_templates.SUBTITLE_TEMPLATES.keys()]
-    widget_key = localized_widget_key("subtitle_template")
-    current = st.session_state.get(widget_key)
-    if current not in options and current != "custom":
-        saved = str(config.ui.get("subtitle_template", "auto") or "auto")
-        current = saved if (saved in options or saved == "custom") else "auto"
-        st.session_state[widget_key] = current
-
-    sample_text = tr("Subtitle Card Sample Text")
-    columns = st.columns(3)
-    for index, template_id in enumerate(options):
-        with columns[index % 3]:
-            if template_id == "auto":
-                preview = _special_card_preview_html("✨", tr("Subtitle Template Auto"))
-                name = tr("Subtitle Template Auto")
-            else:
-                template = output_templates.SUBTITLE_TEMPLATES[template_id]
-                preview = _subtitle_preview_html(template, sample_text)
-                name = tr(template.name_key)
-            _render_style_card_with_id(
-                preview,
-                name,
-                template_id,
-                selected=template_id == current,
-                key=f"subtitle_card_{template_id}",
-            )
-
-
-def _render_style_card_with_id(
-    preview_html: str, name: str, template_id: str, selected: bool, key: str
-):
-    """字幕卡片专用渲染：点击即选择模板（含 auto）。"""
-    with st.container(border=True):
-        st.markdown(preview_html, unsafe_allow_html=True)
-        st.caption(("✅ " if selected else "") + name)
-        st.button(
-            tr("Style Card Selected") if selected else tr("Style Card Use"),
-            key=key,
-            use_container_width=True,
-            type="primary" if selected else "secondary",
-            on_click=_select_subtitle_template,
-            args=(template_id,),
-        )
-
-
 def _render_cover_title_style_cards():
-    """第三步封面标题样式卡片：暴露文字模板引擎（剪映风格标题条）。"""
+    """封面标题样式卡片：暴露文字模板引擎（剪映风格标题条）。"""
     options = ["auto", "none", *text_templates.TEXT_TEMPLATES.keys()]
     current = str(
         st.session_state.get("cover_title_style")
@@ -7256,54 +7153,6 @@ def _render_cover_title_style_cards():
             height=68,
             help=tr("Cover Title Lines Help"),
         )
-
-
-def _render_creation_style_step():
-    st.subheader(tr("Creation Step 3"))
-    labels = {
-        "professional": tr("Style Professional"),
-        "energetic": tr("Style Energetic"),
-        "warm": tr("Style Warm"),
-        "cinematic": tr("Style Cinematic"),
-    }
-    st.radio(
-        tr("Content Style"),
-        options=list(labels),
-        format_func=labels.get,
-        key="creation_style",
-        horizontal=True,
-        on_change=_apply_creation_style,
-    )
-    st.caption(tr("Content Style Help"))
-
-    # 字幕样式：卡片可视化选择（替代原来的下拉框），选中即预览应用效果。
-    st.markdown(f"**{tr('Subtitle Style Template')}**")
-    st.caption(tr("Subtitle Style Template Help"))
-    _render_subtitle_template_cards()
-
-    voice_template_labels = {
-        template_id: tr(template.name_key)
-        for template_id, template in output_templates.VOICE_TEMPLATES.items()
-    }
-    stable_selectbox(
-        tr("Voice Style Template"),
-        options=list(output_templates.VOICE_TEMPLATES),
-        default_value=_saved_ui_choice(
-            "voice_template",
-            list(output_templates.VOICE_TEMPLATES),
-            output_templates.DEFAULT_VOICE_TEMPLATE_ID,
-        ),
-        key="voice_template",
-        format_func=voice_template_labels.get,
-        on_change=_apply_voice_template,
-        help=tr("Voice Style Template Help"),
-    )
-
-    # 封面标题：视频开场的标题条样式（剪映文字模板），此前只有报价类自动触发，
-    # 现在一等暴露给用户挑选。
-    st.markdown(f"**{tr('Cover Title Style')}**")
-    st.caption(tr("Cover Title Style Help"))
-    _render_cover_title_style_cards()
 
 
 def _apply_subtitle_template():
@@ -7458,9 +7307,30 @@ def _render_advanced_script_settings(params):
         )
 
 
+TOTAL_CREATE_STEPS = 2
+
+
+def _normalize_create_step(value) -> int:
+    """把 create_step 归一化到两步流程（R2 前为五步）。
+
+    旧值 1~4（选店铺/说内容/挑风格/看文案）全部属于 Step A，旧值 5
+    （开始做）属于 Step B。历史会话或书签里的旧值在这里统一映射，避免
+    两个卡片被同时隐藏。
+    """
+    try:
+        raw = int(value or 1)
+    except (TypeError, ValueError):
+        raw = 1
+    if raw >= 5:
+        return 2
+    if raw >= 3:
+        return 1
+    return min(max(raw, 1), TOTAL_CREATE_STEPS)
+
+
 def _creation_step_card(step_index: int):
     """分步卡片容器：当前步骤展开，其余步骤 CSS 隐藏（DOM 保留，兼容回归测试）。"""
-    current = int(st.session_state.get("create_step", 1) or 1)
+    current = _normalize_create_step(st.session_state.get("create_step"))
     state = "open" if step_index == current else "hidden"
     return st.container(key=f"create_step_card_{step_index}_{state}")
 
@@ -7539,7 +7409,7 @@ def _collect_generation_blockers(params, has_local_materials=False):
     """纯函数校验：返回阻止任务提交的本地化问题文案列表。
 
     覆盖快速通道会用到的校验项（必填、素材源 Key、本地素材为空、配乐
-    服务 Key）。五步流程保留原有的逐条交互校验，行为不变。
+    服务 Key）。精细模式保留原有的逐条交互校验，行为不变。
     """
     blockers = []
     subject = str(params.video_subject or "").strip()
@@ -7658,7 +7528,7 @@ def _render_quick_create_card():
     """快速通道：一句话出片。做视频页顶部的默认推荐路径。
 
     用户只输入一句主题，其余全部自动决策（可见、可推翻但不打断）；
-    五步流程保留为"精细模式"。
+    两步精细流程保留为"精细模式"。
     """
     decision = _quick_mode_decision()
     with st.container(key="quick_create_card"):
@@ -7723,10 +7593,10 @@ def _render_quick_create_card():
                 use_container_width=True,
                 help=tr("Quick Create Adjust Hint"),
             ):
-                # 把一句话带回精细模式第二步（说内容），自动决策可被推翻。
+                # 把一句话带回精细模式 Step A（写文案），自动决策可被推翻。
                 if subject:
                     st.session_state["video_subject"] = subject
-                st.session_state["create_step"] = 2
+                st.session_state["create_step"] = 1
                 st.rerun(scope="app")
         with action_cols[2]:
             if st.button(
@@ -7755,24 +7625,25 @@ def _render_quick_create_card():
             _render_current_generation_task()
             return
 
-    # 快速通道提交过的任务，进度持续展示在卡片下方；五步流程提交的任务
-    # 仍由第五步的生成控制区负责展示，避免同一页面出现两份重复进度。
+    # 快速通道提交过的任务，进度持续展示在卡片下方；精细模式提交的任务
+    # 仍由 Step B 的生成控制区负责展示，避免同一页面出现两份重复进度。
     if st.session_state.get("last_generation_mode") == "quick":
         _render_current_generation_task()
 
 
 def _render_creation_step_bar():
-    """五步路线条（原型做视频页头）：当前步骤高亮，走过的步骤弱化着色。"""
-    current = int(st.session_state.get("create_step", 1) or 1)
+    """两步路线条（原型做视频页头）：当前步骤高亮，走过的步骤弱化着色。
+
+    R2 步骤合并：原五步（选店铺/说内容/挑风格/看文案/开始做）收敛为
+    Step A 写文案 + Step B 定画面与声音。
+    """
+    current = _normalize_create_step(st.session_state.get("create_step"))
     labels = {
-        1: tr("Creation Step Short 1"),
-        2: tr("Creation Step Short 2"),
-        3: tr("Creation Step Short 3"),
-        4: tr("Creation Step Short 4"),
-        5: tr("Creation Step Short 5"),
+        1: tr("Creation Step A Short"),
+        2: tr("Creation Step B Short"),
     }
     cells = []
-    for index in range(1, 6):
+    for index in range(1, TOTAL_CREATE_STEPS + 1):
         if index == current:
             state = "is-active"
         elif index < current:
@@ -7803,7 +7674,7 @@ def _render_step_nav(step_index: int) -> None:
             st.session_state["create_step"] = step_index - 1
             st.rerun(scope="app")
     with next_col:
-        if step_index < 5 and st.button(
+        if step_index < TOTAL_CREATE_STEPS and st.button(
             tr("Step Next"),
             key=f"create_step_next_{step_index}",
             type="primary",
@@ -7813,11 +7684,85 @@ def _render_step_nav(step_index: int) -> None:
             st.rerun(scope="app")
 
 
+def _render_creation_context_row():
+    """Step A 上下文标签行：店铺档案一句话状态 + 展开编辑。
+
+    原第一步的 9 个档案控件全部收进折叠区；档案配置一次后全程生效，
+    主流程只留一条状态标签。行业方向继续由档案自动推断。
+    """
+    profile = _selected_merchant_profile()
+    if profile:
+        industry_label = tr(
+            INDUSTRY_TEMPLATE_LABEL_KEYS.get(
+                _classify_industry_cached(profile), "Industry General"
+            )
+        )
+        summary = tr("Context Row Profile Ready").format(
+            name=profile.name or tr("No Merchant Profile"),
+            industry=industry_label,
+        )
+        st.markdown(
+            f'<span class="inzir-tag-ok">{summary}</span>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            f'<span class="inzir-tag-info">{tr("Context Row No Profile")}</span>',
+            unsafe_allow_html=True,
+        )
+    with st.expander(tr("Context Row Expander"), expanded=False):
+        _render_merchant_profile_panel()
+        _render_industry_template_step()
+
+
+def _render_creation_style_chips():
+    """风格 chips：一行四个选项（原第三步独占一步的样式选择收编为就地选项）。
+
+    风格会带出合适的画幅、转场和节奏（_apply_creation_style 联动），
+    封面标题随之取默认值，具体样式可在 Step B 的封面卡片里推翻。
+    """
+    labels = {
+        "professional": tr("Style Professional"),
+        "energetic": tr("Style Energetic"),
+        "warm": tr("Style Warm"),
+        "cinematic": tr("Style Cinematic"),
+    }
+    st.radio(
+        tr("Content Style"),
+        options=list(labels),
+        format_func=labels.get,
+        key="creation_style",
+        horizontal=True,
+        on_change=_apply_creation_style,
+    )
+    st.caption(tr("Content Style Help"))
+
+
+def _render_script_editor(params):
+    """文案区：生成结果就地确认与编辑（原第四步并入 Step A）。"""
+    params.video_script = st.text_area(
+        tr("Video Script"),
+        help=tr("Video Script Help"),
+        height=180,
+        key="video_script",
+    )
+    # 素材搜索词只服务于素材检索（素材库只接受英文查询），对用户没有
+    # 编辑价值，界面不展示任何关键词控件。文案生成、示例内容和任务恢复
+    # 写入会话的搜索词在这里静默复用；会话里没有时，任务管线会在生成
+    # 视频时按需自动补齐（app/services/task.py::generate_terms）。
+    params.video_terms = str(st.session_state.get("video_terms") or "")
+
+
 def _render_script_settings(panel, params):
-    """渲染五步流程的模板、内容、风格和文案确认。"""
+    """渲染两步流程的 Step A：上下文、主题、风格与文案（合并原 ①②③④）。
+
+    R2 步骤合并：选店铺（①）、说内容（②）、挑风格（③）、看文案（④）
+    收敛为一步；引擎管线式的五步划分改为按用户决策划分——先说清楚
+    "说什么"，再去 Step B 定"用什么画面与声音"。
+    """
     with panel:
         with _creation_step_card(1):
-            # 高级控件在第五步才渲染；文案生成发生在它之前，因此先从当前会话
+            # 高级控件在 Step B 才渲染；文案生成发生在它之前，因此先从当前会话
             # 取出同一组值，保证折叠布局不会改变原有生成参数。
             params.paragraph_number = int(st.session_state["paragraph_number_input"])
             params.video_script_prompt = str(
@@ -7831,13 +7776,10 @@ def _render_script_settings(panel, params):
                 if current_system_prompt == llm.DEFAULT_SCRIPT_SYSTEM_PROMPT.strip()
                 else current_system_prompt
             )
-            st.subheader(tr("Creation Step 1 Profile"))
-            _render_merchant_profile_panel()
-            _render_industry_template_step()
-            _render_step_nav(1)
+            st.subheader(tr("Creation Step A"))
+            _render_creation_context_row()
 
-        with _creation_step_card(2):
-            st.subheader(tr("Creation Step 2"))
+            # —— 主题输入（同快速通道的一句话/一段介绍） ——
             demo_cols = st.columns([3, 1], vertical_alignment="center")
             with demo_cols[0]:
                 st.caption(tr("Demo Content Hint"))
@@ -7854,7 +7796,7 @@ def _render_script_settings(panel, params):
                     st.session_state["video_subject"] = demo.subject
                     st.session_state["video_script"] = demo.script
                     st.session_state["video_terms"] = ", ".join(demo.search_terms)
-                    # 示例内容同样走回显卡，用户能立刻看到载入的完整内容。
+                    # 示例内容同样走回显提示，用户能在下方编辑框立刻看到载入结果。
                     _mark_script_generation_succeeded()
             # 标签行需要容纳“配置大模型”入口，因此无法继续使用 text_area
             # 内置标签。把标签和输入框收进同一个字段容器后，可覆盖内部间距，
@@ -7908,37 +7850,23 @@ def _render_script_settings(panel, params):
             params.video_language = selected_language_code
             _set_runtime_config("ui", "video_language", params.video_language)
 
+            # —— 风格 chips（原第三步）：不独占步骤，封面标题随风格联动默认值 ——
+            _render_creation_style_chips()
+
+            # —— 文案区：生成 → 就地编辑（原第二步生成 + 第四步确认合并） ——
             # 模型发现只增强视频素材，不改变用户明确选择的文案 Provider。
             if _effective_script_generation_backend() == "loomloom":
                 _render_loomloom_script_generation(params)
             else:
                 _render_local_script_generation(params)
-            # 两条生成路径共用同一张结果回显卡：生成完立刻看到成功与内容。
+            # 两条生成路径共用同一个结果提示：生成完在下方编辑框就地可见。
             _render_script_generation_result()
-            _render_step_nav(2)
-
-        with _creation_step_card(3):
-            _render_creation_style_step()
-            _render_step_nav(3)
-
-        with _creation_step_card(4):
-            st.subheader(tr("Creation Step 4"))
-            params.video_script = st.text_area(
-                tr("Video Script"),
-                help=tr("Video Script Help"),
-                height=180,
-                key="video_script",
-            )
-            # 素材搜索词只服务于素材检索（素材库只接受英文查询），对用户没有
-            # 编辑价值，界面不再展示任何关键词控件。文案生成、示例内容和任务
-            # 恢复写入会话的搜索词在这里静默复用；会话里没有时，任务管线会在
-            # 生成视频时按需自动补齐（app/services/task.py::generate_terms）。
-            params.video_terms = str(st.session_state.get("video_terms") or "")
-            _render_step_nav(4)
+            _render_script_editor(params)
+            _render_step_nav(1)
 
 
 def _render_local_material_selectors():
-    """本地素材选择器：素材库多选 + 上传。第三步/第五步共用，key 只渲染一次。"""
+    """本地素材选择器：素材库多选 + 上传。Step B 内部共用，key 只渲染一次。"""
     indexed_assets = _available_creation_assets()
     labels_by_id = {
         asset.id: " · ".join(
@@ -8001,7 +7929,7 @@ def _material_pickup_choice_on_change():
 
 
 def _render_material_pickup_section(params):
-    """第五步“素材”一等区块：自动配素材 / 用我的素材，二选一。
+    """Step B“素材”一等区块：自动配素材 / 用我的素材，二选一。
 
     此前上传与素材选择埋在高级设置的“视频来源=本地文件”之后，用户找不到
     最关键的入口。这里把选择提到主区域：选“用我的素材”直接展开素材库与
@@ -8102,7 +8030,7 @@ def _render_video_settings(panel, params):
                 st.caption(tr("Metaso MiniMax H3 Help"))
             if params.video_source == "muapi":
                 st.caption(tr("MuAPI AI Video Help"))
-            # 本地素材的选择器已提升为第五步“素材”一等区块（_render_material_
+            # 本地素材的选择器已提升为 Step B“素材”一等区块（_render_material_
             # pickup_section），避免同一组控件 key 在两处渲染导致状态冲突。
             # 这里保留来源切换与各来源的说明文案。
 
@@ -10638,6 +10566,25 @@ def _render_audio_settings(panel, params):
 
             # ---- 主流程决策点 3：高级折叠区（引擎/完整音色/音量语速） ----
             with st.expander(tr("Voice Advanced Settings"), expanded=False):
+                if tts_mode_enabled:
+                    # 配音风格模板（原第三步迁入）：一键套用音色/语速/音量组合。
+                    voice_template_labels = {
+                        template_id: tr(template.name_key)
+                        for template_id, template in output_templates.VOICE_TEMPLATES.items()
+                    }
+                    stable_selectbox(
+                        tr("Voice Style Template"),
+                        options=list(output_templates.VOICE_TEMPLATES),
+                        default_value=_saved_ui_choice(
+                            "voice_template",
+                            list(output_templates.VOICE_TEMPLATES),
+                            output_templates.DEFAULT_VOICE_TEMPLATE_ID,
+                        ),
+                        key="voice_template",
+                        format_func=voice_template_labels.get,
+                        on_change=_apply_voice_template,
+                        help=tr("Voice Style Template Help"),
+                    )
                 if tts_mode_enabled and use_my_voice:
                     # 克隆模式：音色由参考音频决定，用户不需要（也不应）再选
                     # 预置音色与服务。
@@ -10908,8 +10855,8 @@ def _render_audio_settings(panel, params):
     return uploaded_audio_file, uploaded_bgm_file, voice_mode
 
 
-# 第五步字幕预设：智能匹配 + 四套精选样式 + 自定义。预设与第三步的模板
-# 卡片共享同一份 ui.subtitle_template 状态；"custom" 表示保留用户在自定义
+# Step B 字幕预设：智能匹配 + 四套精选样式 + 自定义。预设位是
+# ui.subtitle_template 状态的唯一入口；"custom" 表示保留用户在自定义
 # 折叠区里的当前设置，生成时不做模板覆盖。
 SUBTITLE_PRESET_OPTIONS = (
     "auto",
@@ -10936,8 +10883,8 @@ def _subtitle_preset_labels() -> dict:
 def _current_subtitle_preset() -> str:
     """把持久化的模板 ID 映射到预设位的当前选项。
 
-    第三步卡片可选的其它模板（知识卡片等）不在第五步预设列表里，统一
-    显示为「自定义」；实际生成仍使用用户已应用的控件值。
+    预设列表之外的模板（知识卡片等，可经任务恢复带入）统一显示为
+    「自定义」；实际生成仍使用用户已应用的控件值。
     """
     saved = str(config.ui.get("subtitle_template", "auto") or "auto")
     if saved in SUBTITLE_PRESET_OPTIONS:
@@ -10946,7 +10893,7 @@ def _current_subtitle_preset() -> str:
 
 
 def _on_subtitle_preset_changed():
-    """预设位切换回调：与第三步模板卡片走同一套应用逻辑。"""
+    """预设位切换回调：应用模板或进入自定义模式。"""
     preset = st.session_state.get(localized_widget_key("subtitle_preset_select"))
     if preset == "custom":
         _set_runtime_config("ui", "subtitle_template", "custom")
@@ -11740,7 +11687,7 @@ def _render_generation_controls(
             st.session_state.get(localized_widget_key("voice_template"))
             or output_templates.DEFAULT_VOICE_TEMPLATE_ID
         )
-        # 封面标题（第三步选择）：auto 交给智能模板包；none/具体样式是用户
+        # 封面标题（Step B 选择）：auto 交给智能模板包；none/具体样式是用户
         # 显式选择，锁定后模板包不再覆盖。标题文字默认取视频主题第一行。
         cover_style = str(
             st.session_state.get("cover_title_style")
@@ -12095,8 +12042,8 @@ def _friendly_voice_label(voice_name: str, minimax_voice_labels=None, language=N
 def _get_voices_page_catalog(tts_server: str, saved_voice_name: str):
     """读取某个配音服务的可选音色目录，返回 (音色列表, MiniMax 文案映射)。
 
-    与「做视频」第五步使用同一批 Provider 目录函数和会话缓存，确保两个
-    入口看到的音色集合完全一致；凭证输入仍由第五步或设置页承载。
+    与「做视频」Step B 使用同一批 Provider 目录函数和会话缓存，确保两个
+    入口看到的音色集合完全一致；凭证输入由设置页承载。
     """
     if tts_server == "minimax-tts":
         effective_api_key = _sync_minimax_tts_api_key_input()
@@ -12159,7 +12106,7 @@ def _apply_global_voice_selection(tts_server: str, voice_name: str) -> None:
     """把音色选择页的决定写入全局配置，并同步创作流程的控件会话状态。
 
     音色与服务只存一份：config.ui 的 ``tts_server`` / ``voice_name``。
-    「做视频」第五步的两个下拉框持有各自的 Streamlit 会话状态，只改配置
+    「做视频」Step B 的两个下拉框持有各自的 Streamlit 会话状态，只改配置
     会让它们在本会话内继续显示旧值，因此这里同时预写控件键，保证试听、
     提交和音色选择页读到的都是同一个音色。
     """
@@ -12181,7 +12128,7 @@ def _apply_global_voice_selection(tts_server: str, voice_name: str) -> None:
 def _render_voices_page_card_preview(tts_server: str, voice_value: str) -> None:
     """音色卡片试听：固定短文案 + 会话级指纹缓存，控制付费 Provider 成本。
 
-    复用第五步的试听合成与指纹机制（`_synthesize_voice_preview` /
+    复用 Step B 的试听合成与指纹机制（`_synthesize_voice_preview` /
     `_voice_preview_fingerprint` / `_get_voice_preview_sample`），但缓存
     按指纹独立保存，浏览多个音色时每个音色只合成一次，参数不变不重复
     扣费。服务未配置凭证时按钮禁用，避免点了必然失败。
@@ -12242,8 +12189,8 @@ def _render_voices_page_card_preview(tts_server: str, voice_value: str) -> None:
 def _render_voices_page():
     """音色选择：浏览各配音服务的可选音色，选中的音色作为视频配音的默认值。
 
-    选中状态写入 config.ui（与「做视频」第五步共享同一份配置），因此两条
-    路径天然同步：本页选择会更新第五步下拉框的默认值，第五步的选择也会
+    选中状态写入 config.ui（与「做视频」Step B 共享同一份配置），因此两条
+    路径天然同步：本页选择会更新 Step B 下拉框的默认值，Step B 的选择也会
     在本页的卡片高亮中反映出来。
     """
     st.markdown(f"## {tr('Nav Voices')}")
@@ -12259,7 +12206,7 @@ def _render_voices_page():
     if saved_tts_server not in tts_server_values:
         saved_tts_server = "azure-tts-v1"
 
-    # 本页选择器与会话状态绑定；若服务是在「做视频」第五步（或上一轮任务）
+    # 本页选择器与会话状态绑定；若服务是在「做视频」Step B（或上一轮任务）
     # 修改的，这里强制跟随全局配置，避免本页显示一个已被替换的旧服务。
     provider_widget_key = localized_widget_key("voices_page_tts_server_select")
     last_known_server = st.session_state.get("voices_page_last_known_server")
@@ -12285,7 +12232,7 @@ def _render_voices_page():
     if not voice.is_tts_server_ready(tts_server):
         st.warning(tr("Voices Provider Not Ready Warning"))
     if tts_server != saved_tts_server:
-        # 服务切换立即写回全局；音色保持原值，由第五步按新服务的语言默认
+        # 服务切换立即写回全局；音色保持原值，由 Step B 按新服务的语言默认
         # 音色兜底，避免把旧服务的音色 ID 误写进新服务。
         _set_runtime_config("ui", "tts_server", tts_server)
         st.session_state[localized_widget_key("tts_server_select")] = tts_server
@@ -12531,7 +12478,7 @@ def _render_application():
         _save_runtime_config()
         return
 
-    # 做视频：顶部快速通道（一句话出片）+ 五步精细模式。
+    # 做视频：顶部快速通道（一句话出片）+ 两步精细模式（Step A/B）。
     st.markdown(
         f"""<div class="inzir-page-head">
             <h1>{tr("Create Page Title")}</h1>
@@ -12554,8 +12501,8 @@ def _render_application():
     with st.container(key="main_settings_grid"):
         _render_script_settings(st.container(), params)
 
-    with _creation_step_card(5):
-        st.subheader(tr("Creation Step 5"))
+    with _creation_step_card(2):
+        st.subheader(tr("Creation Step B"))
         template_labels = {
             "general": tr("Industry General"),
             "renovation": tr("Industry Renovation"),
@@ -12593,6 +12540,12 @@ def _render_application():
         )
         _set_runtime_config("ui", "video_count", params.video_count)
 
+        # 封面标题样式（原第三步卡片迁入）：随风格 chips 取默认值，
+        # 需要时在这里推翻；收进折叠区保持 Step B 在 1.5 屏内。
+        with st.expander(tr("Cover Title Style"), expanded=False):
+            st.caption(tr("Cover Title Style Help"))
+            _render_cover_title_style_cards()
+
         # 素材是一等入口：用户最关心“用什么画面”，先于声音/字幕展示。
         uploaded_files = _render_material_pickup_section(params)
 
@@ -12610,8 +12563,8 @@ def _render_application():
                 _render_advanced_script_settings(params)
                 _render_video_settings(st.container(), params)
 
-        # 第五步也要能退回上一步（用户要求：跳页必须可返回）。
-        _render_step_nav(5)
+        # Step B 也要能退回上一步（用户要求：跳页必须可返回）。
+        _render_step_nav(2)
 
         generation_submitted = _render_generation_controls(
             params,

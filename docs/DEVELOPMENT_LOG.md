@@ -1638,3 +1638,62 @@ Apache-2.0 开源，客户可自行部署完全免费。本软件不代收代付
 - R2：步骤合并（①③④ 并入 Step A，五步路由条改两步）；
 - P2：智能决策（自动标题标签、平台画幅、素材降级），随后 R3 默认值贯通。
 
+## 2026-10-05（第二十五批）：精细模式简化 R2——步骤合并（五步 → 两步）
+
+### 需求
+
+《精细模式简化改造方案》R2：五步流程按引擎管线划分（选店铺/说内容/
+挑风格/看文案/开始做），与用户心智（说什么 → 用什么画面声音）不符。
+本批把 ①③④ 并入 Step A「写文案」，⑤ 清理为 Step B「定画面与声音」，
+路由条五步改两步。
+
+### 修改
+
+- `webui/Main.py`：
+  - `_render_script_settings` 重构为 **Step A**（`_creation_step_card(1)`）：
+    - `_render_creation_context_row` 上下文标签行——已选档案显示
+      「店铺档案：{name} · {industry}」绿标 / 未选灰标，原第一步 9 控件
+      + 行业推断收进「店铺档案与行业」折叠区；
+    - 主题输入（原第二步主体：演示内容、语言、配置大模型入口）原样迁入；
+    - `_render_creation_style_chips` 风格 chips（原第三步 radio）就地横排；
+    - 文案区（`_render_script_editor`，原第四步）：生成 → 成功提示 →
+      就地编辑框，同屏完成生成-确认-修改；
+  - **Step B**（原第五步，`_creation_step_card(2)`）：原第三步控件分流——
+    配音风格模板迁入「高级配音设置」折叠区顶部（key 不变）；封面标题
+    卡片迁入「封面标题样式」折叠区（版本数下方）；**字幕模板卡片移除**
+    （与 R1 字幕预设下拉重复表达同一 `ui.subtitle_template`，预设位成为
+    唯一入口，含 custom 哨兵值）；
+  - `_render_creation_step_bar` 路线条 5→2；`_render_step_nav` 总步数
+    `TOTAL_CREATE_STEPS = 2`；
+  - 新增 `_normalize_create_step`：旧 create_step 值 1~4 → Step A、
+    5 → Step B（App 重启即重建会话，历史值仅在极短窗口出现）；
+    快速通道「调整」入口目标改 Step A；
+  - `_render_script_generation_result` 简化：删除「去第四步确认」跳转
+    按钮（编辑框就在同屏）；删除 `_render_creation_style_step`、
+    `_render_subtitle_template_cards`、`_render_style_card_with_id`、
+    `_subtitle_preview_html`（字幕卡片链路整体下线）；
+- `webui/i18n/*.json`（13 语言）：新增 7 词条（Step A/B 路线与标题、
+  上下文标签行三条）；
+- 测试：`test_creation_flow_ux.py` 5 处更新（跳转按钮断言删除、
+  create_step=4 移除、字幕卡片改预设下拉）；`test_webui_creation_flow.py`
+  字幕模板断言 bold_pop → viral_seeding（预设位只含精选模板）。
+
+### 设计决策记录
+
+- `create_step` 会话键与控件键全部保留，只收窄取值域——任务恢复、
+  快速通道、既有测试零破坏；
+- 字幕卡片删除而非迁移：与 R1 预设下拉是同一状态的两个 UI，合并后
+  同屏出现两份会互相"打架"，保留预设位（含 custom）为唯一入口；
+- 配音风格模板放「高级配音设置」顶部而非推荐声音区：模板本质是
+  音色/语速/音量的组合包，属于偶用-专业项。
+
+### 验证
+
+- 全量回归：`1415 passed, 17 skipped`（3m47s，与 R1 后基线一致，独占
+  环境运行）；
+- 打包 App 同步 + 重签名 + 8501 实机验收：见下。
+
+### 下一步
+
+- P2：智能决策（自动标题标签、平台画幅、素材降级），随后 R3 默认值贯通。
+
