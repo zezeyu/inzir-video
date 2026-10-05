@@ -105,4 +105,19 @@ rm -rf "$STAGE"
   "$APP_PATH/Contents/Info.plist"
 
 SIZE=$(du -sh "$APP_PATH" | cut -f1)
+
+# ad-hoc 重签名（必须放在 PlistBuddy 改 Info.plist 之后）：
+# 1. osacompile 产出的 applet 自带 ad-hoc 签名，但后续任何文件改动（改 Info.plist、
+#    并入 runtime/依赖）都会使其失效；
+# 2. 签名一旦失效，macOS TCC 不再把这个 .app 识别为「引知智影」，权限会退化到
+#    裸二进制（python3.11/ffmpeg）名下——表现为素材封面全部 "Operation not permitted"，
+#    且系统设置里出现莫名其妙的 python3.11 权限条目；
+# 3. 对 .app 内文件的就地热更新（直接 cp 进 Resources）同样会破坏签名，
+#    更新后必须重新执行本签名步骤。
+codesign --force --deep --sign - "$APP_PATH"
+if codesign --verify --deep --strict "$APP_PATH" 2>/dev/null; then
+  log "签名校验通过（ad-hoc）"
+else
+  log "警告：签名校验未通过，TCC 权限将无法归属到 App"
+fi
 log "构建完成：$APP_PATH（$SIZE）"
