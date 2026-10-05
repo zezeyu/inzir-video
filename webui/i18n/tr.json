@@ -638,6 +638,21 @@
     "Quick Result Script Title": "Script for this video (auto-generated, edit and regenerate)",
     "Quick Result Redo": "Edit & redo",
     "Quick Result Refine": "Fine-tune mode",
-    "Quick Result Publish": "Publish"
+    "Quick Result Publish": "Publish",
+    "Voice Engine Tab": "Ses motoru",
+    "Voice Engine Settings Hint": "Ses motorunun anahtarları ve modelleri burada bir kez ayarlanır; video oluştururken yalnızca bir ses seçmeniz yeterlidir.",
+    "Voice Engine Free Hint": "Geçerli motor ücretsizdir ve herhangi bir anahtar gerektirmez.",
+    "Recommended Voice": "Önerilen ses",
+    "Recommended Voice Help": "Arayüz dilinize uygun ücretsiz sesler; daha fazlası için gelişmiş ses ayarlarını açın.",
+    "Voice Advanced Settings": "Gelişmiş ses ayarları",
+    "Current Voice Engine": "Geçerli ses motoru: {engine}",
+    "Configure Voice Engine Button": "Ses motorunu ayarla",
+    "Voice Engine Key In Settings": "Ses motoru anahtarları, ayarlar penceresinin «Ses motoru» sekmesinde yönetilir.",
+    "Subtitle Style Preset": "Altyazı stili",
+    "Subtitle Preset Custom": "Özel",
+    "Subtitle Preset Custom Hint": "Aşağıdaki özel bölümdeki geçerli değerler kullanılır; oluşturma sırasında üzerine yazılmaz.",
+    "Custom Subtitle Settings": "Özel altyazı stili",
+    "Subtitle Template White Outline": "Beyaz kontur",
+    "Subtitle Template Hot Quote": "Çarpıcı fiyat"
   }
 }

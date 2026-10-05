@@ -638,6 +638,21 @@
     "Quick Result Script Title": "Script for this video (auto-generated, edit and regenerate)",
     "Quick Result Redo": "Edit & redo",
     "Quick Result Refine": "Fine-tune mode",
-    "Quick Result Publish": "Publish"
+    "Quick Result Publish": "Publish",
+    "Voice Engine Tab": "Motor de voz",
+    "Voice Engine Settings Hint": "As chaves e modelos do motor de voz são configurados uma vez aqui; ao criar o vídeo basta escolher a voz.",
+    "Voice Engine Free Hint": "O motor atual é gratuito e funciona sem nenhuma chave.",
+    "Recommended Voice": "Voz recomendada",
+    "Recommended Voice Help": "Vozes gratuitas escolhidas para o seu idioma; abra as configurações avançadas de voz para ver mais.",
+    "Voice Advanced Settings": "Configurações avançadas de voz",
+    "Current Voice Engine": "Motor de voz atual: {engine}",
+    "Configure Voice Engine Button": "Configurar motor de voz",
+    "Voice Engine Key In Settings": "As chaves do motor de voz são gerenciadas na aba «Motor de voz» do diálogo de configurações.",
+    "Subtitle Style Preset": "Estilo de legenda",
+    "Subtitle Preset Custom": "Personalizado",
+    "Subtitle Preset Custom Hint": "Usa os valores atuais da seção personalizada; a geração não os substitui.",
+    "Custom Subtitle Settings": "Estilo de legenda personalizado",
+    "Subtitle Template White Outline": "Contorno branco",
+    "Subtitle Template Hot Quote": "Oferta impactante"
   }
 }

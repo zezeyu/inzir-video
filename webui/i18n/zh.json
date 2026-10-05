@@ -939,6 +939,21 @@
     "Quick Result Script Title": "这条视频的文案（自动生成，可修改后重做）",
     "Quick Result Redo": "改文案重做",
     "Quick Result Refine": "转入精细模式",
-    "Quick Result Publish": "发出去"
+    "Quick Result Publish": "发出去",
+    "Voice Engine Tab": "声音引擎",
+    "Voice Engine Settings Hint": "配音服务的密钥与模型在这里一次配置、全局生效；做视频时只需要选声音。",
+    "Voice Engine Free Hint": "当前引擎是免费配音，无需任何密钥，开箱即用。",
+    "Recommended Voice": "推荐声音",
+    "Recommended Voice Help": "按界面语言挑选的免费好声音；想换更多音色请展开高级配音设置。",
+    "Voice Advanced Settings": "高级配音设置",
+    "Current Voice Engine": "当前配音引擎：{engine}",
+    "Configure Voice Engine Button": "去配置配音引擎",
+    "Voice Engine Key In Settings": "配音引擎的密钥在设置弹窗的「声音引擎」分区维护。",
+    "Subtitle Style Preset": "字幕样式",
+    "Subtitle Preset Custom": "自定义",
+    "Subtitle Preset Custom Hint": "使用下方自定义区的当前设置，生成时不会被模板覆盖。",
+    "Custom Subtitle Settings": "自定义字幕样式",
+    "Subtitle Template White Outline": "白描边",
+    "Subtitle Template Hot Quote": "爆款报价"
   }
 }

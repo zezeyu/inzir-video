@@ -638,6 +638,21 @@
     "Quick Result Script Title": "Script for this video (auto-generated, edit and regenerate)",
     "Quick Result Redo": "Edit & redo",
     "Quick Result Refine": "Fine-tune mode",
-    "Quick Result Publish": "Publish"
+    "Quick Result Publish": "Publish",
+    "Voice Engine Tab": "Sprach-Engine",
+    "Voice Engine Settings Hint": "Schlüssel und Modelle der Sprach-Engine werden hier einmal eingerichtet; beim Erstellen brauchen Sie nur eine Stimme zu wählen.",
+    "Voice Engine Free Hint": "Die aktuelle Engine ist kostenlos und funktioniert ohne jeden Schlüssel.",
+    "Recommended Voice": "Empfohlene Stimme",
+    "Recommended Voice Help": "Kostenlose Stimmen passend zur Sprache; weitere finden Sie in den erweiterten Stimmeinstellungen.",
+    "Voice Advanced Settings": "Erweiterte Stimmeinstellungen",
+    "Current Voice Engine": "Aktuelle Sprach-Engine: {engine}",
+    "Configure Voice Engine Button": "Sprach-Engine einrichten",
+    "Voice Engine Key In Settings": "Schlüssel der Sprach-Engine werden im Tab „Sprach-Engine“ des Einstellungsdialogs verwaltet.",
+    "Subtitle Style Preset": "Untertitel-Stil",
+    "Subtitle Preset Custom": "Benutzerdefiniert",
+    "Subtitle Preset Custom Hint": "Verwendet die aktuellen Werte im benutzerdefinierten Bereich unten; bei der Erstellung wird nichts überschrieben.",
+    "Custom Subtitle Settings": "Benutzerdefinierter Untertitel-Stil",
+    "Subtitle Template White Outline": "Weiße Umrandung",
+    "Subtitle Template Hot Quote": "Heißes Angebot"
   }
 }

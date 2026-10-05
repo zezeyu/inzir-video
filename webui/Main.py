@@ -4110,6 +4110,12 @@ def reset_subtitle_settings():
         if key in defaults:
             _set_runtime_config("ui", key, defaults[key])
 
+    # 恢复默认值等价于「简洁」预设（与 classic 模板一致）：同步模板状态并
+    # 让第五步预设位在下一轮按新配置初始化。
+    _set_runtime_config("ui", "subtitle_template", "classic")
+    st.session_state[localized_widget_key("subtitle_template")] = "classic"
+    st.session_state.pop(localized_widget_key("subtitle_preset_select"), None)
+
 
 @st.dialog(tr("Final Prompt Preview"), width="large")
 def render_script_prompt_preview(prompt):
@@ -4669,18 +4675,19 @@ def _render_settings_dialog():
         # 历史 hide_config 只用于隐藏旧基础设置面板。改为固定设置入口后，该值
         # 不再有用户可见意义，统一迁移为 false，避免旧配置影响后续版本。
         _set_runtime_config("app", "hide_config", False)
-        settings_tab_labels = [
-            tr("LLM Settings Tab"),
-            tr("Material API Tab"),
-            tr("Interface Settings Tab"),
-            tr("Key Backup Tab"),
-            tr("Cache Management Tab"),
-            tr("Diagnostics Tab"),
+        # 标签页按「业务 ID → 显示文案」声明，面板再按同一顺序映射回 ID。
+        # 位置解包一旦与标签顺序错位，就会出现「标签写着 A、内容是 B」的静默
+        # 串页（控件仍能渲染，测试也不会失败），因此这里不做位置解包。
+        settings_tab_specs = [
+            ("llm", tr("LLM Settings Tab")),
+            ("material", tr("Material API Tab")),
+            ("interface", tr("Interface Settings Tab")),
+            ("voice_engine", tr("Voice Engine Tab")),
+            ("key_backup", tr("Key Backup Tab")),
+            ("cache", tr("Cache Management Tab")),
+            ("diagnostics", tr("Diagnostics Tab")),
         ]
-        settings_tab_targets = {
-            "llm": tr("LLM Settings Tab"),
-            "material": tr("Material API Tab"),
-        }
+        settings_tab_targets = {tab_id: label for tab_id, label in settings_tab_specs}
         settings_tabs_key = localized_widget_key("settings_dialog_tabs")
         target_tab = st.session_state.pop("settings_dialog_target_tab", None)
         if target_tab in settings_tab_targets:
@@ -4688,18 +4695,23 @@ def _render_settings_dialog():
             # 到这里再写入当前语言的 label，即可精确定位且兼容语言切换。
             st.session_state[settings_tabs_key] = settings_tab_targets[target_tab]
 
-        (
-            middle_config_panel,
-            right_config_panel,
-            left_config_panel,
-            key_backup_panel,
-            cache_config_panel,
-            diagnostics_panel,
-        ) = st.tabs(
-            settings_tab_labels,
-            key=settings_tabs_key,
-            on_change="rerun",
+        tab_panels = dict(
+            zip(
+                (tab_id for tab_id, _ in settings_tab_specs),
+                st.tabs(
+                    [label for _, label in settings_tab_specs],
+                    key=settings_tabs_key,
+                    on_change="rerun",
+                ),
+            )
         )
+        middle_config_panel = tab_panels["llm"]
+        right_config_panel = tab_panels["material"]
+        left_config_panel = tab_panels["interface"]
+        voice_engine_panel = tab_panels["voice_engine"]
+        key_backup_panel = tab_panels["key_backup"]
+        cache_config_panel = tab_panels["cache"]
+        diagnostics_panel = tab_panels["diagnostics"]
 
         with diagnostics_panel:
             st.write(tr("Diagnostics Intro"))
@@ -4804,6 +4816,8 @@ def _render_settings_dialog():
                 st.rerun(scope="app")
 
         _render_cache_management_settings(cache_config_panel)
+        # 声音引擎分区承接创作流程迁出的配音凭证配置（R1 拆层）。
+        _render_voice_engine_settings(voice_engine_panel)
         # 密钥恢复会写回配置并清除密码控件状态，必须在下面渲染这些控件之前执行。
         _render_key_backup_settings(key_backup_panel)
 
@@ -7127,6 +7141,9 @@ def _select_subtitle_template(template_id: str):
     _set_runtime_config("ui", "subtitle_template", template_id)
     if template_id != "auto":
         _apply_subtitle_template()
+    # 第五步预设下拉与第三步卡片共享同一份模板状态，切换后让预设位
+    # 重新按配置初始化，避免显示上一轮的旧选项。
+    st.session_state.pop(localized_widget_key("subtitle_preset_select"), None)
 
 
 def _select_cover_title_style(style_id: str):
@@ -7148,8 +7165,9 @@ def _render_subtitle_template_cards():
     options = ["auto", *output_templates.SUBTITLE_TEMPLATES.keys()]
     widget_key = localized_widget_key("subtitle_template")
     current = st.session_state.get(widget_key)
-    if current not in options:
-        current = _saved_ui_choice("subtitle_template", options, "auto")
+    if current not in options and current != "custom":
+        saved = str(config.ui.get("subtitle_template", "auto") or "auto")
+        current = saved if (saved in options or saved == "custom") else "auto"
         st.session_state[widget_key] = current
 
     sample_text = tr("Subtitle Card Sample Text")
@@ -9699,10 +9717,20 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
         if configured_key or entered_key != effective_key:
             _set_runtime_config("app", "sonilo_api_key", entered_key)
     elif params.bgm_type == "elevenlabs":
-        if elevenlabs_api_key_rendered:
-            # TTS 区域已经渲染共享输入框时不再创建第二个 widget，避免两个独立
-            # session_state 值互相覆盖。说明文字帮助用户定位上方的共用配置。
-            st.caption(tr("ElevenLabs API Key Help"))
+        if elevenlabs_api_key_rendered or _voice_engine_key_was_rendered(
+            "elevenlabs_api_key_input"
+        ):
+            # TTS 区域或设置弹窗的「声音引擎」分区已经渲染共享输入框时不再
+            # 创建第二个同键控件；配乐区只提示去哪里改 Key，避免两个独立
+            # session_state 值互相覆盖。
+            st.caption(tr("Voice Engine Key In Settings"))
+            st.button(
+                tr("Configure Voice Engine Button"),
+                key="bgm_open_voice_engine_button",
+                icon=":material/settings:",
+                on_click=_open_voice_engine_settings,
+                use_container_width=True,
+            )
         else:
             _render_elevenlabs_api_key_input("ElevenLabs Music API Key")
 
@@ -9965,8 +9993,472 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
     return uploaded_bgm_file
 
 
+def _open_voice_engine_settings() -> None:
+    """供创作流程按钮使用：打开设置弹窗并定位到「声音引擎」分区。"""
+    _open_settings_dialog("voice_engine")
+
+
+def _mark_voice_engine_key_rendered(widget_key: str) -> None:
+    """登记本轮已在「声音引擎」分区渲染的凭证控件键。
+
+    设置弹窗先于页面内容渲染；ElevenLabs 配乐与配音共享同一个 Key 控件，
+    创作流程凭此登记避免同一轮出现两个同键控件。
+    """
+    st.session_state.setdefault("_voice_engine_rendered_keys", set()).add(widget_key)
+
+
+def _voice_engine_key_was_rendered(widget_key: str) -> bool:
+    """判断本轮设置弹窗是否已经渲染了某个凭证控件。"""
+    return widget_key in (
+        st.session_state.get("_voice_engine_rendered_keys") or set()
+    )
+
+
+def _sync_voice_engine_provider_selection():
+    """设置分区切换引擎后，同步创作流程控件与全局配置，两个入口永不漂移。"""
+    provider = st.session_state.get(
+        localized_widget_key("voice_engine_provider_select")
+    )
+    if provider not in dict(TTS_SERVER_OPTIONS):
+        return
+    _set_runtime_config("ui", "tts_server", provider)
+    _set_stable_widget_value("tts_server_select", provider)
+    st.session_state.pop(localized_widget_key("recommended_voice_select"), None)
+
+
+def _on_tts_server_select_changed():
+    """创作流程高级区切换引擎后，反向同步设置分区并刷新推荐位。"""
+    provider = st.session_state.get(localized_widget_key("tts_server_select"))
+    if provider in dict(TTS_SERVER_OPTIONS):
+        _set_stable_widget_value("voice_engine_provider_select", provider)
+    st.session_state.pop(localized_widget_key("recommended_voice_select"), None)
+
+
+def _select_recommended_voice():
+    """推荐位选择回调：写全局配置并同步高级区的引擎/音色控件状态。"""
+    selected = st.session_state.get(localized_widget_key("recommended_voice_select"))
+    if not selected or voice.is_no_voice(selected):
+        return
+    if selected == str(config.ui.get("voice_name", "") or ""):
+        return
+    # 推荐位除当前音色外只收录免费音色；选中即切到免费通道，保证开箱能用。
+    _apply_global_voice_selection(FREE_TTS_SERVER, selected)
+
+
+def _on_advanced_voice_selected():
+    """高级区改选音色后，让推荐位在下一轮按最新配置重新初始化。"""
+    st.session_state.pop(localized_widget_key("recommended_voice_select"), None)
+
+
+# 推荐位最多展示的免费音色数量；当前音色始终排在第一位，不占此额度。
+RECOMMENDED_FREE_VOICE_LIMIT = 8
+
+
+def _recommended_voice_options(current_voice: str) -> list[str]:
+    """主流程「推荐声音」短名单：当前音色 + 按界面语言的免费音色精选。
+
+    免费音色来自 Edge TTS（Azure V1 预置），不需要任何凭证，保证推荐位
+    选了就能用；配音风格模板的音色（亲切店主/专业解说等）优先进入推荐
+    位，与「一句话出片」的推荐口径保持一致。
+    """
+    options = []
+    if current_voice and not voice.is_no_voice(current_voice):
+        options.append(current_voice)
+    ui_language = str(st.session_state.get("ui_language", "") or "").lower()
+    language_prefix = ui_language.split("-")[0] if ui_language else ""
+    free_voices = [
+        v
+        for v in voice.get_all_azure_voices(filter_locals=None)
+        if "V2" not in v
+        and (not language_prefix or v.lower().startswith(language_prefix))
+    ]
+    template_order = [
+        template.voice_name
+        for template in output_templates.VOICE_TEMPLATES.values()
+        if "V2" not in template.voice_name
+    ]
+    ordered = [v for v in template_order if v in free_voices]
+    ordered += [v for v in free_voices if v not in set(template_order)]
+    for candidate in ordered[:RECOMMENDED_FREE_VOICE_LIMIT]:
+        if candidate not in options:
+            options.append(candidate)
+    if not options:
+        options.append(_default_free_voice_for_language())
+    return options
+
+
+def _render_minimax_tts_config_section():
+    """设置弹窗「声音引擎」分区的 MiniMax 配置（Key/站点/模型/音色目录）。
+
+    原创作流程内联渲染的控件原样迁入，控件键不变；音色目录查询结果仍
+    写共享会话缓存，创作流程与音色页继续复用同一份数据。
+    """
+    _mark_voice_engine_key_rendered("minimax_tts_api_key_input")
+    effective_api_key = _sync_minimax_tts_api_key_input()
+    effective_api_key = st.text_input(
+        tr("MiniMax TTS API Key"),
+        type="password",
+        key="minimax_tts_api_key_input",
+    ).strip()
+
+    dedicated_key = str(config.minimax_tts.get("api_key", "") or "").strip()
+    minimax_tts_endpoints = [voice.MINIMAX_TTS_GLOBAL_URL, voice.MINIMAX_TTS_CN_URL]
+    effective_endpoint = voice.get_minimax_tts_endpoint()
+    if effective_endpoint not in minimax_tts_endpoints:
+        effective_endpoint = voice.MINIMAX_TTS_GLOBAL_URL
+    minimax_tts_base_url = stable_selectbox(
+        tr("MiniMax TTS Endpoint"),
+        options=minimax_tts_endpoints,
+        default_value=effective_endpoint,
+        key="minimax_tts_endpoint_select",
+        # 复用 LLM Key 时必须跟随 LLM 所在区域，避免界面允许选择一个实际
+        # 不会生效的地址；填写独立 TTS Key 后即可单独选择站点。
+        disabled=not dedicated_key,
+    )
+    if dedicated_key:
+        _set_runtime_config("minimax_tts", "base_url", minimax_tts_base_url)
+
+    configured_model = config.minimax_tts.get(
+        "model_id", voice.MINIMAX_TTS_DEFAULT_MODEL
+    )
+    if configured_model not in voice.MINIMAX_TTS_MODELS:
+        configured_model = voice.MINIMAX_TTS_DEFAULT_MODEL
+    minimax_tts_model = stable_selectbox(
+        tr("MiniMax TTS Model"),
+        options=list(voice.MINIMAX_TTS_MODELS),
+        default_value=configured_model,
+        key="minimax_tts_model_select",
+    )
+    _set_runtime_config("minimax_tts", "model_id", minimax_tts_model)
+
+    _mark_voice_engine_key_rendered("load_minimax_voices_button")
+    if st.button(
+        tr("Load MiniMax Voices"),
+        key="load_minimax_voices_button",
+        icon=":material/refresh:",
+        use_container_width=True,
+    ):
+        try:
+            available_voices = voice.get_minimax_voice_catalog(
+                api_key=effective_api_key,
+                endpoint=minimax_tts_base_url,
+                voice_type="all",
+            )
+        except Exception as exc:
+            # 这里必须把异常暴露给用户并记录日志。账号区域不匹配、Key 权限不足
+            # 或网络失败都很常见，静默返回空列表会让用户误以为账号没有音色。
+            logger.warning(f"load MiniMax voices failed: {exc}")
+            st.error(tr("MiniMax Voices Load Failed").format(error=str(exc)))
+        else:
+            _cache_minimax_voices(
+                effective_api_key,
+                minimax_tts_base_url,
+                available_voices,
+            )
+            st.success(tr("MiniMax Voices Loaded").format(count=len(available_voices)))
+
+
+def _render_voice_engine_credential_sections(selected_tts_server: str):
+    """按所选引擎渲染凭证/模型/地址配置；控件键与迁移前的创作流程一致。
+
+    R1 拆层原则：需要懂技术才动的配置（Key、模型名、服务地址）属于设置
+    页，一次配置处处生效；创作流程只保留引擎展示与「去配置」入口。
+    """
+    if selected_tts_server == "azure-tts-v2":
+        _mark_voice_engine_key_rendered("azure_speech_region_input")
+        _mark_voice_engine_key_rendered("azure_speech_key_input")
+        saved_azure_speech_region = config.azure.get("speech_region", "")
+        saved_azure_speech_key = config.azure.get("speech_key", "")
+        azure_speech_region = st.text_input(
+            tr("Speech Region"),
+            value=saved_azure_speech_region,
+            key="azure_speech_region_input",
+        )
+        azure_speech_key = st.text_input(
+            tr("Speech Key"),
+            value=saved_azure_speech_key,
+            type="password",
+            key="azure_speech_key_input",
+        )
+        _set_runtime_config("azure", "speech_region", azure_speech_region)
+        _set_runtime_config("azure", "speech_key", azure_speech_key)
+
+    if selected_tts_server == "gemini-tts":
+        # Gemini TTS 与 Gemini LLM 共用同一份密钥；在音频面板提供直接入口，
+        # 用户无需先切换 LLM Provider 才能完成语音配置。
+        _mark_voice_engine_key_rendered("gemini_tts_api_key_input")
+        gemini_tts_api_key = st.text_input(
+            tr("Gemini API Key"),
+            value=config.app.get("gemini_api_key", ""),
+            type="password",
+            key="gemini_tts_api_key_input",
+        )
+        _set_runtime_config("app", "gemini_api_key", gemini_tts_api_key)
+
+    if selected_tts_server == "siliconflow":
+        _mark_voice_engine_key_rendered("siliconflow_api_key_input")
+        saved_siliconflow_api_key = config.siliconflow.get("api_key", "")
+        siliconflow_api_key = st.text_input(
+            tr("SiliconFlow API Key"),
+            value=saved_siliconflow_api_key,
+            type="password",
+            key="siliconflow_api_key_input",
+        )
+        _set_runtime_config("siliconflow", "api_key", siliconflow_api_key)
+
+    # Xiaomi MiMo TTS 复用 MiMo LLM provider 的 API Key。这样用户如果
+    # 同时使用 MiMo 生成文案和语音，只需要维护一份密钥。
+    if selected_tts_server == "mimo-tts":
+        _mark_voice_engine_key_rendered("mimo_tts_api_key_input")
+        saved_mimo_api_key = config.app.get("mimo_api_key", "")
+        mimo_api_key = st.text_input(
+            tr("MiMo API Key"),
+            value=saved_mimo_api_key,
+            type="password",
+            key="mimo_tts_api_key_input",
+        )
+        _set_runtime_config("app", "mimo_api_key", mimo_api_key)
+
+    if selected_tts_server == "elevenlabs":
+        _render_elevenlabs_api_key_input("ElevenLabs API Key")
+        _mark_voice_engine_key_rendered("elevenlabs_api_key_input")
+        _mark_voice_engine_key_rendered("elevenlabs_model_select")
+        _elevenlabs_models = [
+            "eleven_multilingual_v2",
+            "eleven_flash_v2_5",
+            "eleven_v3",
+        ]
+        saved_elevenlabs_model = config.elevenlabs.get(
+            "model_id", "eleven_multilingual_v2"
+        )
+        if saved_elevenlabs_model not in _elevenlabs_models:
+            saved_elevenlabs_model = "eleven_multilingual_v2"
+        elevenlabs_model = stable_selectbox(
+            tr("ElevenLabs Model"),
+            options=_elevenlabs_models,
+            default_value=saved_elevenlabs_model,
+            key="elevenlabs_model_select",
+        )
+        _set_runtime_config("elevenlabs", "model_id", elevenlabs_model)
+
+    if selected_tts_server == "minimax-tts":
+        _render_minimax_tts_config_section()
+
+    if selected_tts_server == "fish_audio":
+        _mark_voice_engine_key_rendered("fish_audio_api_key_input")
+        _mark_voice_engine_key_rendered("fish_audio_model_select")
+        saved_fish_api_key = (
+            config.fish_audio.get("api_key", "")
+            if hasattr(config, "fish_audio") and isinstance(config.fish_audio, dict)
+            else ""
+        )
+        fish_audio_api_key = st.text_input(
+            tr("Fish Audio API Key"),
+            value=saved_fish_api_key,
+            type="password",
+            key="fish_audio_api_key_input",
+        )
+        _set_runtime_config("fish_audio", "api_key", fish_audio_api_key)
+
+        _fish_audio_models = [
+            "s2.1-pro-free",
+            "s2.1-pro",
+            "s2-pro",
+        ]
+        saved_fish_model = (
+            config.fish_audio.get("model", "s2.1-pro-free")
+            if hasattr(config, "fish_audio") and isinstance(config.fish_audio, dict)
+            else "s2.1-pro-free"
+        )
+        if saved_fish_model not in _fish_audio_models:
+            saved_fish_model = "s2.1-pro-free"
+        fish_model = stable_selectbox(
+            tr("Fish Audio Model"),
+            options=_fish_audio_models,
+            default_value=saved_fish_model,
+            key="fish_audio_model_select",
+        )
+        _set_runtime_config("fish_audio", "model", fish_model)
+
+    # ModelBest hosts VoxCPM behind its streaming Audio Speech API.
+    # The fixed provider endpoint is still editable for compatible
+    # gateways, while the user only has to supply an API key and a
+    # speech_synthesis-capable model id for the standard platform.
+    if selected_tts_server == "voxcpm":
+        _mark_voice_engine_key_rendered("voxcpm_api_key_input")
+        _mark_voice_engine_key_rendered("voxcpm_model_id_input")
+        _mark_voice_engine_key_rendered("voxcpm_base_url_input")
+        _sync_voxcpm_api_key_input()
+        voxcpm_api_key = st.text_input(
+            tr("VoxCPM API Key"),
+            type="password",
+            key="voxcpm_api_key_input",
+        )
+        _set_runtime_config("voxcpm", "api_key", voxcpm_api_key)
+
+        voxcpm_model = st.text_input(
+            tr("VoxCPM Model ID"),
+            value=config.voxcpm.get("model_id", ""),
+            key="voxcpm_model_id_input",
+            placeholder=tr("VoxCPM Model ID Placeholder"),
+        )
+        _set_runtime_config("voxcpm", "model_id", voxcpm_model.strip())
+
+        voxcpm_base_url = st.text_input(
+            tr("VoxCPM Base URL"),
+            value=config.voxcpm.get("base_url") or DEFAULT_VOXCPM_BASE_URL,
+            key="voxcpm_base_url_input",
+            placeholder=DEFAULT_VOXCPM_BASE_URL,
+        )
+        _set_runtime_config(
+            "voxcpm",
+            "base_url",
+            (voxcpm_base_url or DEFAULT_VOXCPM_BASE_URL).strip().rstrip("/"),
+        )
+
+    # Chatterbox (self-hosted, OpenAI-compatible)
+    if selected_tts_server == "chatterbox":
+        _mark_voice_engine_key_rendered("chatterbox_base_url_input")
+        _mark_voice_engine_key_rendered("chatterbox_api_key_input")
+        _mark_voice_engine_key_rendered("chatterbox_model_input")
+        _mark_voice_engine_key_rendered("chatterbox_voices_input")
+        chatterbox_base_url = st.text_input(
+            tr("Chatterbox Base URL"),
+            value=config.chatterbox.get("base_url") or DEFAULT_CHATTERBOX_BASE_URL,
+            key="chatterbox_base_url_input",
+            placeholder=tr("Chatterbox Base URL Placeholder"),
+        )
+        _set_runtime_config(
+            "chatterbox", "base_url", (chatterbox_base_url or "").strip()
+        )
+
+        chatterbox_api_key = st.text_input(
+            tr("Chatterbox API Key"),
+            value=config.chatterbox.get("api_key", ""),
+            type="password",
+            key="chatterbox_api_key_input",
+        )
+        _set_runtime_config("chatterbox", "api_key", chatterbox_api_key)
+
+        chatterbox_model = st.text_input(
+            tr("Chatterbox Model"),
+            value=config.chatterbox.get("model_id") or DEFAULT_CHATTERBOX_MODEL,
+            key="chatterbox_model_input",
+        )
+        _set_runtime_config(
+            "chatterbox",
+            "model_id",
+            (chatterbox_model or DEFAULT_CHATTERBOX_MODEL).strip(),
+        )
+
+        _saved_chatterbox_voices = (
+            _parse_chatterbox_voices(config.chatterbox.get("voices"))
+            or DEFAULT_CHATTERBOX_VOICES
+        )
+        if isinstance(_saved_chatterbox_voices, list):
+            _saved_chatterbox_voices = ", ".join(_saved_chatterbox_voices)
+        chatterbox_voices = st.text_input(
+            tr("Chatterbox Voices"),
+            value=str(_saved_chatterbox_voices or ""),
+            key="chatterbox_voices_input",
+            placeholder=tr("Chatterbox Voices Placeholder"),
+        )
+        _set_runtime_config(
+            "chatterbox",
+            "voices",
+            _parse_chatterbox_voices(chatterbox_voices),
+        )
+
+    # Kokoro (self-hosted, OpenAI-compatible; voices listed from the server when left empty)
+    if selected_tts_server == "kokoro":
+        _mark_voice_engine_key_rendered("kokoro_base_url_input")
+        _mark_voice_engine_key_rendered("kokoro_api_key_input")
+        _mark_voice_engine_key_rendered("kokoro_model_input")
+        _mark_voice_engine_key_rendered("kokoro_voices_input")
+        kokoro_base_url = st.text_input(
+            tr("Kokoro Base URL"),
+            value=config.kokoro.get("base_url") or DEFAULT_KOKORO_BASE_URL,
+            key="kokoro_base_url_input",
+            placeholder=tr("Kokoro Base URL Placeholder"),
+        )
+        _set_runtime_config("kokoro", "base_url", (kokoro_base_url or "").strip())
+
+        kokoro_api_key = st.text_input(
+            tr("Kokoro API Key"),
+            value=config.kokoro.get("api_key", ""),
+            type="password",
+            key="kokoro_api_key_input",
+        )
+        _set_runtime_config("kokoro", "api_key", kokoro_api_key)
+
+        kokoro_model = st.text_input(
+            tr("Kokoro Model"),
+            value=config.kokoro.get("model_id") or DEFAULT_KOKORO_MODEL,
+            key="kokoro_model_input",
+        )
+        _set_runtime_config(
+            "kokoro",
+            "model_id",
+            (kokoro_model or DEFAULT_KOKORO_MODEL).strip(),
+        )
+
+        _saved_kokoro_voices = (
+            _parse_chatterbox_voices(config.kokoro.get("voices"))
+            or DEFAULT_KOKORO_VOICES
+        )
+        if isinstance(_saved_kokoro_voices, list):
+            _saved_kokoro_voices = ", ".join(_saved_kokoro_voices)
+        kokoro_voices = st.text_input(
+            tr("Kokoro Voices"),
+            value=str(_saved_kokoro_voices or ""),
+            key="kokoro_voices_input",
+            placeholder=tr("Kokoro Voices Placeholder"),
+        )
+        _set_runtime_config(
+            "kokoro",
+            "voices",
+            _parse_chatterbox_voices(kokoro_voices),
+        )
+
+
+def _render_voice_engine_settings(panel):
+    """设置弹窗「声音引擎」分区：承接从创作流程迁出的凭证与模型配置。
+
+    R1 拆层：配音服务的密钥、模型、地址属于一次配置处处生效的设置项，
+    不再出现在「做视频」主流程。控件键与迁移前完全一致，历史会话状态
+    与密钥备份流程不受影响。
+    """
+    with panel:
+        st.caption(tr("Voice Engine Settings Hint"))
+        tts_server_values = [server_value for server_value, _ in TTS_SERVER_OPTIONS]
+        saved_engine = config.ui.get("tts_server", "azure-tts-v1")
+        if saved_engine not in tts_server_values:
+            saved_engine = "azure-tts-v1"
+        engine_provider = stable_selectbox(
+            tr("Voiceover Service"),
+            options=tts_server_values,
+            default_value=saved_engine,
+            key="voice_engine_provider_select",
+            format_func=lambda value: dict(TTS_SERVER_OPTIONS)[value],
+            on_change=_sync_voice_engine_provider_selection,
+        )
+        if engine_provider == FREE_TTS_SERVER:
+            st.info(tr("Voice Engine Free Hint"))
+        if not voice.is_tts_server_ready(engine_provider):
+            st.warning(tr("TTS Server Not Ready Warning"))
+        provider_tips = get_tts_provider_tips(engine_provider)
+        if provider_tips:
+            st.info(provider_tips)
+        _render_voice_engine_credential_sections(engine_provider)
+
+
 def _render_audio_settings(panel, params):
-    """渲染音频设置并返回上传音频与当前配音模式。"""
+    """渲染音频设置并返回上传音频与当前配音模式。
+
+    R1 拆层：主流程只保留三个决策点——推荐声音（试听）、克隆我的声音、
+    高级折叠区；引擎凭证（密钥/模型/地址）全部迁入设置弹窗的「声音引擎」
+    分区，创作流程只展示当前引擎与就绪状态。所有原控件键保持不变。
+    """
     with panel:
         with st.container(border=True):
             st.write(tr("Audio Settings"))
@@ -10005,119 +10497,39 @@ def _render_audio_settings(panel, params):
             # Provider 下拉只负责选择自动配音服务；无配音已经由上方模式控制，
             # 不再作为 TTS Provider 混入列表，避免两个入口表达同一状态。
             tts_servers = list(TTS_SERVER_OPTIONS)
-
             tts_server_values = [server_value for server_value, _ in tts_servers]
-            if saved_tts_server not in tts_server_values:
-                saved_tts_server = "azure-tts-v1"
 
-            # 「克隆我自己的声音」一等入口：录音/上传自己的声音样本，配音
-            # 直接用用户的音色（VoxCPM 参考音频链路），不暴露 Provider 概念。
-            use_my_voice = False
-            if tts_mode_enabled:
-                use_my_voice = st.toggle(
-                    tr("Clone My Voice Toggle"),
-                    value=False,
-                    key=CLONE_MY_VOICE_TOGGLE_KEY,
-                    help=tr("Clone My Voice Toggle Help"),
-                )
-                if use_my_voice:
-                    _render_clone_my_voice_panel()
+            # 引擎选择提前到渲染前解析：控件状态在脚本运行前已更新，直接读
+            # 会话即可拿到用户刚切换的引擎，推荐位与高级位共用同一结论。
+            provider_widget_key = localized_widget_key("tts_server_select")
+            selected_tts_server = st.session_state.get(provider_widget_key)
+            if selected_tts_server not in tts_server_values:
+                if saved_tts_server in tts_server_values:
+                    selected_tts_server = saved_tts_server
+                else:
+                    selected_tts_server = "azure-tts-v1"
+
+            # 克隆开关状态同样先读会话再渲染，保证同一轮 rerun 的引擎解析
+            # 与界面展示一致。
+            use_my_voice = tts_mode_enabled and bool(
+                st.session_state.get(CLONE_MY_VOICE_TOGGLE_KEY, False)
+            )
 
             if tts_mode_enabled and use_my_voice:
                 # 克隆模式固定走 VoxCPM：音色来自用户的声音样本，不再选服务。
                 selected_tts_server = "voxcpm"
-                _set_runtime_config("ui", "tts_server", "voxcpm")
-            elif tts_mode_enabled:
-                # 下拉框默认保留上次选择。未配置凭证的服务被选中时，不阻止
-                # 用户继续选择/去配置 Key，但明确告知：生成时会自动降级为
-                # 免费配音，保证任务不失败。若配置真的为空字符串/无效，
-                # stable_selectbox 的 fallback 机制已会让默认回到免费通道。
-                selected_tts_server = stable_selectbox(
-                    tr("Voiceover Service"),
-                    options=tts_server_values,
-                    default_value=saved_tts_server,
-                    key="tts_server_select",
-                    format_func=lambda value: dict(
-                        (v, label) for v, label in tts_servers
-                    )[value],
-                )
-                if not voice.is_tts_server_ready(selected_tts_server):
-                    st.warning(tr("TTS Server Not Ready Warning"))
-            else:
-                # 非自动配音模式不渲染 TTS 控件，但保留上次选择，切回后可以继续使用。
-                selected_tts_server = saved_tts_server
-
             _set_runtime_config("ui", "tts_server", selected_tts_server)
 
-            # 服务说明紧跟 Provider 选择，先告诉用户需要准备什么，再进入音色和
-            # 凭证配置。没有说明的 Provider 不渲染空提示块。
-            if tts_mode_enabled:
-                provider_tips = get_tts_provider_tips(selected_tts_server)
-                if provider_tips:
-                    st.info(provider_tips)
-
-            # MiniMax 只复用下方通用“配音声音”选择器。Provider 配置函数负责
-            # 刷新远端音色并返回友好文案，不再额外渲染 Voice ID 和音色下拉框。
-            minimax_voices = []
-            minimax_voice_labels = {}
-            if tts_mode_enabled and selected_tts_server == "minimax-tts":
-                minimax_voices, minimax_voice_labels = _render_minimax_tts_settings()
-
-            # 根据选择的TTS服务器获取声音列表
-            filtered_voices = []
+            # ---- 音色目录与默认音色解析（渲染控件前的纯计算） ----
+            # 目录读取与音色页共用 _get_voices_page_catalog，两个入口看到的
+            # 音色集合完全一致；凭证输入已由设置弹窗「声音引擎」分区承载。
             saved_voice_name = config.ui.get("voice_name", "")
-            elevenlabs_api_key_rendered = False
-
-            if not tts_mode_enabled:
-                # 上传音频和无配音模式不加载远程音色，减少无意义的网络请求和界面噪音。
-                filtered_voices = []
-            elif selected_tts_server == "siliconflow":
-                # 获取硅基流动的声音列表
-                filtered_voices = voice.get_siliconflow_voices()
-            elif selected_tts_server == "gemini-tts":
-                # 获取Gemini TTS的声音列表
-                filtered_voices = voice.get_gemini_voices()
-            elif selected_tts_server == "mimo-tts":
-                # 获取 Xiaomi MiMo TTS 的预置音色列表
-                filtered_voices = voice.get_mimo_voices()
-            elif selected_tts_server == "minimax-tts":
-                filtered_voices = minimax_voices
-            elif selected_tts_server == "elevenlabs":
-                # 音色列表位于 Key 输入框之前渲染，必须先统一恢复重连状态并读取
-                # 配置/环境变量，否则页面会用空 Key 加载并缓存空音色列表。
-                saved_elevenlabs_api_key = _sync_elevenlabs_api_key_input()
-                cache_key = f"elevenlabs_voices_{saved_elevenlabs_api_key}"
-                if cache_key not in st.session_state:
-                    st.session_state[cache_key] = voice.get_elevenlabs_voices(
-                        saved_elevenlabs_api_key
-                    )
-                filtered_voices = st.session_state[cache_key]
-            elif selected_tts_server == "chatterbox":
-                # 自托管 Chatterbox 服务的预置音色（来自 [chatterbox] voices 配置）
-                _sync_chatterbox_config_from_session_state()
-                filtered_voices = voice.get_chatterbox_voices()
-            elif selected_tts_server == "kokoro":
-                # 自托管 Kokoro 服务的音色：[kokoro] voices 为空时从服务端 /audio/voices 读取
-                _sync_kokoro_config_from_session_state()
-                filtered_voices = _get_kokoro_voice_options(saved_voice_name)
-            elif selected_tts_server == "fish_audio":
-                filtered_voices = voice.get_fish_audio_voices()
-            elif selected_tts_server == "voxcpm":
-                filtered_voices = voice.get_voxcpm_voices()
-            else:
-                # 获取Azure的声音列表
-                all_voices = voice.get_all_azure_voices(filter_locals=None)
-
-                # 根据选择的TTS服务器筛选声音
-                for v in all_voices:
-                    if selected_tts_server == "azure-tts-v2":
-                        # V2版本的声音名称中包含"v2"
-                        if "V2" in v:
-                            filtered_voices.append(v)
-                    else:
-                        # V1版本的声音名称中不包含"v2"
-                        if "V2" not in v:
-                            filtered_voices.append(v)
+            minimax_voice_labels = {}
+            filtered_voices = []
+            if tts_mode_enabled:
+                filtered_voices, minimax_voice_labels = _get_voices_page_catalog(
+                    selected_tts_server, saved_voice_name
+                )
 
             # 音色文案统一由 _friendly_voice_label 生成（中文界面显示
             # 「晓晓 · 中文（简体，中国） · 女声」），与音色选择页同一口径；
@@ -10162,429 +10574,59 @@ def _render_audio_settings(panel, params):
             if saved_voice_name_index >= len(friendly_names) and friendly_names:
                 saved_voice_name_index = 0
 
-            # 确保有声音可选
-            if tts_mode_enabled and use_my_voice:
-                # 克隆模式：音色由参考音频决定，用户不需要（也不应）再选预置音色。
-                voxcpm_voice_options = voice.get_voxcpm_voices()
-                voice_name = voxcpm_voice_options[0] if voxcpm_voice_options else (
-                    f"voxcpm:{DEFAULT_VOXCPM_VOICE}"
-                )
-                params.voice_name = voice_name
-                if not voice.is_no_voice(voice_name):
-                    _set_runtime_config("ui", "voice_name", voice_name)
-            elif tts_mode_enabled and friendly_names:
-                voice_name = stable_selectbox(
-                    tr("Voiceover Voice"),
-                    options=list(friendly_names.keys()),
-                    default_value=list(friendly_names.keys())[saved_voice_name_index],
-                    key=f"speech_synthesis_select_{selected_tts_server}",
-                    format_func=lambda value: friendly_names.get(
+            resolved_default_voice = (
+                list(friendly_names.keys())[saved_voice_name_index]
+                if friendly_names
+                else ""
+            )
+
+            # ---- 主流程决策点 1：推荐声音（自动配音时） ----
+            if tts_mode_enabled and not use_my_voice and friendly_names:
+                recommended_options = _recommended_voice_options(resolved_default_voice)
+                recommended_friendly_names = dict(friendly_names)
+                stable_selectbox(
+                    tr("Recommended Voice"),
+                    options=recommended_options,
+                    default_value=recommended_options[0],
+                    key="recommended_voice_select",
+                    format_func=lambda value: recommended_friendly_names.get(
                         value,
-                        str(value).removeprefix("minimax:"),
+                        _friendly_voice_label(value, minimax_voice_labels),
                     ),
-                    # MiniMax 支持用户直接输入列表外的克隆或生成音色 ID；其它
-                    # Provider 维持原选择器行为，不扩大本次修改的影响范围。
-                    accept_new_options=selected_tts_server == "minimax-tts",
+                    help=tr("Recommended Voice Help"),
+                    on_change=_select_recommended_voice,
                 )
 
-                if selected_tts_server == "minimax-tts":
-                    custom_voice_id = str(voice_name or "").strip()
-                    if custom_voice_id and not voice.is_minimax_voice(custom_voice_id):
-                        voice_name = f"minimax:{custom_voice_id}"
-                    if voice.is_minimax_voice(voice_name):
-                        _set_runtime_config(
-                            "minimax_tts",
-                            "voice_id",
-                            voice_name.split(":", 1)[1],
-                        )
+            # ---- 主流程决策点 2：克隆我的声音 ----
+            if tts_mode_enabled:
+                use_my_voice = st.toggle(
+                    tr("Clone My Voice Toggle"),
+                    value=False,
+                    key=CLONE_MY_VOICE_TOGGLE_KEY,
+                    help=tr("Clone My Voice Toggle Help"),
+                )
+                if use_my_voice:
+                    _render_clone_my_voice_panel()
 
-                params.voice_name = voice_name
-                if not voice.is_no_voice(voice_name):
-                    # 占位 sentinel 仅用于非自动模式的禁用展示，不覆盖用户上一次
-                    # 真正选择的音色，切回自动配音后可以恢复原设置。
-                    _set_runtime_config("ui", "voice_name", voice_name)
-            elif tts_mode_enabled:
-                # 如果没有声音可选，显示提示信息
-                st.warning(
-                    tr(
-                        "No voices available for the selected TTS server. Please select another server."
+            # 当前引擎展示：主流程只告诉用户「现在用什么引擎、能不能用」，
+            # 凭证配置一键跳到设置弹窗的「声音引擎」分区。
+            if tts_mode_enabled and not use_my_voice:
+                engine_label = TTS_SERVER_LABELS.get(
+                    selected_tts_server, selected_tts_server
+                )
+                if voice.is_tts_server_ready(selected_tts_server):
+                    st.caption(tr("Current Voice Engine").format(engine=engine_label))
+                else:
+                    # 未配置凭证的服务被选中时，不阻止用户继续选择/去配置 Key，
+                    # 但明确告知：生成时会自动降级为免费配音，保证任务不失败。
+                    st.warning(tr("TTS Server Not Ready Warning"))
+                    st.button(
+                        tr("Configure Voice Engine Button"),
+                        key="voice_engine_open_from_audio_settings",
+                        icon=":material/settings:",
+                        on_click=_open_voice_engine_settings,
+                        use_container_width=True,
                     )
-                )
-                voice_name = ""
-                params.voice_name = ""
-                _set_runtime_config("ui", "voice_name", "")
-            else:
-                # 非自动配音模式不显示音色控件，只复用保存值维持参数结构稳定。
-                voice_name = saved_voice_name or voice.NO_VOICE_NAME
-                params.voice_name = voice_name
-
-            # 当选择V2版本或者声音是V2声音时，显示服务区域和API key输入框
-            if tts_mode_enabled and (
-                selected_tts_server == "azure-tts-v2"
-                or (voice_name and voice.is_azure_v2_voice(voice_name))
-            ):
-                saved_azure_speech_region = config.azure.get("speech_region", "")
-                saved_azure_speech_key = config.azure.get("speech_key", "")
-                azure_speech_region = st.text_input(
-                    tr("Speech Region"),
-                    value=saved_azure_speech_region,
-                    key="azure_speech_region_input",
-                )
-                azure_speech_key = st.text_input(
-                    tr("Speech Key"),
-                    value=saved_azure_speech_key,
-                    type="password",
-                    key="azure_speech_key_input",
-                )
-                _set_runtime_config("azure", "speech_region", azure_speech_region)
-                _set_runtime_config("azure", "speech_key", azure_speech_key)
-
-            if tts_mode_enabled and selected_tts_server == "gemini-tts":
-                # Gemini TTS 与 Gemini LLM 共用同一份密钥；在音频面板提供直接入口，
-                # 用户无需先切换 LLM Provider 才能完成语音配置。
-                gemini_tts_api_key = st.text_input(
-                    tr("Gemini API Key"),
-                    value=config.app.get("gemini_api_key", ""),
-                    type="password",
-                    key="gemini_tts_api_key_input",
-                )
-                _set_runtime_config("app", "gemini_api_key", gemini_tts_api_key)
-
-            # 当选择硅基流动时，显示API key输入框和说明信息
-            if tts_mode_enabled and (
-                selected_tts_server == "siliconflow"
-                or (voice_name and voice.is_siliconflow_voice(voice_name))
-            ):
-                saved_siliconflow_api_key = config.siliconflow.get("api_key", "")
-
-                siliconflow_api_key = st.text_input(
-                    tr("SiliconFlow API Key"),
-                    value=saved_siliconflow_api_key,
-                    type="password",
-                    key="siliconflow_api_key_input",
-                )
-
-                _set_runtime_config("siliconflow", "api_key", siliconflow_api_key)
-
-            # 当选择 Xiaomi MiMo TTS 时，复用 MiMo LLM provider 的 API Key。
-            # 这样用户如果同时使用 MiMo 生成文案和语音，只需要维护一份密钥。
-            if tts_mode_enabled and (
-                selected_tts_server == "mimo-tts"
-                or (voice_name and voice.is_mimo_voice(voice_name))
-            ):
-                saved_mimo_api_key = config.app.get("mimo_api_key", "")
-
-                mimo_api_key = st.text_input(
-                    tr("MiMo API Key"),
-                    value=saved_mimo_api_key,
-                    type="password",
-                    key="mimo_tts_api_key_input",
-                )
-
-                _set_runtime_config("app", "mimo_api_key", mimo_api_key)
-
-            # ElevenLabs API key section
-            if tts_mode_enabled and (
-                selected_tts_server == "elevenlabs"
-                or (voice_name and voice.is_elevenlabs_voice(voice_name))
-            ):
-                _render_elevenlabs_api_key_input(
-                    "ElevenLabs API Key",
-                )
-                elevenlabs_api_key_rendered = True
-
-                _elevenlabs_models = [
-                    "eleven_multilingual_v2",
-                    "eleven_flash_v2_5",
-                    "eleven_v3",
-                ]
-                saved_elevenlabs_model = config.elevenlabs.get(
-                    "model_id", "eleven_multilingual_v2"
-                )
-                if saved_elevenlabs_model not in _elevenlabs_models:
-                    saved_elevenlabs_model = "eleven_multilingual_v2"
-                elevenlabs_model = stable_selectbox(
-                    tr("ElevenLabs Model"),
-                    options=_elevenlabs_models,
-                    default_value=saved_elevenlabs_model,
-                    key="elevenlabs_model_select",
-                )
-                _set_runtime_config("elevenlabs", "model_id", elevenlabs_model)
-
-            # Fish Audio API settings section
-            if tts_mode_enabled and (
-                selected_tts_server == "fish_audio"
-                or (voice_name and voice.is_fish_audio_voice(voice_name))
-            ):
-                saved_fish_api_key = (
-                    config.fish_audio.get("api_key", "")
-                    if hasattr(config, "fish_audio") and isinstance(config.fish_audio, dict)
-                    else ""
-                )
-                fish_audio_api_key = st.text_input(
-                    tr("Fish Audio API Key"),
-                    value=saved_fish_api_key,
-                    type="password",
-                    key="fish_audio_api_key_input",
-                )
-                _set_runtime_config("fish_audio", "api_key", fish_audio_api_key)
-
-                _fish_audio_models = [
-                    "s2.1-pro-free",
-                    "s2.1-pro",
-                    "s2-pro",
-                ]
-                saved_fish_model = (
-                    config.fish_audio.get("model", "s2.1-pro-free")
-                    if hasattr(config, "fish_audio") and isinstance(config.fish_audio, dict)
-                    else "s2.1-pro-free"
-                )
-                if saved_fish_model not in _fish_audio_models:
-                    saved_fish_model = "s2.1-pro-free"
-                fish_model = stable_selectbox(
-                    tr("Fish Audio Model"),
-                    options=_fish_audio_models,
-                    default_value=saved_fish_model,
-                    key="fish_audio_model_select",
-                )
-                _set_runtime_config("fish_audio", "model", fish_model)
-
-            # ModelBest hosts VoxCPM behind its streaming Audio Speech API.
-            # The fixed provider endpoint is still editable for compatible
-            # gateways, while the user only has to supply an API key and a
-            # speech_synthesis-capable model id for the standard platform.
-            if tts_mode_enabled and (
-                selected_tts_server == "voxcpm"
-                or (voice_name and voice.is_voxcpm_voice(voice_name))
-            ):
-                _sync_voxcpm_api_key_input()
-                voxcpm_api_key = st.text_input(
-                    tr("VoxCPM API Key"),
-                    type="password",
-                    key="voxcpm_api_key_input",
-                )
-                _set_runtime_config("voxcpm", "api_key", voxcpm_api_key)
-
-                voxcpm_model = st.text_input(
-                    tr("VoxCPM Model ID"),
-                    value=config.voxcpm.get("model_id", ""),
-                    key="voxcpm_model_id_input",
-                    placeholder=tr("VoxCPM Model ID Placeholder"),
-                )
-                _set_runtime_config("voxcpm", "model_id", voxcpm_model.strip())
-
-                voxcpm_base_url = st.text_input(
-                    tr("VoxCPM Base URL"),
-                    value=config.voxcpm.get("base_url") or DEFAULT_VOXCPM_BASE_URL,
-                    key="voxcpm_base_url_input",
-                    placeholder=DEFAULT_VOXCPM_BASE_URL,
-                )
-                _set_runtime_config(
-                    "voxcpm",
-                    "base_url",
-                    (voxcpm_base_url or DEFAULT_VOXCPM_BASE_URL).strip().rstrip("/"),
-                )
-
-                # 克隆模式下参考音频由「克隆我自己的声音」面板统一管理，
-                # 这里不再渲染第二套上传入口，避免两个入口互相覆盖。
-                if not use_my_voice:
-                    uploaded_reference_audio = st.file_uploader(
-                        tr("VoxCPM Reference Audio"),
-                        type=list(voice.VOXCPM_REFERENCE_AUDIO_FILE_TYPES),
-                        key="voxcpm_reference_audio_uploader",
-                        help=tr("VoxCPM Reference Audio Help"),
-                    )
-                    reference_audio = _sync_voxcpm_reference_audio(
-                        uploaded_reference_audio
-                    )
-                    st.caption(tr("VoxCPM Reference Audio Notice"))
-                    reference_audio_error = st.session_state.get(
-                        VOXCPM_REFERENCE_AUDIO_ERROR_SESSION_KEY
-                    )
-                    if reference_audio_error:
-                        st.error(
-                            tr("VoxCPM Reference Audio Invalid").format(
-                                error=reference_audio_error
-                            )
-                        )
-
-                    if reference_audio:
-                        high_fidelity_enabled = st.toggle(
-                            tr("VoxCPM High Fidelity Delivery"),
-                            key=VOXCPM_HIGH_FIDELITY_SESSION_KEY,
-                            help=tr("VoxCPM High Fidelity Delivery Help"),
-                        )
-                        if high_fidelity_enabled:
-                            use_separate_prompt_audio = st.toggle(
-                                tr("VoxCPM Separate Prompt Audio"),
-                                key=VOXCPM_SEPARATE_PROMPT_AUDIO_SESSION_KEY,
-                                help=tr("VoxCPM Separate Prompt Audio Help"),
-                            )
-                            _sync_voxcpm_prompt_example_mode(use_separate_prompt_audio)
-                            if use_separate_prompt_audio:
-                                prompt_audio_file = st.file_uploader(
-                                    tr("VoxCPM Prompt Audio"),
-                                    type=list(voice.VOXCPM_REFERENCE_AUDIO_FILE_TYPES),
-                                    key="voxcpm_prompt_audio_uploader",
-                                    help=tr("VoxCPM Prompt Audio Help"),
-                                )
-                                _sync_voxcpm_prompt_audio(prompt_audio_file)
-                            else:
-                                _clear_voxcpm_separate_prompt_audio()
-                            effective_prompt_audio = _get_voxcpm_effective_prompt_audio()
-                            if st.button(
-                                tr("Transcribe VoxCPM Prompt Audio"),
-                                key="transcribe_voxcpm_prompt_audio_button",
-                                icon=":material/transcribe:",
-                                help=tr("Transcribe VoxCPM Prompt Audio Help"),
-                                use_container_width=True,
-                                disabled=not bool(effective_prompt_audio),
-                            ):
-                                try:
-                                    with st.spinner(
-                                        tr("Transcribing VoxCPM Prompt Audio")
-                                    ):
-                                        recognized_text = (
-                                            subtitle.transcribe_audio_bytes(
-                                                effective_prompt_audio
-                                            )
-                                        )
-                                except Exception:
-                                    logger.exception(
-                                        "failed to transcribe VoxCPM prompt audio"
-                                    )
-                                    recognized_text = ""
-                                if recognized_text:
-                                    st.session_state[
-                                        VOXCPM_PROMPT_TEXT_SESSION_KEY
-                                    ] = recognized_text
-                                    st.toast(tr("VoxCPM Prompt Audio Transcribed"))
-                                else:
-                                    st.error(
-                                        tr("VoxCPM Prompt Audio Transcription Failed")
-                                    )
-                            st.text_area(
-                                tr("VoxCPM Prompt Text"),
-                                key=VOXCPM_PROMPT_TEXT_SESSION_KEY,
-                                help=tr("VoxCPM Prompt Text Help"),
-                                height=100,
-                            )
-                            st.caption(tr("VoxCPM Prompt Transcript Review"))
-                            prompt_error = _get_voxcpm_prompt_validation_error()
-                            if prompt_error:
-                                st.error(
-                                    tr("VoxCPM Prompt Invalid").format(
-                                        error=prompt_error
-                                    )
-                                )
-                        else:
-                            _clear_voxcpm_prompt_state()
-
-            # Chatterbox API settings section (self-hosted, OpenAI-compatible)
-            if tts_mode_enabled and (
-                selected_tts_server == "chatterbox"
-                or (voice_name and voice.is_chatterbox_voice(voice_name))
-            ):
-                chatterbox_base_url = st.text_input(
-                    tr("Chatterbox Base URL"),
-                    value=config.chatterbox.get("base_url")
-                    or DEFAULT_CHATTERBOX_BASE_URL,
-                    key="chatterbox_base_url_input",
-                    placeholder=tr("Chatterbox Base URL Placeholder"),
-                )
-                _set_runtime_config(
-                    "chatterbox", "base_url", (chatterbox_base_url or "").strip()
-                )
-
-                chatterbox_api_key = st.text_input(
-                    tr("Chatterbox API Key"),
-                    value=config.chatterbox.get("api_key", ""),
-                    type="password",
-                    key="chatterbox_api_key_input",
-                )
-                _set_runtime_config("chatterbox", "api_key", chatterbox_api_key)
-
-                chatterbox_model = st.text_input(
-                    tr("Chatterbox Model"),
-                    value=config.chatterbox.get("model_id") or DEFAULT_CHATTERBOX_MODEL,
-                    key="chatterbox_model_input",
-                )
-                _set_runtime_config(
-                    "chatterbox",
-                    "model_id",
-                    (chatterbox_model or DEFAULT_CHATTERBOX_MODEL).strip(),
-                )
-
-                _saved_chatterbox_voices = (
-                    _parse_chatterbox_voices(config.chatterbox.get("voices"))
-                    or DEFAULT_CHATTERBOX_VOICES
-                )
-                if isinstance(_saved_chatterbox_voices, list):
-                    _saved_chatterbox_voices = ", ".join(_saved_chatterbox_voices)
-                chatterbox_voices = st.text_input(
-                    tr("Chatterbox Voices"),
-                    value=str(_saved_chatterbox_voices or ""),
-                    key="chatterbox_voices_input",
-                    placeholder=tr("Chatterbox Voices Placeholder"),
-                )
-                _set_runtime_config(
-                    "chatterbox",
-                    "voices",
-                    _parse_chatterbox_voices(chatterbox_voices),
-                )
-
-            # Kokoro API settings section (self-hosted, OpenAI-compatible; voices listed from the server when left empty)
-            if tts_mode_enabled and (
-                selected_tts_server == "kokoro"
-                or (voice_name and voice.is_kokoro_voice(voice_name))
-            ):
-                kokoro_base_url = st.text_input(
-                    tr("Kokoro Base URL"),
-                    value=config.kokoro.get("base_url")
-                    or DEFAULT_KOKORO_BASE_URL,
-                    key="kokoro_base_url_input",
-                    placeholder=tr("Kokoro Base URL Placeholder"),
-                )
-                _set_runtime_config(
-                    "kokoro", "base_url", (kokoro_base_url or "").strip()
-                )
-
-                kokoro_api_key = st.text_input(
-                    tr("Kokoro API Key"),
-                    value=config.kokoro.get("api_key", ""),
-                    type="password",
-                    key="kokoro_api_key_input",
-                )
-                _set_runtime_config("kokoro", "api_key", kokoro_api_key)
-
-                kokoro_model = st.text_input(
-                    tr("Kokoro Model"),
-                    value=config.kokoro.get("model_id") or DEFAULT_KOKORO_MODEL,
-                    key="kokoro_model_input",
-                )
-                _set_runtime_config(
-                    "kokoro",
-                    "model_id",
-                    (kokoro_model or DEFAULT_KOKORO_MODEL).strip(),
-                )
-
-                _saved_kokoro_voices = (
-                    _parse_chatterbox_voices(config.kokoro.get("voices"))
-                    or DEFAULT_KOKORO_VOICES
-                )
-                if isinstance(_saved_kokoro_voices, list):
-                    _saved_kokoro_voices = ", ".join(_saved_kokoro_voices)
-                kokoro_voices = st.text_input(
-                    tr("Kokoro Voices"),
-                    value=str(_saved_kokoro_voices or ""),
-                    key="kokoro_voices_input",
-                    placeholder=tr("Kokoro Voices Placeholder"),
-                )
-                _set_runtime_config(
-                    "kokoro",
-                    "voices",
-                    _parse_chatterbox_voices(kokoro_voices),
-                )
 
             # 三种模式只渲染当前任务真正需要的控件。自动配音可调音量和语速；
             # 上传音频只需要文件和音量；无配音不再展示无效设置。
@@ -10594,44 +10636,225 @@ def _render_audio_settings(panel, params):
             voice_volume_options = [0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 3.0, 4.0, 5.0]
             voice_rate_options = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5, 1.8, 2.0]
 
+            # ---- 主流程决策点 3：高级折叠区（引擎/完整音色/音量语速） ----
+            with st.expander(tr("Voice Advanced Settings"), expanded=False):
+                if tts_mode_enabled and use_my_voice:
+                    # 克隆模式：音色由参考音频决定，用户不需要（也不应）再选
+                    # 预置音色与服务。
+                    pass
+                elif tts_mode_enabled:
+                    selected_tts_server = stable_selectbox(
+                        tr("Voiceover Service"),
+                        options=tts_server_values,
+                        default_value=selected_tts_server,
+                        key="tts_server_select",
+                        format_func=lambda value: dict(
+                            (v, label) for v, label in tts_servers
+                        )[value],
+                        on_change=_on_tts_server_select_changed,
+                    )
+                    provider_tips = get_tts_provider_tips(selected_tts_server)
+                    if provider_tips:
+                        st.info(provider_tips)
+
+                if tts_mode_enabled and use_my_voice:
+                    voxcpm_voice_options = voice.get_voxcpm_voices()
+                    voice_name = voxcpm_voice_options[0] if voxcpm_voice_options else (
+                        f"voxcpm:{DEFAULT_VOXCPM_VOICE}"
+                    )
+                    params.voice_name = voice_name
+                    if not voice.is_no_voice(voice_name):
+                        _set_runtime_config("ui", "voice_name", voice_name)
+                elif tts_mode_enabled and friendly_names:
+                    voice_name = stable_selectbox(
+                        tr("Voiceover Voice"),
+                        options=list(friendly_names.keys()),
+                        default_value=list(friendly_names.keys())[saved_voice_name_index],
+                        key=f"speech_synthesis_select_{selected_tts_server}",
+                        format_func=lambda value: friendly_names.get(
+                            value,
+                            str(value).removeprefix("minimax:"),
+                        ),
+                        # MiniMax 支持用户直接输入列表外的克隆或生成音色 ID；其它
+                        # Provider 维持原选择器行为，不扩大本次修改的影响范围。
+                        accept_new_options=selected_tts_server == "minimax-tts",
+                        on_change=_on_advanced_voice_selected,
+                    )
+
+                    if selected_tts_server == "minimax-tts":
+                        custom_voice_id = str(voice_name or "").strip()
+                        if custom_voice_id and not voice.is_minimax_voice(custom_voice_id):
+                            voice_name = f"minimax:{custom_voice_id}"
+                        if voice.is_minimax_voice(voice_name):
+                            _set_runtime_config(
+                                "minimax_tts",
+                                "voice_id",
+                                voice_name.split(":", 1)[1],
+                            )
+
+                    params.voice_name = voice_name
+                    if not voice.is_no_voice(voice_name):
+                        # 占位 sentinel 仅用于非自动模式的禁用展示，不覆盖用户上一次
+                        # 真正选择的音色，切回自动配音后可以恢复原设置。
+                        _set_runtime_config("ui", "voice_name", voice_name)
+                elif tts_mode_enabled:
+                    # 如果没有声音可选，显示提示信息
+                    st.warning(
+                        tr(
+                            "No voices available for the selected TTS server. Please select another server."
+                        )
+                    )
+                    voice_name = ""
+                    params.voice_name = ""
+                    _set_runtime_config("ui", "voice_name", "")
+                else:
+                    # 非自动配音模式不显示音色控件，只复用保存值维持参数结构稳定。
+                    voice_name = saved_voice_name or voice.NO_VOICE_NAME
+                    params.voice_name = voice_name
+
+                # VoxCPM 参考音频属于每条视频的决策，保留在创作流程；
+                # Key/模型/地址等凭证已迁设置页，这里只恢复会话状态，
+                # 保证重连重放空密码时不会覆盖已保存的凭证。
+                if tts_mode_enabled and (
+                    selected_tts_server == "voxcpm"
+                    or (voice_name and voice.is_voxcpm_voice(voice_name))
+                ):
+                    _sync_voxcpm_api_key_input()
+
+                    # 克隆模式下参考音频由「克隆我自己的声音」面板统一管理，
+                    # 这里不再渲染第二套上传入口，避免两个入口互相覆盖。
+                    if not use_my_voice:
+                        uploaded_reference_audio = st.file_uploader(
+                            tr("VoxCPM Reference Audio"),
+                            type=list(voice.VOXCPM_REFERENCE_AUDIO_FILE_TYPES),
+                            key="voxcpm_reference_audio_uploader",
+                            help=tr("VoxCPM Reference Audio Help"),
+                        )
+                        reference_audio = _sync_voxcpm_reference_audio(
+                            uploaded_reference_audio
+                        )
+                        st.caption(tr("VoxCPM Reference Audio Notice"))
+                        reference_audio_error = st.session_state.get(
+                            VOXCPM_REFERENCE_AUDIO_ERROR_SESSION_KEY
+                        )
+                        if reference_audio_error:
+                            st.error(
+                                tr("VoxCPM Reference Audio Invalid").format(
+                                    error=reference_audio_error
+                                )
+                            )
+
+                        if reference_audio:
+                            high_fidelity_enabled = st.toggle(
+                                tr("VoxCPM High Fidelity Delivery"),
+                                key=VOXCPM_HIGH_FIDELITY_SESSION_KEY,
+                                help=tr("VoxCPM High Fidelity Delivery Help"),
+                            )
+                            if high_fidelity_enabled:
+                                use_separate_prompt_audio = st.toggle(
+                                    tr("VoxCPM Separate Prompt Audio"),
+                                    key=VOXCPM_SEPARATE_PROMPT_AUDIO_SESSION_KEY,
+                                    help=tr("VoxCPM Separate Prompt Audio Help"),
+                                )
+                                _sync_voxcpm_prompt_example_mode(use_separate_prompt_audio)
+                                if use_separate_prompt_audio:
+                                    prompt_audio_file = st.file_uploader(
+                                        tr("VoxCPM Prompt Audio"),
+                                        type=list(voice.VOXCPM_REFERENCE_AUDIO_FILE_TYPES),
+                                        key="voxcpm_prompt_audio_uploader",
+                                        help=tr("VoxCPM Prompt Audio Help"),
+                                    )
+                                    _sync_voxcpm_prompt_audio(prompt_audio_file)
+                                else:
+                                    _clear_voxcpm_separate_prompt_audio()
+                                effective_prompt_audio = _get_voxcpm_effective_prompt_audio()
+                                if st.button(
+                                    tr("Transcribe VoxCPM Prompt Audio"),
+                                    key="transcribe_voxcpm_prompt_audio_button",
+                                    icon=":material/transcribe:",
+                                    help=tr("Transcribe VoxCPM Prompt Audio Help"),
+                                    use_container_width=True,
+                                    disabled=not bool(effective_prompt_audio),
+                                ):
+                                    try:
+                                        with st.spinner(
+                                            tr("Transcribing VoxCPM Prompt Audio")
+                                        ):
+                                            recognized_text = (
+                                                subtitle.transcribe_audio_bytes(
+                                                    effective_prompt_audio
+                                                )
+                                            )
+                                    except Exception:
+                                        logger.exception(
+                                            "failed to transcribe VoxCPM prompt audio"
+                                        )
+                                        recognized_text = ""
+                                    if recognized_text:
+                                        st.session_state[
+                                            VOXCPM_PROMPT_TEXT_SESSION_KEY
+                                        ] = recognized_text
+                                        st.toast(tr("VoxCPM Prompt Audio Transcribed"))
+                                    else:
+                                        st.error(
+                                            tr("VoxCPM Prompt Audio Transcription Failed")
+                                        )
+                                st.text_area(
+                                    tr("VoxCPM Prompt Text"),
+                                    key=VOXCPM_PROMPT_TEXT_SESSION_KEY,
+                                    help=tr("VoxCPM Prompt Text Help"),
+                                    height=100,
+                                )
+                                st.caption(tr("VoxCPM Prompt Transcript Review"))
+                                prompt_error = _get_voxcpm_prompt_validation_error()
+                                if prompt_error:
+                                    st.error(
+                                        tr("VoxCPM Prompt Invalid").format(
+                                            error=prompt_error
+                                        )
+                                    )
+                            else:
+                                _clear_voxcpm_prompt_state()
+
+                if tts_mode_enabled:
+                    voice_control_cols = st.columns(2)
+                    with voice_control_cols[0]:
+                        params.voice_volume = stable_selectbox(
+                            tr("Voiceover Volume"),
+                            options=voice_volume_options,
+                            default_value=_saved_ui_choice(
+                                "voice_volume", voice_volume_options, 1.0
+                            ),
+                            key="voice_volume_select",
+                            format_func=lambda value: f"{int(value * 100)}%",
+                            help=tr("Voiceover Volume Help"),
+                        )
+
+                    with voice_control_cols[1]:
+                        is_voxcpm = bool(
+                            selected_tts_server == "voxcpm"
+                            or (voice_name and voice.is_voxcpm_voice(voice_name))
+                        )
+                        params.voice_rate = stable_selectbox(
+                            tr("Voiceover Speed"),
+                            options=voice_rate_options,
+                            default_value=_saved_ui_choice(
+                                "voice_rate", voice_rate_options, 1.0
+                            ),
+                            key="voice_rate_select",
+                            format_func=lambda value: f"{value:.1f}×",
+                            help=(
+                                tr("VoxCPM Speed Not Supported")
+                                if is_voxcpm
+                                else tr("Voiceover Speed Help")
+                            ),
+                            disabled=is_voxcpm,
+                        )
+                    _set_runtime_config("ui", "voice_volume", params.voice_volume)
+                    _set_runtime_config("ui", "voice_rate", params.voice_rate)
+
+            # 试听必须位于音量和语速控件之后，确保调用使用当前控件值。
             if tts_mode_enabled:
-                voice_control_cols = st.columns(2)
-                with voice_control_cols[0]:
-                    params.voice_volume = stable_selectbox(
-                        tr("Voiceover Volume"),
-                        options=voice_volume_options,
-                        default_value=_saved_ui_choice(
-                            "voice_volume", voice_volume_options, 1.0
-                        ),
-                        key="voice_volume_select",
-                        format_func=lambda value: f"{int(value * 100)}%",
-                        help=tr("Voiceover Volume Help"),
-                    )
-
-                with voice_control_cols[1]:
-                    is_voxcpm = bool(
-                        selected_tts_server == "voxcpm"
-                        or (voice_name and voice.is_voxcpm_voice(voice_name))
-                    )
-                    params.voice_rate = stable_selectbox(
-                        tr("Voiceover Speed"),
-                        options=voice_rate_options,
-                        default_value=_saved_ui_choice(
-                            "voice_rate", voice_rate_options, 1.0
-                        ),
-                        key="voice_rate_select",
-                        format_func=lambda value: f"{value:.1f}×",
-                        help=(
-                            tr("VoxCPM Speed Not Supported")
-                            if is_voxcpm
-                            else tr("Voiceover Speed Help")
-                        ),
-                        disabled=is_voxcpm,
-                    )
-                _set_runtime_config("ui", "voice_volume", params.voice_volume)
-                _set_runtime_config("ui", "voice_rate", params.voice_rate)
-
-                # 试听必须位于音量和语速控件之后，确保调用使用当前控件值。
                 _render_voice_preview(
                     params,
                     friendly_names,
@@ -10679,15 +10902,66 @@ def _render_audio_settings(panel, params):
                             "Custom audio will be used directly. TTS synthesis will be skipped for this task."
                         )
                     )
-            uploaded_bgm_file = _render_background_music_settings(
-                params,
-                elevenlabs_api_key_rendered=elevenlabs_api_key_rendered,
-            )
+            # ElevenLabs 配乐 Key 已随配音凭证迁入设置弹窗；主流程不再渲染
+            # 共享输入框，由配乐区按登记状态自行决定渲染或跳转设置。
+            uploaded_bgm_file = _render_background_music_settings(params)
     return uploaded_audio_file, uploaded_bgm_file, voice_mode
 
 
+# 第五步字幕预设：智能匹配 + 四套精选样式 + 自定义。预设与第三步的模板
+# 卡片共享同一份 ui.subtitle_template 状态；"custom" 表示保留用户在自定义
+# 折叠区里的当前设置，生成时不做模板覆盖。
+SUBTITLE_PRESET_OPTIONS = (
+    "auto",
+    "classic",
+    "viral_seeding",
+    "hot_quote",
+    "white_outline",
+    "custom",
+)
+
+
+def _subtitle_preset_labels() -> dict:
+    """预设位展示文案在渲染期一次取好，避免 format_func 回调访问会话。"""
+    return {
+        "auto": tr("Subtitle Template Auto"),
+        "classic": tr("Subtitle Template Classic"),
+        "viral_seeding": tr("Subtitle Template Viral Seeding"),
+        "hot_quote": tr("Subtitle Template Hot Quote"),
+        "white_outline": tr("Subtitle Template White Outline"),
+        "custom": tr("Subtitle Preset Custom"),
+    }
+
+
+def _current_subtitle_preset() -> str:
+    """把持久化的模板 ID 映射到预设位的当前选项。
+
+    第三步卡片可选的其它模板（知识卡片等）不在第五步预设列表里，统一
+    显示为「自定义」；实际生成仍使用用户已应用的控件值。
+    """
+    saved = str(config.ui.get("subtitle_template", "auto") or "auto")
+    if saved in SUBTITLE_PRESET_OPTIONS:
+        return saved
+    return "custom"
+
+
+def _on_subtitle_preset_changed():
+    """预设位切换回调：与第三步模板卡片走同一套应用逻辑。"""
+    preset = st.session_state.get(localized_widget_key("subtitle_preset_select"))
+    if preset == "custom":
+        _set_runtime_config("ui", "subtitle_template", "custom")
+        st.session_state[localized_widget_key("subtitle_template")] = "custom"
+        return
+    if preset == "auto" or preset in output_templates.SUBTITLE_TEMPLATES:
+        _select_subtitle_template(preset)
+
+
 def _render_subtitle_settings(panel, params):
-    """渲染字幕设置并更新生成参数。"""
+    """渲染字幕设置并更新生成参数。
+
+    R1 拆层：主流程只留「字幕开关 + 样式预设」两个决策点；字体、字号、
+    颜色、位置等样式细节收进「自定义」折叠区，全部原控件键保持不变。
+    """
     with panel:
         with st.container(border=True):
             st.write(tr("Subtitle Settings"))
@@ -10704,289 +10978,315 @@ def _render_subtitle_settings(panel, params):
             )
             _set_runtime_config("ui", "subtitle_enabled", params.subtitle_enabled)
             subtitle_settings_disabled = not params.subtitle_enabled
-            font_names = get_all_fonts()
-            saved_font_name = config.ui.get(
-                "font_name", DEFAULT_SUBTITLE_SETTINGS["font_name"]
-            )
-            saved_font_name_index = 0
-            if saved_font_name in font_names:
-                saved_font_name_index = font_names.index(saved_font_name)
-            params.font_name = stable_selectbox(
-                tr("Font"),
-                options=font_names,
-                default_value=font_names[saved_font_name_index] if font_names else "",
-                key="font_name_select",
-                format_func=_make_font_display_format_func(),
+
+            # 决策点 2：样式预设。选预设即应用整套样式；「自定义」保留
+            # 折叠区里的当前设置，生成时不会被模板覆盖。
+            preset_labels = _subtitle_preset_labels()
+            selected_preset = stable_selectbox(
+                tr("Subtitle Style Preset"),
+                options=list(SUBTITLE_PRESET_OPTIONS),
+                default_value=_current_subtitle_preset(),
+                key="subtitle_preset_select",
+                format_func=lambda value: preset_labels.get(value, value),
+                on_change=_on_subtitle_preset_changed,
                 disabled=subtitle_settings_disabled,
             )
-            _set_runtime_config("ui", "font_name", params.font_name)
+            if selected_preset == "custom":
+                st.caption(tr("Subtitle Preset Custom Hint"))
 
-            subtitle_positions = [
-                (tr("Top"), "top"),
-                (tr("Center"), "center"),
-                (tr("Bottom"), "bottom"),
-                (tr("2/3 from Bottom"), "two_thirds_bottom"),
-                (tr("Custom"), "custom"),
-            ]
-            saved_subtitle_position = config.ui.get(
-                "subtitle_position", DEFAULT_SUBTITLE_SETTINGS["subtitle_position"]
-            )
-            saved_position_index = 2
-            for i, (_, pos_value) in enumerate(subtitle_positions):
-                if pos_value == saved_subtitle_position:
-                    saved_position_index = i
-                    break
-            selected_subtitle_position = stable_selectbox(
-                tr("Position"),
-                options=[value for _, value in subtitle_positions],
-                default_value=subtitle_positions[saved_position_index][1],
-                key="subtitle_position_select",
-                format_func=lambda value: dict(
-                    (v, label) for label, v in subtitle_positions
-                ).get(value, value),
-                disabled=subtitle_settings_disabled,
-            )
-            params.subtitle_position = selected_subtitle_position
-            _set_runtime_config("ui", "subtitle_position", params.subtitle_position)
-
-            # Subtitle Display Mode (Sentence vs Single Word)
-            subtitle_display_modes = [
-                (tr("Sentence by Sentence"), "sentence"),
-                (tr("Single Word (Word by Word)"), "word_by_word"),
-            ]
-            saved_display_mode = config.ui.get(
-                "subtitle_display_mode",
-                DEFAULT_SUBTITLE_SETTINGS["subtitle_display_mode"],
-            )
-            saved_mode_idx = 0
-            for i, (_, mode_val) in enumerate(subtitle_display_modes):
-                if mode_val == saved_display_mode:
-                    saved_mode_idx = i
-                    break
-            selected_display_mode = stable_selectbox(
-                tr("Display Mode"),
-                options=[val for _, val in subtitle_display_modes],
-                default_value=subtitle_display_modes[saved_mode_idx][1],
-                key="subtitle_display_mode_select",
-                format_func=lambda value: dict(
-                    (v, label) for label, v in subtitle_display_modes
-                ).get(value, value),
-                help=tr("Word-by-word Timing Help"),
-                disabled=subtitle_settings_disabled,
-            )
-            params.subtitle_display_mode = selected_display_mode
-            _set_runtime_config(
-                "ui", "subtitle_display_mode", params.subtitle_display_mode
-            )
-
-            # Subtitle Animation (None vs Pop Spring)
-            subtitle_animations = [
-                (tr("None (Animation)"), "none"),
-                (tr("Pop Up (Spring)"), "pop_spring"),
-            ]
-            saved_anim = config.ui.get(
-                "subtitle_animation",
-                DEFAULT_SUBTITLE_SETTINGS["subtitle_animation"],
-            )
-            saved_anim_idx = 0
-            for i, (_, anim_val) in enumerate(subtitle_animations):
-                if anim_val == saved_anim:
-                    saved_anim_idx = i
-                    break
-            selected_anim = stable_selectbox(
-                tr("Subtitle Animation"),
-                options=[val for _, val in subtitle_animations],
-                default_value=subtitle_animations[saved_anim_idx][1],
-                key="subtitle_animation_select",
-                format_func=lambda value: dict(
-                    (v, label) for label, v in subtitle_animations
-                ).get(value, value),
-                disabled=subtitle_settings_disabled,
-            )
-            params.subtitle_animation = selected_anim
-            _set_runtime_config(
-                "ui", "subtitle_animation", params.subtitle_animation
-            )
-
-            # 花字字幕强调（高级模板 P1）：由字幕模板写入运行配置，随参数
-            # 快照流转到 Worker；高级设置暂不单独暴露，模板选择即整体风格。
-            params.subtitle_highlight_style = config.ui.get(
-                "subtitle_highlight_style"
-            ) or None
-            params.subtitle_keyword_color = config.ui.get(
-                "subtitle_keyword_color"
-            ) or None
-            params.subtitle_highlight_color = config.ui.get(
-                "subtitle_highlight_color"
-            ) or None
-
-            if params.subtitle_position == "custom":
-                saved_custom_position = config.ui.get(
-                    "custom_position", DEFAULT_SUBTITLE_SETTINGS["custom_position"]
+            with st.expander(tr("Custom Subtitle Settings"), expanded=False):
+                font_names = get_all_fonts()
+                saved_font_name = config.ui.get(
+                    "font_name", DEFAULT_SUBTITLE_SETTINGS["font_name"]
                 )
-                st.session_state.setdefault(
-                    "custom_position_input", str(saved_custom_position)
-                )
-                custom_position = st.text_input(
-                    tr("Custom Position (% from top)"),
-                    key="custom_position_input",
+                saved_font_name_index = 0
+                if saved_font_name in font_names:
+                    saved_font_name_index = font_names.index(saved_font_name)
+                params.font_name = stable_selectbox(
+                    tr("Font"),
+                    options=font_names,
+                    default_value=font_names[saved_font_name_index] if font_names else "",
+                    key="font_name_select",
+                    format_func=_make_font_display_format_func(),
                     disabled=subtitle_settings_disabled,
                 )
-                try:
-                    params.custom_position = float(custom_position)
-                    if params.custom_position < 0 or params.custom_position > 100:
-                        st.error(tr("Please enter a value between 0 and 100"))
-                    else:
-                        _set_runtime_config(
-                            "ui", "custom_position", params.custom_position
-                        )
-                except ValueError:
-                    st.error(tr("Please enter a valid number"))
+                _set_runtime_config("ui", "font_name", params.font_name)
 
-            # 非中文语言的颜色标签通常比中文更长。为颜色选择器保留适当宽度，
-            # 避免标签换行，同时仍给字号滑块保留足够的可操作空间。
-            font_cols = st.columns([0.42, 0.58])
-            with font_cols[0]:
-                saved_text_fore_color = config.ui.get(
-                    "text_fore_color", DEFAULT_SUBTITLE_SETTINGS["text_fore_color"]
+                subtitle_positions = [
+                    (tr("Top"), "top"),
+                    (tr("Center"), "center"),
+                    (tr("Bottom"), "bottom"),
+                    (tr("2/3 from Bottom"), "two_thirds_bottom"),
+                    (tr("Custom"), "custom"),
+                ]
+                saved_subtitle_position = config.ui.get(
+                    "subtitle_position", DEFAULT_SUBTITLE_SETTINGS["subtitle_position"]
                 )
-                st.session_state.setdefault("font_color_picker", saved_text_fore_color)
-                params.text_fore_color = st.color_picker(
-                    tr("Font Color"),
-                    key="font_color_picker",
+                saved_position_index = 2
+                for i, (_, pos_value) in enumerate(subtitle_positions):
+                    if pos_value == saved_subtitle_position:
+                        saved_position_index = i
+                        break
+                selected_subtitle_position = stable_selectbox(
+                    tr("Position"),
+                    options=[value for _, value in subtitle_positions],
+                    default_value=subtitle_positions[saved_position_index][1],
+                    key="subtitle_position_select",
+                    format_func=lambda value: dict(
+                        (v, label) for label, v in subtitle_positions
+                    ).get(value, value),
                     disabled=subtitle_settings_disabled,
                 )
-                _set_runtime_config("ui", "text_fore_color", params.text_fore_color)
+                params.subtitle_position = selected_subtitle_position
+                _set_runtime_config("ui", "subtitle_position", params.subtitle_position)
 
-            with font_cols[1]:
-                saved_font_size = config.ui.get(
-                    "font_size", DEFAULT_SUBTITLE_SETTINGS["font_size"]
+                # Subtitle Display Mode (Sentence vs Single Word)
+                subtitle_display_modes = [
+                    (tr("Sentence by Sentence"), "sentence"),
+                    (tr("Single Word (Word by Word)"), "word_by_word"),
+                ]
+                saved_display_mode = config.ui.get(
+                    "subtitle_display_mode",
+                    DEFAULT_SUBTITLE_SETTINGS["subtitle_display_mode"],
                 )
-                st.session_state.setdefault("font_size_slider", saved_font_size)
-                params.font_size = st.slider(
-                    tr("Font Size"),
-                    30,
-                    100,
-                    key="font_size_slider",
+                saved_mode_idx = 0
+                for i, (_, mode_val) in enumerate(subtitle_display_modes):
+                    if mode_val == saved_display_mode:
+                        saved_mode_idx = i
+                        break
+                selected_display_mode = stable_selectbox(
+                    tr("Display Mode"),
+                    options=[val for _, val in subtitle_display_modes],
+                    default_value=subtitle_display_modes[saved_mode_idx][1],
+                    key="subtitle_display_mode_select",
+                    format_func=lambda value: dict(
+                        (v, label) for label, v in subtitle_display_modes
+                    ).get(value, value),
+                    help=tr("Word-by-word Timing Help"),
                     disabled=subtitle_settings_disabled,
                 )
-                _set_runtime_config("ui", "font_size", params.font_size)
-
-            stroke_cols = st.columns([0.42, 0.58])
-            with stroke_cols[0]:
-                st.session_state.setdefault(
-                    "stroke_color_picker",
-                    _saved_ui_color(
-                        "stroke_color", DEFAULT_SUBTITLE_SETTINGS["stroke_color"]
-                    ),
+                params.subtitle_display_mode = selected_display_mode
+                _set_runtime_config(
+                    "ui", "subtitle_display_mode", params.subtitle_display_mode
                 )
-                params.stroke_color = st.color_picker(
-                    tr("Stroke Color"),
-                    key="stroke_color_picker",
+
+                # Subtitle Animation (None vs Pop Spring)
+                subtitle_animations = [
+                    (tr("None (Animation)"), "none"),
+                    (tr("Pop Up (Spring)"), "pop_spring"),
+                ]
+                saved_anim = config.ui.get(
+                    "subtitle_animation",
+                    DEFAULT_SUBTITLE_SETTINGS["subtitle_animation"],
+                )
+                saved_anim_idx = 0
+                for i, (_, anim_val) in enumerate(subtitle_animations):
+                    if anim_val == saved_anim:
+                        saved_anim_idx = i
+                        break
+                selected_anim = stable_selectbox(
+                    tr("Subtitle Animation"),
+                    options=[val for _, val in subtitle_animations],
+                    default_value=subtitle_animations[saved_anim_idx][1],
+                    key="subtitle_animation_select",
+                    format_func=lambda value: dict(
+                        (v, label) for label, v in subtitle_animations
+                    ).get(value, value),
                     disabled=subtitle_settings_disabled,
                 )
-                _set_runtime_config("ui", "stroke_color", params.stroke_color)
-            with stroke_cols[1]:
-                st.session_state.setdefault(
-                    "stroke_width_slider",
-                    _saved_ui_number(
-                        "stroke_width",
-                        DEFAULT_SUBTITLE_SETTINGS["stroke_width"],
+                params.subtitle_animation = selected_anim
+                _set_runtime_config(
+                    "ui", "subtitle_animation", params.subtitle_animation
+                )
+
+                # 花字字幕强调（高级模板 P1）：由字幕模板写入运行配置，随参数
+                # 快照流转到 Worker；高级设置暂不单独暴露，模板选择即整体风格。
+                params.subtitle_highlight_style = config.ui.get(
+                    "subtitle_highlight_style"
+                ) or None
+                params.subtitle_keyword_color = config.ui.get(
+                    "subtitle_keyword_color"
+                ) or None
+                params.subtitle_highlight_color = config.ui.get(
+                    "subtitle_highlight_color"
+                ) or None
+
+                if params.subtitle_position == "custom":
+                    saved_custom_position = config.ui.get(
+                        "custom_position", DEFAULT_SUBTITLE_SETTINGS["custom_position"]
+                    )
+                    st.session_state.setdefault(
+                        "custom_position_input", str(saved_custom_position)
+                    )
+                    custom_position = st.text_input(
+                        tr("Custom Position (% from top)"),
+                        key="custom_position_input",
+                        disabled=subtitle_settings_disabled,
+                    )
+                    try:
+                        params.custom_position = float(custom_position)
+                        if params.custom_position < 0 or params.custom_position > 100:
+                            st.error(tr("Please enter a value between 0 and 100"))
+                        else:
+                            _set_runtime_config(
+                                "ui", "custom_position", params.custom_position
+                            )
+                    except ValueError:
+                        st.error(tr("Please enter a valid number"))
+
+                # 非中文语言的颜色标签通常比中文更长。为颜色选择器保留适当宽度，
+                # 避免标签换行，同时仍给字号滑块保留足够的可操作空间。
+                font_cols = st.columns([0.42, 0.58])
+                with font_cols[0]:
+                    saved_text_fore_color = config.ui.get(
+                        "text_fore_color", DEFAULT_SUBTITLE_SETTINGS["text_fore_color"]
+                    )
+                    st.session_state.setdefault("font_color_picker", saved_text_fore_color)
+                    params.text_fore_color = st.color_picker(
+                        tr("Font Color"),
+                        key="font_color_picker",
+                        disabled=subtitle_settings_disabled,
+                    )
+                    _set_runtime_config("ui", "text_fore_color", params.text_fore_color)
+
+                with font_cols[1]:
+                    saved_font_size = config.ui.get(
+                        "font_size", DEFAULT_SUBTITLE_SETTINGS["font_size"]
+                    )
+                    st.session_state.setdefault("font_size_slider", saved_font_size)
+                    params.font_size = st.slider(
+                        tr("Font Size"),
+                        30,
+                        100,
+                        key="font_size_slider",
+                        disabled=subtitle_settings_disabled,
+                    )
+                    _set_runtime_config("ui", "font_size", params.font_size)
+
+                stroke_cols = st.columns([0.42, 0.58])
+                with stroke_cols[0]:
+                    st.session_state.setdefault(
+                        "stroke_color_picker",
+                        _saved_ui_color(
+                            "stroke_color", DEFAULT_SUBTITLE_SETTINGS["stroke_color"]
+                        ),
+                    )
+                    params.stroke_color = st.color_picker(
+                        tr("Stroke Color"),
+                        key="stroke_color_picker",
+                        disabled=subtitle_settings_disabled,
+                    )
+                    _set_runtime_config("ui", "stroke_color", params.stroke_color)
+                with stroke_cols[1]:
+                    st.session_state.setdefault(
+                        "stroke_width_slider",
+                        _saved_ui_number(
+                            "stroke_width",
+                            DEFAULT_SUBTITLE_SETTINGS["stroke_width"],
+                            0.0,
+                            10.0,
+                        ),
+                    )
+                    params.stroke_width = st.slider(
+                        tr("Stroke Width"),
                         0.0,
                         10.0,
-                    ),
-                )
-                params.stroke_width = st.slider(
-                    tr("Stroke Width"),
-                    0.0,
-                    10.0,
-                    key="stroke_width_slider",
-                    disabled=subtitle_settings_disabled,
-                )
-                _set_runtime_config("ui", "stroke_width", params.stroke_width)
+                        key="stroke_width_slider",
+                        disabled=subtitle_settings_disabled,
+                    )
+                    _set_runtime_config("ui", "stroke_width", params.stroke_width)
 
-            # 背景开关的本地化名称普遍比颜色标签更长，因此让开关占据略多空间。
-            subtitle_bg_cols = st.columns([0.55, 0.45])
-            saved_subtitle_background_enabled = config.ui.get(
-                "subtitle_background_enabled",
-                DEFAULT_SUBTITLE_SETTINGS["subtitle_background_enabled"],
-            )
-            st.session_state.setdefault(
-                "subtitle_background_enabled_checkbox",
-                saved_subtitle_background_enabled,
-            )
-            with subtitle_bg_cols[0]:
-                subtitle_background_enabled = st.checkbox(
-                    tr("Enable Subtitle Background"),
-                    key="subtitle_background_enabled_checkbox",
-                    disabled=subtitle_settings_disabled,
+                # 背景开关的本地化名称普遍比颜色标签更长，因此让开关占据略多空间。
+                subtitle_bg_cols = st.columns([0.55, 0.45])
+                saved_subtitle_background_enabled = config.ui.get(
+                    "subtitle_background_enabled",
+                    DEFAULT_SUBTITLE_SETTINGS["subtitle_background_enabled"],
                 )
-            _set_runtime_config(
-                "ui",
-                "subtitle_background_enabled",
-                subtitle_background_enabled,
-            )
-
-            # 背景颜色和圆角样式都从属于字幕背景开关。子控件始终保留在页面中，
-            # 父开关关闭时统一禁用，避免一个控件消失而另一个控件禁用造成布局跳动。
-            # 颜色值仍保存在 UI 配置中，重新启用背景后可以恢复用户之前的选择；
-            # 传给生成服务的参数则设为 False，确保关闭状态不会实际渲染背景。
-            saved_subtitle_background_color = config.ui.get(
-                "subtitle_background_color",
-                DEFAULT_SUBTITLE_SETTINGS["subtitle_background_color"],
-            )
-            st.session_state.setdefault(
-                "subtitle_background_color_picker",
-                saved_subtitle_background_color,
-            )
-            with subtitle_bg_cols[1]:
-                selected_subtitle_background_color = st.color_picker(
-                    tr("Subtitle Background Color"),
-                    key="subtitle_background_color_picker",
-                    disabled=subtitle_settings_disabled
-                    or not subtitle_background_enabled,
+                st.session_state.setdefault(
+                    "subtitle_background_enabled_checkbox",
+                    saved_subtitle_background_enabled,
                 )
-            _set_runtime_config(
-                "ui",
-                "subtitle_background_color",
-                selected_subtitle_background_color,
-            )
-            params.text_background_color = (
-                selected_subtitle_background_color
-                if subtitle_background_enabled
-                else False
-            )
-
-            saved_rounded_subtitle_background = config.ui.get(
-                "rounded_subtitle_background",
-                DEFAULT_SUBTITLE_SETTINGS["rounded_subtitle_background"],
-            )
-            # 背景关闭时，圆角背景没有可渲染的底色。这里禁用控件但保留原配置，
-            # 用户下次重新开启字幕背景后，可以继续使用之前保存的圆角偏好。
-            rounded_background_disabled = (
-                subtitle_settings_disabled or not subtitle_background_enabled
-            )
-            st.session_state.setdefault(
-                "rounded_subtitle_background_checkbox",
-                saved_rounded_subtitle_background,
-            )
-            selected_rounded_subtitle_background = st.checkbox(
-                tr("Rounded Subtitle Background"),
-                help=tr("Rounded Subtitle Background Help"),
-                disabled=rounded_background_disabled,
-                key="rounded_subtitle_background_checkbox",
-            )
-            params.rounded_subtitle_background = (
-                selected_rounded_subtitle_background
-                if subtitle_background_enabled
-                else False
-            )
-            if not subtitle_settings_disabled and subtitle_background_enabled:
+                with subtitle_bg_cols[0]:
+                    subtitle_background_enabled = st.checkbox(
+                        tr("Enable Subtitle Background"),
+                        key="subtitle_background_enabled_checkbox",
+                        disabled=subtitle_settings_disabled,
+                    )
                 _set_runtime_config(
                     "ui",
-                    "rounded_subtitle_background",
-                    selected_rounded_subtitle_background,
+                    "subtitle_background_enabled",
+                    subtitle_background_enabled,
                 )
+
+                # 背景颜色和圆角样式都从属于字幕背景开关。子控件始终保留在页面中，
+                # 父开关关闭时统一禁用，避免一个控件消失而另一个控件禁用造成布局跳动。
+                # 颜色值仍保存在 UI 配置中，重新启用背景后可以恢复用户之前的选择；
+                # 传给生成服务的参数则设为 False，确保关闭状态不会实际渲染背景。
+                saved_subtitle_background_color = config.ui.get(
+                    "subtitle_background_color",
+                    DEFAULT_SUBTITLE_SETTINGS["subtitle_background_color"],
+                )
+                st.session_state.setdefault(
+                    "subtitle_background_color_picker",
+                    saved_subtitle_background_color,
+                )
+                with subtitle_bg_cols[1]:
+                    selected_subtitle_background_color = st.color_picker(
+                        tr("Subtitle Background Color"),
+                        key="subtitle_background_color_picker",
+                        disabled=subtitle_settings_disabled
+                        or not subtitle_background_enabled,
+                    )
+                _set_runtime_config(
+                    "ui",
+                    "subtitle_background_color",
+                    selected_subtitle_background_color,
+                )
+                params.text_background_color = (
+                    selected_subtitle_background_color
+                    if subtitle_background_enabled
+                    else False
+                )
+
+                saved_rounded_subtitle_background = config.ui.get(
+                    "rounded_subtitle_background",
+                    DEFAULT_SUBTITLE_SETTINGS["rounded_subtitle_background"],
+                )
+                # 背景关闭时，圆角背景没有可渲染的底色。这里禁用控件但保留原配置，
+                # 用户下次重新开启字幕背景后，可以继续使用之前保存的圆角偏好。
+                rounded_background_disabled = (
+                    subtitle_settings_disabled or not subtitle_background_enabled
+                )
+                st.session_state.setdefault(
+                    "rounded_subtitle_background_checkbox",
+                    saved_rounded_subtitle_background,
+                )
+                selected_rounded_subtitle_background = st.checkbox(
+                    tr("Rounded Subtitle Background"),
+                    help=tr("Rounded Subtitle Background Help"),
+                    disabled=rounded_background_disabled,
+                    key="rounded_subtitle_background_checkbox",
+                )
+                params.rounded_subtitle_background = (
+                    selected_rounded_subtitle_background
+                    if subtitle_background_enabled
+                    else False
+                )
+                if not subtitle_settings_disabled and subtitle_background_enabled:
+                    _set_runtime_config(
+                        "ui",
+                        "rounded_subtitle_background",
+                        selected_rounded_subtitle_background,
+                    )
+
+                if st.button(
+                    tr("Restore Default Subtitle Settings"),
+                    key="restore_default_subtitle_settings",
+                    icon=":material/restart_alt:",
+                    on_click=reset_subtitle_settings,
+                    use_container_width=True,
+                ):
+                    st.toast(tr("Default Subtitle Settings Restored"))
 
             if video.subtitle_colors_are_indistinguishable(params):
                 # 同色配置仍然是合法的用户选择，因此只在字幕设置区域就近提示，
@@ -11003,15 +11303,6 @@ def _render_subtitle_settings(panel, params):
                 )
             ):
                 st.warning(tr("Subtitle Font Does Not Support Text"))
-
-            if st.button(
-                tr("Restore Default Subtitle Settings"),
-                key="restore_default_subtitle_settings",
-                icon=":material/restart_alt:",
-                on_click=reset_subtitle_settings,
-                use_container_width=True,
-            ):
-                st.toast(tr("Default Subtitle Settings Restored"))
 
 
 def _render_generation_controls(
@@ -12173,6 +12464,9 @@ def _select_voice_from_voices_page(tts_server: str, voice_name: str) -> None:
 
 def _render_application():
     """按固定顺序渲染侧边导航、顶部栏、弹窗与当前页面内容。"""
+    # 每轮开头重置「声音引擎」凭证控件登记：设置弹窗先于页面内容渲染，
+    # 页面（如 ElevenLabs 配乐）凭本轮登记判断能否安全渲染共享 Key 控件。
+    st.session_state["_voice_engine_rendered_keys"] = set()
     # 操作反馈先行弹出：上一轮记录的 flash 消息必须在任何页面内容之前
     # 显示，否则弹窗/页面渲染的耗时会让用户再次"看不到反馈"。
     _render_flash_message()

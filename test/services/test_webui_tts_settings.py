@@ -66,7 +66,7 @@ def test_all_tts_api_key_labels_include_an_official_configuration_link():
 
 
 def test_tts_provider_inputs_render_the_standardized_labels():
-    """实际切换每个 TTS Provider，确认输入框没有绕过统一后的翻译标签。"""
+    """实际切换每个配音引擎，确认设置分区输入框没有绕过统一后的翻译标签。"""
     test_ui = dict(
         config.ui,
         voice_mode="tts",
@@ -88,10 +88,15 @@ def test_tts_provider_inputs_render_the_standardized_labels():
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "zh"
         app.session_state["current_page"] = "create"
+        # R1 拆层后凭证输入迁入设置弹窗的「声音引擎」分区。
+        app.session_state["settings_dialog_open"] = True
+        app.session_state["settings_dialog_target_tab"] = "voice_engine"
         app.run()
 
         for provider, (widget_key, label_key) in TTS_PROVIDER_WIDGETS.items():
-            provider_select = _widget_by_key(app.selectbox, "tts_server_select")
+            provider_select = _widget_by_key(
+                app.selectbox, "voice_engine_provider_select"
+            )
             provider_select.set_value(provider).run()
 
             api_key_input = _widget_by_key(app.text_input, widget_key)
@@ -125,6 +130,9 @@ def test_voxcpm_settings_render_model_and_endpoint_fields():
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
         app.session_state["current_page"] = "create"
+        # R1 拆层：VoxCPM 的密钥/模型/地址迁入设置弹窗「声音引擎」分区。
+        app.session_state["settings_dialog_open"] = True
+        app.session_state["settings_dialog_target_tab"] = "voice_engine"
         app.run()
 
     api_key_input = _widget_by_key(app.text_input, "voxcpm_api_key_input")
@@ -134,6 +142,7 @@ def test_voxcpm_settings_render_model_and_endpoint_fields():
         _widget_by_key(app.text_input, "voxcpm_base_url_input").value
         == voice.VOXCPM_DEFAULT_BASE_URL
     )
+    # 语速控件留在创作流程的高级配音设置里：VoxCPM 不支持数字语速。
     speed_input = _widget_by_key(app.selectbox, "voice_rate_select")
     assert speed_input.disabled
     assert "does not support numeric speed" in speed_input.help
@@ -300,6 +309,9 @@ def test_minimax_shared_llm_key_is_not_duplicated_in_tts_config():
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "en"
         app.session_state["current_page"] = "create"
+        # MiniMax 站点/密钥配置迁入设置弹窗「声音引擎」分区。
+        app.session_state["settings_dialog_open"] = True
+        app.session_state["settings_dialog_target_tab"] = "voice_engine"
         app.run()
 
     api_key_input = _widget_by_key(app.text_input, "minimax_tts_api_key_input")
@@ -385,6 +397,9 @@ def test_minimax_voices_load_only_on_demand_and_sync_the_selected_voice():
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=30)
         app.session_state["ui_language"] = "zh"
         app.session_state["current_page"] = "create"
+        # 「获取音色」按钮随 MiniMax 配置迁入设置弹窗「声音引擎」分区。
+        app.session_state["settings_dialog_open"] = True
+        app.session_state["settings_dialog_target_tab"] = "voice_engine"
         app.run()
 
         # 普通页面 rerun 不能主动消耗 MiniMax API；只有点击按钮才查询。
@@ -413,4 +428,55 @@ def test_minimax_voices_load_only_on_demand_and_sync_the_selected_voice():
     assert get_catalog.call_count == 1
     assert not any(item.label == "MiniMax TTS Voice ID" for item in app.text_input)
     assert not any(item.label == "MiniMax Voice Catalog" for item in app.selectbox)
+    assert [str(item.value) for item in app.exception] == []
+
+
+def test_settings_tabs_host_their_own_controls():
+    """每个设置分区必须渲染自己的控件。
+
+    R1 拆层曾出现「标签写着声音引擎、内容是界面设置」的静默串页：位置解包与
+    标签顺序错位时控件依旧渲染，只断言控件存在的用例抓不到。这里按标签逐个
+    校验归属，防止回归。
+    """
+    translations = _load_translation("zh")
+
+    with (
+        patch.object(config, "ui", dict(config.ui, voice_mode="tts")),
+        patch.object(config, "save_config"),
+    ):
+        app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
+        app.session_state["ui_language"] = "zh"
+        app.session_state["current_page"] = "create"
+        app.session_state["settings_dialog_open"] = True
+        app.session_state["settings_dialog_target_tab"] = "voice_engine"
+        app.run()
+
+        voice_tab = next(
+            tab
+            for tab in app.tabs
+            if tab.label == translations["Voice Engine Tab"]
+        )
+        interface_tab = next(
+            tab
+            for tab in app.tabs
+            if tab.label == translations["Interface Settings Tab"]
+        )
+
+        # 声音引擎分区：承载配音凭证与引擎选择。
+        assert any(
+            widget.key.startswith("voice_engine_provider_select")
+            for widget in voice_tab.selectbox
+        )
+        assert not any(
+            widget.key.startswith("voice_engine_provider_select")
+            for widget in interface_tab.selectbox
+        )
+        # 界面设置分区：仍归属原有控件，确认没有被反向挤到别处。
+        assert any(
+            widget.key == "hide_log_checkbox" for widget in interface_tab.checkbox
+        )
+        assert not any(
+            widget.key == "hide_log_checkbox" for widget in voice_tab.checkbox
+        )
+
     assert [str(item.value) for item in app.exception] == []

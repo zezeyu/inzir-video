@@ -638,6 +638,21 @@
     "Quick Result Script Title": "Script for this video (auto-generated, edit and regenerate)",
     "Quick Result Redo": "Edit & redo",
     "Quick Result Refine": "Fine-tune mode",
-    "Quick Result Publish": "Publish"
+    "Quick Result Publish": "Publish",
+    "Voice Engine Tab": "Engine giọng nói",
+    "Voice Engine Settings Hint": "Khóa và mô hình của engine giọng nói được thiết lập một lần tại đây; khi làm video bạn chỉ cần chọn giọng.",
+    "Voice Engine Free Hint": "Engine hiện tại miễn phí và hoạt động mà không cần khóa.",
+    "Recommended Voice": "Giọng nói đề xuất",
+    "Recommended Voice Help": "Các giọng miễn phí phù hợp với ngôn ngữ của bạn; mở cài đặt giọng nói nâng cao để xem thêm.",
+    "Voice Advanced Settings": "Cài đặt giọng nói nâng cao",
+    "Current Voice Engine": "Engine giọng nói hiện tại: {engine}",
+    "Configure Voice Engine Button": "Thiết lập engine giọng nói",
+    "Voice Engine Key In Settings": "Khóa của engine giọng nói được quản lý trong tab «Engine giọng nói» của hộp thoại cài đặt.",
+    "Subtitle Style Preset": "Kiểu phụ đề",
+    "Subtitle Preset Custom": "Tùy chỉnh",
+    "Subtitle Preset Custom Hint": "Dùng giá trị hiện tại trong phần tùy chỉnh bên dưới; khi tạo video sẽ không bị ghi đè.",
+    "Custom Subtitle Settings": "Kiểu phụ đề tùy chỉnh",
+    "Subtitle Template White Outline": "Viền trắng",
+    "Subtitle Template Hot Quote": "Báo giá hot"
   }
 }

@@ -939,6 +939,21 @@
     "Quick Result Script Title": "Script for this video (auto-generated, edit and regenerate)",
     "Quick Result Redo": "Edit & redo",
     "Quick Result Refine": "Fine-tune mode",
-    "Quick Result Publish": "Publish"
+    "Quick Result Publish": "Publish",
+    "Voice Engine Tab": "Voice Engine",
+    "Voice Engine Settings Hint": "Set up voice engine keys and models once here; the creation flow only needs a voice pick.",
+    "Voice Engine Free Hint": "The current engine is free and works without any key.",
+    "Recommended Voice": "Recommended Voice",
+    "Recommended Voice Help": "Free voices picked for your language; open advanced voice settings for more.",
+    "Voice Advanced Settings": "Advanced Voice Settings",
+    "Current Voice Engine": "Current voice engine: {engine}",
+    "Configure Voice Engine Button": "Configure Voice Engine",
+    "Voice Engine Key In Settings": "Voice engine keys are managed in the Voice Engine tab of the settings dialog.",
+    "Subtitle Style Preset": "Subtitle Style",
+    "Subtitle Preset Custom": "Custom",
+    "Subtitle Preset Custom Hint": "Uses the current values in the custom section below; generation will not override them.",
+    "Custom Subtitle Settings": "Custom Subtitle Style",
+    "Subtitle Template White Outline": "White Outline",
+    "Subtitle Template Hot Quote": "Hot Quote"
   }
 }

@@ -638,6 +638,21 @@
     "Quick Result Script Title": "Script for this video (auto-generated, edit and regenerate)",
     "Quick Result Redo": "Edit & redo",
     "Quick Result Refine": "Fine-tune mode",
-    "Quick Result Publish": "Publish"
+    "Quick Result Publish": "Publish",
+    "Voice Engine Tab": "Голосовой движок",
+    "Voice Engine Settings Hint": "Ключи и модели голосового движка настраиваются здесь один раз; при создании видео нужно лишь выбрать голос.",
+    "Voice Engine Free Hint": "Текущий движок бесплатный и работает без каких-либо ключей.",
+    "Recommended Voice": "Рекомендуемый голос",
+    "Recommended Voice Help": "Бесплатные голоса для вашего языка; остальные — в расширенных настройках голоса.",
+    "Voice Advanced Settings": "Расширенные настройки голоса",
+    "Current Voice Engine": "Текущий голосовой движок: {engine}",
+    "Configure Voice Engine Button": "Настроить голосовой движок",
+    "Voice Engine Key In Settings": "Ключи голосового движка настраиваются во вкладке «Голосовой движок» окна настроек.",
+    "Subtitle Style Preset": "Стиль субтитров",
+    "Subtitle Preset Custom": "Свои настройки",
+    "Subtitle Preset Custom Hint": "Используются текущие значения из раздела своих настроек; при генерации они не переопределяются.",
+    "Custom Subtitle Settings": "Свой стиль субтитров",
+    "Subtitle Template White Outline": "Белая обводка",
+    "Subtitle Template Hot Quote": "Горячая цена"
   }
 }

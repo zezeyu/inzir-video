@@ -176,6 +176,24 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "stroke_width": 5,
         },
     ),
+    "white_outline": SubtitleTemplate(
+        # 白描边：深色粗字 + 纯白描边，无底色，任何画面上都清晰可读
+        id="white_outline",
+        name_key="Subtitle Template White Outline",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiBold.ttc",
+            "subtitle_position": "bottom",
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "none",
+            "text_fore_color": "#17233B",
+            "font_size": 46,
+            "stroke_color": "#FFFFFF",
+            "stroke_width": 3.0,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+        },
+    ),
 }
 
 VOICE_TEMPLATES: dict[str, VoiceTemplate] = {

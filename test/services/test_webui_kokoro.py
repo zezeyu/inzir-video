@@ -22,6 +22,9 @@ def ui(monkeypatch):
     page = AppTest.from_file(str(Path(__file__).parents[2] / "webui/Main.py"), default_timeout=30)
     page.session_state["ui_language"] = "zh"
     page.session_state["current_page"] = "create"
+    # R1 拆层：Kokoro 的地址/密钥/音色配置迁入设置弹窗「声音引擎」分区。
+    page.session_state["settings_dialog_open"] = True
+    page.session_state["settings_dialog_target_tab"] = "voice_engine"
     return page
 
 

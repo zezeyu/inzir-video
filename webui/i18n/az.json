@@ -638,6 +638,21 @@
     "Quick Result Script Title": "Script for this video (auto-generated, edit and regenerate)",
     "Quick Result Redo": "Edit & redo",
     "Quick Result Refine": "Fine-tune mode",
-    "Quick Result Publish": "Publish"
+    "Quick Result Publish": "Publish",
+    "Voice Engine Tab": "Səs mühərriki",
+    "Voice Engine Settings Hint": "Səs mühərrikünün açar və modelləri burada bir dəfə tənzimlənir; video yaradarken yalnız səs seçilir.",
+    "Voice Engine Free Hint": "Hazırki mühərrik pulsuzdur və heç bir açar tələb etmir.",
+    "Recommended Voice": "Tövsiyə olunan səs",
+    "Recommended Voice Help": "İnterfeys dilinə görə seçilmiş pulsuz səslər; daha çox üçün qabaqcıl səs tənzimləmələrini açın.",
+    "Voice Advanced Settings": "Qabaqcıl səs tənzimləmələri",
+    "Current Voice Engine": "Hazırki səs mühərriki: {engine}",
+    "Configure Voice Engine Button": "Səs mühərrikini tənzimlə",
+    "Voice Engine Key In Settings": "Səs mühərrikinin açarları tənzimləmə pəncərəsinin «Səs mühərriki» bölməsində idarə olunur.",
+    "Subtitle Style Preset": "Altyazı üslubu",
+    "Subtitle Preset Custom": "Fərdi",
+    "Subtitle Preset Custom Hint": "Aşağıdakı fərdi bölmənin hazırkı tənzimləmələri istifadə olunur; yaradılış zamanı şablon tərəfindən dəyişdirilmir.",
+    "Custom Subtitle Settings": "Fərdi altyazı üslubu",
+    "Subtitle Template White Outline": "Ağ kontur",
+    "Subtitle Template Hot Quote": "Aktual təklif"
   }
 }

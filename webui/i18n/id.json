@@ -638,6 +638,21 @@
     "Quick Result Script Title": "Script for this video (auto-generated, edit and regenerate)",
     "Quick Result Redo": "Edit & redo",
     "Quick Result Refine": "Fine-tune mode",
-    "Quick Result Publish": "Publish"
+    "Quick Result Publish": "Publish",
+    "Voice Engine Tab": "Mesin suara",
+    "Voice Engine Settings Hint": "Kunci dan model mesin suara diatur sekali di sini; saat membuat video Anda hanya perlu memilih suara.",
+    "Voice Engine Free Hint": "Mesin saat ini gratis dan berfungsi tanpa kunci apa pun.",
+    "Recommended Voice": "Suara yang direkomendasikan",
+    "Recommended Voice Help": "Suara gratis sesuai bahasa Anda; buka pengaturan suara lanjutan untuk lainnya.",
+    "Voice Advanced Settings": "Pengaturan suara lanjutan",
+    "Current Voice Engine": "Mesin suara saat ini: {engine}",
+    "Configure Voice Engine Button": "Atur mesin suara",
+    "Voice Engine Key In Settings": "Kunci mesin suara dikelola di tab «Mesin suara» pada dialog pengaturan.",
+    "Subtitle Style Preset": "Gaya subtitel",
+    "Subtitle Preset Custom": "Kustom",
+    "Subtitle Preset Custom Hint": "Memakai nilai saat ini di bagian kustom; pembuatan video tidak akan menimpanya.",
+    "Custom Subtitle Settings": "Gaya subtitel kustom",
+    "Subtitle Template White Outline": "Garis putih",
+    "Subtitle Template Hot Quote": "Penawaran panas"
   }
 }
