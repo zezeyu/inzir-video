@@ -16,6 +16,13 @@
 
 产品范围见 [v1.0 产品需求](docs/PRODUCT_REQUIREMENTS_V1.md)，技术边界见 [系统架构](docs/ARCHITECTURE.md)，第三方审计见 [第三方与许可证清单](docs/THIRD_PARTY_AUDIT.md)。执行项见 [实施计划](docs/IMPLEMENTATION_PLAN.md)，开发进展统一记录在 [开发日志](docs/DEVELOPMENT_LOG.md)，需要产品负责人配合的事项记录在 [待配合清单](docs/REQUIRED_INPUTS.md)。文案与视频片段匹配的交互设计见 [产品方案](docs/文案与视频片段匹配产品方案.md)。
 
+UI 设计规范见 [DESIGN_DESKTOP_UI.md](docs/DESIGN_DESKTOP_UI.md)。**已完成重点**：
+- 2026-10-05：P1「一句话出片」快速通道上线，含阶段化进度、结果闭环、
+  CSS 设计令牌化与响应式断点；
+- 2026-10-05：精细模式简化方案已定（五步 → 两步），待实施。
+
+跨智能体交接必读：[docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md)。
+
 ## 本地启动
 
 首次运行需要安装 [uv](https://docs.astral.sh/uv/)，然后在项目根目录安装锁定依赖：

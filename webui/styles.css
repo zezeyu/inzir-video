@@ -504,7 +504,53 @@ div[class*="st-key-task_row_"] button[kind="secondary"] p {
    引知智影 C 端产品主题（2026-09-26 设计规范）
    目标：普通商家一看就会。亮色暖调、大圆角卡片、柔和阴影、留白。
    规范文档：docs/DESIGN_DESKTOP_UI.md
+   ------------------------------------------------------------
+   2026-10-05 设计令牌层：全站唯一样式事实来源。
+   新增样式一律引用 var(--inz-*)，禁止裸值；历史规则中的裸值由
+   文件末尾「全局视觉统一层」收口对齐。
    ============================================================ */
+
+:root {
+    /* 品牌色阶 */
+    --inz-primary: #2563EB;          /* 主色 */
+    --inz-primary-deep: #1D4FD7;      /* 悬浮/强调 */
+    --inz-primary-soft: #EAF1FF;      /* 浅底 */
+    --inz-primary-border: #B9D0FA;    /* 浅描边 */
+
+    /* 中性色阶（正文四级） */
+    --inz-ink: #1E2430;               /* 标题/重要正文 */
+    --inz-ink-2: #4B5563;             /* 次级正文 */
+    --inz-ink-3: #6B7280;             /* 辅助说明 */
+    --inz-ink-4: #9AA3B2;             /* 占位/弱化 */
+
+    /* 面与边框 */
+    --inz-bg: #F4F6FB;                /* 页面背景 */
+    --inz-surface: #FFFFFF;           /* 卡片面 */
+    --inz-surface-2: #F6F8FC;         /* 次级面（进度条底等） */
+    --inz-border: #E8ECF4;            /* 常规描边（统一 EDEFF5/E4E9F4） */
+
+    /* 状态色 */
+    --inz-ok: #2E9E5B;
+    --inz-ok-soft: #E7F6EC;
+    --inz-warn: #D9822B;
+
+    /* 圆角（全站五档 + 药丸） */
+    --inz-r-xs: 8px;
+    --inz-r-sm: 12px;
+    --inz-r-md: 16px;
+    --inz-r-lg: 20px;
+    --inz-r-xl: 24px;
+    --inz-r-pill: 999px;
+
+    /* 阴影（三档） */
+    --inz-shadow-sm: 0 6px 24px rgba(35, 55, 110, .07);
+    --inz-shadow-md: 0 12px 32px rgba(35, 55, 110, .13);
+    --inz-shadow-lg: 0 12px 32px rgba(35, 55, 110, .16);
+
+    /* 动效 */
+    --inz-ease: cubic-bezier(.4, 0, .2, 1);
+    --inz-dur: .2s;
+}
 
 .stApp {
     background: #F4F6FB !important;
@@ -1222,4 +1268,195 @@ div[data-baseweb="modal"] div[data-testid="stHorizontalBlock"] .stButton > butto
 @media (prefers-reduced-motion: reduce) {
     .inzir-stage.is-active .inzir-stage-dot { animation: none; }
     .inzir-stagebar-fill { transition: none; }
+}
+
+/* ============================================================
+   2026-10-05 全局视觉统一层（设计令牌落地 + 排版层次 + 响应式）
+   原则：历史规则保持不动，本层做一致性收口——所有裸值统一到
+   :root 令牌；新增响应式规则保证桌面/移动双端展示。
+   ============================================================ */
+
+/* ---------- 1. 页面骨架：宽屏居中收束，营造留白呼吸感 ---------- */
+div[data-testid="stMainBlockContainer"] {
+    max-width: 1180px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: clamp(1rem, 2.5vw, 2rem);
+    padding-right: clamp(1rem, 2.5vw, 2rem);
+}
+
+/* ---------- 2. 排版层次：标题收紧字距，正文行高统一 ---------- */
+.inzir-page-head h1,
+h1 {
+    letter-spacing: -0.4px !important;
+    font-weight: 700 !important;
+}
+h2 { letter-spacing: -0.2px !important; }
+.stApp p,
+.stApp [data-testid="stMarkdownContainer"] p {
+    line-height: 1.65;
+}
+.stApp [data-testid="stCaptionContainer"] {
+    font-size: 0.85rem !important;
+    color: var(--inz-ink-3) !important;
+}
+/* 界面用语规范（DESIGN_DESKTOP_UI.md）：弱化文字统一三级灰 */
+.inzir-muted { color: var(--inz-ink-3) !important; }
+
+/* ---------- 3. 组件一致性收口 ---------- */
+
+/* 卡片族：描边、圆角、阴影、悬浮过渡统一 */
+.inzir-card,
+div[class*="st-key-create_step_card_"],
+div[class*="st-key-media_card_"],
+.inzir-quick-card {
+    border-color: var(--inz-border) !important;
+    transition: box-shadow var(--inz-dur) var(--inz-ease),
+        transform var(--inz-dur) var(--inz-ease) !important;
+}
+.inzir-hero { border-radius: var(--inz-r-xl); }
+
+/* 标签族：成功/信息态统一令牌 */
+.inzir-tag-ok {
+    background: var(--inz-ok-soft);
+    color: var(--inz-ok);
+}
+.inzir-tag-info {
+    background: var(--inz-primary-soft);
+    color: var(--inz-primary);
+}
+
+/* 快速通道卡：配色与描边对齐令牌（原 #F0F5FF/#D8E5FB 收口） */
+.inzir-quick-card {
+    border-color: var(--inz-primary-border) !important;
+    box-shadow: var(--inz-shadow-sm) !important;
+    border-radius: var(--inz-r-lg) !important;
+}
+.inzir-quick-tag {
+    background: var(--inz-primary-soft);
+    border-color: var(--inz-primary-border);
+    color: var(--inz-primary);
+}
+
+/* 阶段条/步骤条：面与描边对齐令牌 */
+.inzir-stagebar {
+    background: var(--inz-surface-2);
+    border-color: var(--inz-border);
+    border-radius: var(--inz-r-md);
+}
+.inzir-stagebar-track { background: var(--inz-border); }
+.inzir-stagebar-fill,
+.inzir-stage.is-active .inzir-stage-dot,
+.inzir-step.is-active .inzir-step-num { background: var(--inz-primary); }
+.inzir-stage.is-active {
+    border-color: var(--inz-primary-border);
+    background: var(--inz-primary-soft);
+    color: var(--inz-primary);
+}
+.inzir-step:not(:first-child)::before { background: var(--inz-border); }
+
+/* 交互反馈：键盘可达性焦点环（桌面 Tab / 移动端辅助技术） */
+.stButton > button:focus-visible,
+[data-testid="stTextInput"] input:focus-visible,
+[data-testid="stTextArea"] textarea:focus-visible {
+    outline: 2px solid var(--inz-primary) !important;
+    outline-offset: 2px !important;
+}
+
+/* 表格/数据行圆角与描边统一（设置页、任务管理） */
+[data-testid="stDataFrame"] { border-radius: var(--inz-r-md) !important; }
+
+/* 主按钮按压反馈 */
+.stButton > button[kind="primary"]:active {
+    transform: translateY(0) scale(.985);
+}
+
+/* 分隔线：弱化为统一浅灰，不抢层级 */
+.inzir-quick-divider { color: var(--inz-ink-4); }
+.inzir-quick-divider::before,
+.inzir-quick-divider::after { border-top-color: var(--inz-border); }
+
+/* ---------- 4. 响应式：移动端（≤768px） ---------- */
+@media (max-width: 768px) {
+    /* 主容器：小屏去掉宽屏留白，交给系统边距 */
+    div[data-testid="stMainBlockContainer"] {
+        padding-left: 0.9rem;
+        padding-right: 0.9rem;
+    }
+
+    /* 页头与 hero 缩放 */
+    .inzir-page-head h1 { font-size: 1.45rem !important; }
+    .inzir-page-head p { font-size: 0.92rem !important; margin-bottom: 12px !important; }
+    .inzir-hero {
+        padding: 24px 22px !important;
+        border-radius: var(--inz-r-lg);
+    }
+    .inzir-hero h1 { font-size: 1.6rem !important; }
+
+    /* 卡片族内边距收紧 */
+    .inzir-card,
+    div[class*="st-key-create_step_card_"] {
+        padding: 16px 16px !important;
+        border-radius: var(--inz-r-lg) !important;
+    }
+    div[class*="st-key-media_card_"] { padding: 10px 10px 12px !important; }
+    .inzir-quick-card { padding: 14px 14px 4px !important; }
+    .inzir-store-card { padding: 14px 15px !important; }
+
+    /* 五步路线条：五格等分一屏内放下 */
+    .inzir-stepbar { margin: 6px 0 16px; padding: 0 2px; }
+    .inzir-step { gap: 5px; }
+    .inzir-step-num {
+        width: 26px;
+        height: 26px;
+        font-size: 12px;
+    }
+    .inzir-step:not(:first-child)::before { top: 12px; }
+    .inzir-step-label { font-size: 11px; }
+
+    /* 阶段进度条：允许双列换行（已有 flex-wrap，确保字号可读） */
+    .inzir-stage { flex: 1 1 44%; font-size: 11px; padding: 6px 8px; }
+    .inzir-stagebar { padding: 12px 12px 10px; }
+
+    /* 自动决策标签行确保换行不溢出 */
+    .inzir-quick-decision { gap: 6px; }
+    .inzir-quick-tag { padding: 3px 10px; font-size: 11.5px; }
+
+    /* 弹窗占满可视宽度 */
+    div[data-testid="stDialog"] [role="dialog"],
+    div[data-baseweb="modal"] [role="dialog"] {
+        width: 94vw !important;
+        max-width: 94vw !important;
+        margin: 3vw !important;
+    }
+
+    /* 做视频页设置栅格：单列堆叠（覆盖 701~1500px 的 2×2 布局） */
+    div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"] {
+        flex: 1 1 100% !important;
+        width: 100% !important;
+        min-width: 100% !important;
+    }
+
+    /* 横排按钮组换行，避免挤压变形 */
+    div[data-testid="stMainBlockContainer"]
+        div[data-testid="stHorizontalBlock"].stButton {
+        flex-wrap: wrap;
+    }
+}
+
+/* 超窄屏（≤480px）：进一步收紧 */
+@media (max-width: 480px) {
+    .inzir-step-label { font-size: 10px; }
+    .inzir-stage { flex: 1 1 100%; }
+    .inzir-hero { padding: 20px 16px !important; }
+}
+
+/* ---------- 5. 暗色系统偏好下的品牌区兜底（沿用既有规则，令牌化） ---------- */
+@media (prefers-color-scheme: dark) {
+    :root {
+        --inz-bg: #F4F6FB; /* 产品锁亮色，暗色偏好不改主面板，仅兜底局部 */
+    }
 }
