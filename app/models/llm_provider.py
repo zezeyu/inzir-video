@@ -203,31 +203,15 @@ LLM_PROVIDER_REGISTRY = (
                 endpoint_id="china",
                 default_label="China",
                 base_url="https://api.moonshot.cn/v1",
-                api_key_url=(
-                    "https://platform.kimi.com?"
-                    "track_id=track-2f5441d6ffd84c509dd079d78e9db5dc&"
-                    "aff=moneyprinterturbo"
-                ),
-                model_docs_url=(
-                    "https://platform.kimi.com/docs/models?"
-                    "track_id=track-2f5441d6ffd84c509dd079d78e9db5dc&"
-                    "aff=moneyprinterturbo"
-                ),
+                api_key_url="https://platform.kimi.com",
+                model_docs_url="https://platform.kimi.com/docs/models",
             ),
             LLMProviderEndpoint(
                 endpoint_id="global",
                 default_label="Global",
                 base_url="https://api.moonshot.ai/v1",
-                api_key_url=(
-                    "https://platform.kimi.ai?"
-                    "track_id=track-f6b0a640d35c41deb03b247242a1058c&"
-                    "aff=moneyprinterturbo"
-                ),
-                model_docs_url=(
-                    "https://platform.kimi.ai/docs/models?"
-                    "track_id=track-f6b0a640d35c41deb03b247242a1058c&"
-                    "aff=moneyprinterturbo"
-                ),
+                api_key_url="https://platform.kimi.ai",
+                model_docs_url="https://platform.kimi.ai/docs/models",
             ),
         ),
         default_service_endpoint_id="china",
@@ -288,9 +272,7 @@ LLM_PROVIDER_REGISTRY = (
         "volcengine",
         "ByteDance VolcEngine Ark",
         api_key_url=(
-            "https://www.volcengine.com/activity/ai618?utm_campaign=hw&"
-            "utm_content=hw&utm_medium=devrel_tool_web&utm_source=OWO&"
-            "utm_term=MoneyPrinterTurbo"
+            "https://console.volcengine.com/ark/region:ark+cn-beijing/apikey"
         ),
         default_model="doubao-seed-2-1-turbo-260628",
         default_base_url="https://ark.cn-beijing.volces.com/api/v3",
@@ -315,14 +297,14 @@ LLM_PROVIDER_REGISTRY = (
         api_key_url=(
             "https://platform.xiaomimimo.com/docs/zh-CN/quick-start/first-api-call"
         ),
-        default_model="mimo-v2.5-pro",
+        default_model="mimo-v2.6-pro",
         default_base_url="https://api.xiaomimimo.com/v1",
     ),
     # 聚合与统一接入平台
     LLMProviderSpec(
         "shengsuanyun",
         "Shengsuan Cloud",
-        api_key_url="https://www.shengsuanyun.com/?from=CH_XUQ4OTSK",
+        api_key_url="https://www.shengsuanyun.com/",
         default_model="deepseek/deepseek-v4-flash",
         default_base_url="https://router.shengsuanyun.com/api/v1",
     ),
@@ -332,7 +314,7 @@ LLM_PROVIDER_REGISTRY = (
     LLMProviderSpec(
         "apimart",
         "APIMart",
-        api_key_url="https://go.apimart.ai/gh-moneyprinterturbo",
+        api_key_url="https://apimart.ai/",
         default_model="gpt-5.6-terra",
         default_base_url="https://api.apimart.ai/v1",
     ),
@@ -404,10 +386,7 @@ LLM_PROVIDER_REGISTRY = (
     LLMProviderSpec(
         "fluxionai",
         "Fluxion AI",
-        api_key_url=(
-            "https://fluxionai.space/register?source=github"
-            "&campaign=moneyprinterturbo&promo=MONEYPRINTERTURBO"
-        ),
+        api_key_url="https://fluxionai.space/register",
         default_model="gpt-5.5",
         default_base_url="https://fluxionai.space/v1",
         model_docs_url="https://fluxionai.space/model-plaza",

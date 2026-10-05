@@ -125,14 +125,12 @@ def test_fluxionai_http_errors_are_not_successful_text(status):
 
 
 def test_fluxionai_registry_metadata():
-    """锁定默认模型、协议、推广参数和模型链接，避免不同入口的信息不一致。"""
+    """锁定默认模型、协议、官方链接和模型链接，避免不同入口的信息不一致。"""
     provider = get_llm_provider("fluxionai")
     assert provider.default_model == "gpt-5.5"
     assert provider.default_base_url == "https://fluxionai.space/v1"
     assert provider.adapter == "openai_compatible"
     assert provider.requires_api_key
-    assert (
-        provider.api_key_url
-        == "https://fluxionai.space/register?source=github&campaign=moneyprinterturbo&promo=MONEYPRINTERTURBO"
-    )
+    # 注册链接使用无推广参数的官方地址（tracking 参数已清理）。
+    assert provider.api_key_url == "https://fluxionai.space/register"
     assert provider.model_docs_url == "https://fluxionai.space/model-plaza"

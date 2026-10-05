@@ -1,4 +1,11 @@
-"""检查 MoneyPrinterTurbo 是否存在可用的新正式版本。"""
+"""检查是否存在可用的新正式版本。
+
+注意：下面两个常量仍指向上游开源项目（MoneyPrinterTurbo）的 GitHub Release。
+引知智影是自有商业产品，默认**不向终端用户展示**上游更新入口（见
+``config.show_upstream_updates``，默认 False，WebUI 在关闭时不会发起任何检查
+请求）。等我们自己的更新发布流程上线后，把这两个常量指向自建接口与发布页即可，
+``AsyncUpdateChecker`` 与 WebUI 逻辑无需改动。
+"""
 
 import threading
 import time
@@ -11,6 +18,9 @@ from loguru import logger
 from packaging.version import InvalidVersion, Version
 
 
+# 上游开源项目的发布源（仅在 config.show_upstream_updates 打开时才会被访问）。
+# 自有发布流程上线后替换为自建地址；替换前不要打开该开关，否则会把用户引导到
+# 上游仓库。
 LATEST_RELEASE_API_URL: Final = (
     "https://api.github.com/repos/harry0703/MoneyPrinterTurbo/releases/latest"
 )
