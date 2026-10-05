@@ -683,6 +683,7 @@
     "Packaging Section": "Habillage visuel",
     "Packaging Section Help": "Un clic applique le rendu complet : rythme de montage, style de sous-titres, transitions et musique.",
     "Packaging Auto": "Correspondance intelligente",
+    "Packaging Auto Matched": "Sélection automatique selon votre contenu : {template}",
     "Packaging Marketing": "Promo produit",
     "Packaging Marketing Desc": "Gros sous-titres, coupes rapides, musique rythmée.",
     "Packaging Tech": "Tech",

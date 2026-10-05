@@ -693,11 +693,18 @@ def test_completed_task_actions_redo_resubmits_with_edited_script():
         submitted["script"] = script
         return "redo-task-id", []
 
+    decision_calls = {}
+
+    def fake_decision(subject_override=None, script_override=""):
+        decision_calls["subject"] = subject_override
+        decision_calls["script"] = script_override
+        return {"video_source": "local"}
+
     namespace = {
         "st": fake_st,
         "tr": lambda key: key,
         "utils": utils,
-        "_quick_mode_decision": lambda: {"video_source": "local"},
+        "_quick_mode_decision": fake_decision,
         "_submit_quick_generation": fake_submit,
         "_toast_quick_submission_feedback": lambda: None,
     }
@@ -711,3 +718,6 @@ def test_completed_task_actions_redo_resubmits_with_edited_script():
     assert submitted["script"] == "改过的逐字稿"
     assert submitted["subject"] == "拖车救援宣传"
     assert fake_st.session_state.get("last_generation_mode") == "quick"
+    # R3 决策源贯通：重做决策随本任务的主题与修改后文案走
+    assert decision_calls["subject"] == "拖车救援宣传"
+    assert decision_calls["script"] == "改过的逐字稿"

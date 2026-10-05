@@ -675,6 +675,32 @@ def _build_uploaded_file_path(uploaded_file, target_dir, allowed_extensions, pre
     return file_path
 
 
+# 创作风格预设：style_id → 画幅/转场/节奏联动值。定义必须早于
+# _initialize_session_state（模块顶层即调用），否则初值读取会 NameError。
+CREATION_STYLE_PRESETS = {
+    "professional": {
+        "transition": VideoTransitionMode.fade_in.value,
+        "aspect": VideoAspect.portrait.value,
+        "clip_duration": 4,
+    },
+    "energetic": {
+        "transition": VideoTransitionMode.shuffle.value,
+        "aspect": VideoAspect.portrait.value,
+        "clip_duration": 2,
+    },
+    "warm": {
+        "transition": VideoTransitionMode.fade_in.value,
+        "aspect": VideoAspect.portrait.value,
+        "clip_duration": 5,
+    },
+    "cinematic": {
+        "transition": VideoTransitionMode.zoom_in.value,
+        "aspect": VideoAspect.landscape.value,
+        "clip_duration": 5,
+    },
+}
+
+
 def _initialize_session_state():
     """集中初始化跨 rerun 保留的页面状态。"""
     saved_ui_language = config.ui.get("language", "")
@@ -690,7 +716,11 @@ def _initialize_session_state():
         "video_script": "",
         "video_terms": "",
         "industry_template": "general",
-        "creation_style": "professional",
+        # R3 默认值贯通：风格初值读上次保存值；没有历史选择时由
+        # _seed_fine_mode_defaults 按主题自动推断（见 Step A 渲染）。
+        "creation_style": _saved_ui_choice(
+            "creation_style", list(CREATION_STYLE_PRESETS), "professional"
+        ),
         "create_step": 1,
         "selected_merchant_profile_id": NO_MERCHANT_PROFILE_ID,
         "merchant_profile_selection_pending": "",
@@ -1793,6 +1823,16 @@ def _apply_restored_params(params):
     creation_style = str(params.get("creation_style") or "").strip()
     if creation_style in CREATION_STYLE_PRESETS:
         st.session_state["creation_style"] = creation_style
+    # R3：恢复即用户上次的选择——种子里风格/画幅标记为 manual，随后编辑
+    # 主题不会把恢复值冲掉；包装模板一并恢复，画廊卡片正确亮起。
+    st.session_state["fine_defaults_seed"] = {
+        "subject": str(params.get("video_subject") or "").strip(),
+        "style": "manual",
+        "aspect": "manual",
+    }
+    packaging_template = str(params.get("packaging_template") or "").strip()
+    if packaging_templates.is_valid_packaging_id(packaging_template):
+        st.session_state["packaging_template"] = packaging_template
     subtitle_template = str(params.get("subtitle_template") or "").strip()
     if subtitle_template in output_templates.SUBTITLE_TEMPLATES:
         _set_stable_widget_value("subtitle_template", subtitle_template)
@@ -3561,8 +3601,13 @@ def _render_completed_task_actions(task_id, task):
                 use_container_width=True,
                 icon=":material/replay:",
             ):
-                decision = _quick_mode_decision()
+                # R3 决策源贯通：重做决策随本任务的主题与修改后文案走，
+                # 与快速通道共用同一决策入口，不再读一键输入框的旧主题。
                 redo_subject = subject or edited_script.strip().splitlines()[0][:60]
+                decision = _quick_mode_decision(
+                    subject_override=redo_subject,
+                    script_override=edited_script.strip(),
+                )
                 new_task_id, blockers = _submit_quick_generation(
                     redo_subject, decision, script=edited_script.strip()
                 )
@@ -7038,33 +7083,13 @@ INDUSTRY_TEMPLATE_PROMPTS = {
     "knowledge": "用通俗语言解释一个核心知识点，先给结论，再给依据和应用建议。",
 }
 
-CREATION_STYLE_PRESETS = {
-    "professional": {
-        "transition": VideoTransitionMode.fade_in.value,
-        "aspect": VideoAspect.portrait.value,
-        "clip_duration": 4,
-    },
-    "energetic": {
-        "transition": VideoTransitionMode.shuffle.value,
-        "aspect": VideoAspect.portrait.value,
-        "clip_duration": 2,
-    },
-    "warm": {
-        "transition": VideoTransitionMode.fade_in.value,
-        "aspect": VideoAspect.portrait.value,
-        "clip_duration": 5,
-    },
-    "cinematic": {
-        "transition": VideoTransitionMode.zoom_in.value,
-        "aspect": VideoAspect.landscape.value,
-        "clip_duration": 5,
-    },
-}
 
+def _write_creation_style_presets(style_id: str):
+    """把风格推荐值写入专业控件（画幅/转场/节奏联动），不标记用户选择。
 
-def _apply_creation_style():
-    """把风格推荐值写入现有专业控件，底层仍只使用 VideoParams。"""
-    style_id = st.session_state.get("creation_style", "professional")
+    供两条路径共用：用户手动切风格（_apply_creation_style）与 R3 自动
+    种默认值（_seed_fine_mode_defaults）。程序化写入不触发控件回调。
+    """
     preset = CREATION_STYLE_PRESETS.get(
         style_id, CREATION_STYLE_PRESETS["professional"]
     )
@@ -7080,6 +7105,91 @@ def _apply_creation_style():
     st.session_state[f"video_clip_duration_select_{language}"] = preset[
         "clip_duration"
     ]
+
+
+def _apply_creation_style():
+    """用户手动切换风格：联动推荐值、记住选择并停止自动推断接管。"""
+    style_id = st.session_state.get("creation_style", "professional")
+    _write_creation_style_presets(style_id)
+    # 跨会话记住上次选择：有保存值后 _seed_fine_mode_defaults 不再覆盖。
+    _set_runtime_config("ui", "creation_style", style_id)
+    seed = st.session_state.get("fine_defaults_seed")
+    if isinstance(seed, dict):
+        seed["style"] = "manual"
+        st.session_state["fine_defaults_seed"] = seed
+    else:
+        st.session_state["fine_defaults_seed"] = {"style": "manual"}
+
+
+def _mark_fine_aspect_manual():
+    """用户手动改画幅后，主题变化不再自动建议横竖屏。"""
+    seed = st.session_state.get("fine_defaults_seed")
+    if isinstance(seed, dict):
+        seed["aspect"] = "manual"
+        st.session_state["fine_defaults_seed"] = seed
+    else:
+        st.session_state["fine_defaults_seed"] = {"aspect": "manual"}
+
+
+def _seed_fine_aspect_hint(subject: str):
+    """主题带平台/横竖屏信号时建议画幅；coverr 素材库保持横屏默认。"""
+    hint = quick_publish.detect_aspect_hint(subject)
+    if not hint:
+        return
+    value = (
+        VideoAspect.landscape.value
+        if hint == "landscape"
+        else VideoAspect.portrait.value
+    )
+    source = str(
+        st.session_state.get(
+            localized_widget_key("video_source_select"),
+            config.app.get("video_source", "pexels"),
+        )
+    )
+    # Coverr 库 99% 是 16:9 横屏，竖屏建议会让画面被大量黑边包围。
+    if source == "coverr" and value == VideoAspect.portrait.value:
+        return
+    st.session_state[localized_widget_key(f"video_aspect_for_{source}")] = value
+
+
+def _seed_fine_mode_defaults():
+    """R3 默认值贯通：精细模式初值来自自动决策，用户选择优先。
+
+    主题变化（text_area 失焦提交，不是每次按键）时重新种一次：
+    - 风格 chips 初值 = 风格推断结果；用户手动选过（本会话 on_change 标记
+      或 ui.creation_style 历史保存值）永不覆盖；
+    - 画幅初值随主题的平台/横竖屏信号；用户手动改过画幅后不再接管；
+    - 画面包装保持 auto 哨兵，画廊会展示 auto 实际命中的模板。
+
+    风格 preset 联动（转场/节奏/画幅）**只在用户手动切风格时发生**：
+    自动种子绝不写这些专业控件——用户保存过的设置（video_clip_duration、
+    video_aspect_* 等）必须原样幸存；停在与默认值上的项由智能包装在
+    提交期用「默认值哨兵」接管，两条链路互不打架。主题为空时不做
+    任何决策（没有内容可推断），控件保持各自默认值与历史选择。
+    """
+    subject = str(st.session_state.get("video_subject") or "").strip()
+    if not subject:
+        return
+    seed = st.session_state.get("fine_defaults_seed")
+    if isinstance(seed, dict) and seed.get("subject") == subject:
+        return
+    previous = seed if isinstance(seed, dict) else {}
+    style_manual = previous.get("style") == "manual" or (
+        str(config.ui.get("creation_style") or "").strip() in CREATION_STYLE_PRESETS
+    )
+    if not style_manual:
+        style_id = _infer_quick_creation_style(subject)
+        if style_id in CREATION_STYLE_PRESETS:
+            st.session_state["creation_style"] = style_id
+    aspect_manual = previous.get("aspect") == "manual"
+    if not aspect_manual:
+        _seed_fine_aspect_hint(subject)
+    st.session_state["fine_defaults_seed"] = {
+        "subject": subject,
+        "style": "manual" if style_manual else "inferred",
+        "aspect": "manual" if aspect_manual else "inferred",
+    }
 
 
 def _render_industry_template_step():
@@ -7289,6 +7399,24 @@ def _render_packaging_gallery():
     if current != packaging_templates.PACKAGING_ID_AUTO:
         preset = packaging_templates.PACKAGING_TEMPLATES[current]
         st.caption(tr(preset.desc_key))
+    else:
+        # R3：auto 不是黑盒——展示按当前主题/文案实际会命中的模板，
+        # 用户在精细模式里也能预判一键包装的选择。内容为空时不显示，
+        # 避免给空主题挂一条无意义的推荐。
+        subject = str(st.session_state.get("video_subject") or "").strip()
+        script = str(st.session_state.get("video_script") or "").strip()
+        if subject or script:
+            recommended = packaging_templates.recommend_packaging_template(
+                script=script, subject=subject
+            )
+            recommended_preset = packaging_templates.get_packaging_template(
+                recommended
+            )
+            st.caption(
+                tr("Packaging Auto Matched").format(
+                    template=tr(recommended_preset.name_key)
+                )
+            )
 
 
 def _select_subtitle_template(template_id: str):
@@ -7656,7 +7784,7 @@ def _quick_packaging_voice(packaging_id: str) -> str:
     return output_templates.get_voice_template(preset.voice_template).voice_name
 
 
-def _quick_mode_decision():
+def _quick_mode_decision(subject_override=None, script_override=""):
     """计算快速通道的自动决策（行业、风格、包装、声音、画幅、素材来源）。
 
     行业/风格关键词与已保存默认值全部离线可得；风格的主题精判与画幅的
@@ -7665,6 +7793,10 @@ def _quick_mode_decision():
     「换一批」通过会话里的轮换序号在同一组候选之间轮转：序号为 0 时
     全部取自动推断的首选，点击一次才偏离首选，且轮转范围始终是合理
     候选（风格四选一、包装七选一、已配置的免费库存源）。
+
+    R3 决策源贯通：`subject_override` / `script_override` 供「改文案重做」
+    闭环传入**被重做任务**的主题与修改后文案——此时决策随重做内容走，
+    而不是一键输入框里可能已经换掉的旧主题。不传时行为与原先一致。
     """
     assets = _available_creation_assets()
     rotation = _quick_decision_rotation()
@@ -7682,7 +7814,13 @@ def _quick_mode_decision():
     industry_template = industry_inference.infer_industry_template(profile_text)
 
     # P2 智能决策：主题里有平台名/横竖屏信号时，画幅跟随建议。
-    subject = str(st.session_state.get("quick_create_subject") or "").strip()
+    subject = str(
+        subject_override
+        if subject_override is not None
+        else st.session_state.get("quick_create_subject")
+        or ""
+    ).strip()
+    script = str(script_override or "").strip()
     aspect_hint = quick_publish.detect_aspect_hint(subject)
     if aspect_hint == "landscape":
         video_aspect = VideoAspect.landscape.value
@@ -7699,8 +7837,11 @@ def _quick_mode_decision():
     # 智能包装：按内容自动匹配，首选排第一；「换一批」换的是整套包装
     # （字幕/配音/转场/节奏/配乐一起变），而不是只换一个标签。
     packaging_template = _rotate_quick_choice(
-        packaging_templates.packaging_candidates(subject=subject), rotation
-    ) or packaging_templates.recommend_packaging_template(subject=subject)
+        packaging_templates.packaging_candidates(script=script, subject=subject),
+        rotation,
+    ) or packaging_templates.recommend_packaging_template(
+        script=script, subject=subject
+    )
 
     # 用户在音色页显式选过声音就尊重他的选择，不参与轮换。
     explicit_voice = str(st.session_state.get("voice_name") or "")
@@ -8332,6 +8473,9 @@ def _render_script_settings(panel, params):
             _set_runtime_config("ui", "video_language", params.video_language)
 
             # —— 风格 chips（原第三步）：不独占步骤，封面标题随风格联动默认值 ——
+            # R3：渲染前先把自动决策结果种进控件（风格推断 + 画幅建议），
+            # 用户手动选过的项不会被覆盖。
+            _seed_fine_mode_defaults()
             _render_creation_style_chips()
 
             # —— 文案区：生成 → 就地编辑（原第二步生成 + 第四步确认合并） ——
@@ -8615,6 +8759,8 @@ def _render_video_settings(panel, params):
                 format_func=lambda value: dict(
                     (v, label) for label, v in video_aspect_ratios
                 )[value],
+                # R3：用户手动改画幅后，主题变化不再自动建议横竖屏。
+                on_change=_mark_fine_aspect_manual,
             )
             params.video_aspect = VideoAspect(selected_aspect_ratio)
             _set_runtime_config(

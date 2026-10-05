@@ -683,6 +683,7 @@
     "Packaging Section": "Визуальная упаковка",
     "Packaging Section Help": "Одно нажатие задаёт весь вид: ритм монтажа, стиль субтитров, переходы и музыка.",
     "Packaging Auto": "Умный подбор",
+    "Packaging Auto Matched": "Автоматический подбор по вашему контенту: {template}",
     "Packaging Marketing": "Товарная акция",
     "Packaging Marketing Desc": "Крупные субтитры, быстрый монтаж, энергичная музыка.",
     "Packaging Tech": "Техно",

@@ -5,6 +5,8 @@
 """
 
 import ast
+import builtins
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -648,3 +650,311 @@ def test_active_create_mode_defaults_to_quick_and_reads_tab_state():
     assert namespace["_active_create_mode"]() == "fine"
     session["create_mode_tabs_zh-CN"] = "bogus"
     assert namespace["_active_create_mode"]() == "quick"
+
+
+# ---------------------------------------------------------------------------
+# R3 默认值贯通：精细模式初值来自自动决策，用户选择优先
+# ---------------------------------------------------------------------------
+
+
+def _creation_style_presets_stub():
+    """与 Main.py 的 CREATION_STYLE_PRESETS 同构的字面量版本（AST 抽取不了枚举）。"""
+    from app.models.schema import VideoTransitionMode
+
+    return {
+        "professional": {
+            "transition": VideoTransitionMode.fade_in.value,
+            "aspect": VideoAspect.portrait.value,
+            "clip_duration": 4,
+        },
+        "energetic": {
+            "transition": VideoTransitionMode.shuffle.value,
+            "aspect": VideoAspect.portrait.value,
+            "clip_duration": 2,
+        },
+        "warm": {
+            "transition": VideoTransitionMode.fade_in.value,
+            "aspect": VideoAspect.portrait.value,
+            "clip_duration": 5,
+        },
+        "cinematic": {
+            "transition": VideoTransitionMode.zoom_in.value,
+            "aspect": VideoAspect.landscape.value,
+            "clip_duration": 5,
+        },
+    }
+
+
+def _seed_namespace(session, config_ui=None, config_app=None, style="professional"):
+    """构造 R3 种子函数的执行命名空间（外部依赖全部替换为可控桩）。"""
+    recorded_config = []
+    namespace = {
+        "st": _fake_st(session),
+        "config": SimpleNamespace(
+            ui=dict(config_ui or {}), app=dict(config_app or {})
+        ),
+        "quick_publish": quick_publish,
+        "VideoAspect": VideoAspect,
+        "CREATION_STYLE_PRESETS": _creation_style_presets_stub(),
+        "localized_widget_key": lambda name, *parts: "_".join([name, *parts]),
+        "_infer_quick_creation_style": lambda subject: style,
+        "_set_runtime_config": lambda section, key, value: recorded_config.append(
+            (section, key, value)
+        )
+        or True,
+    }
+    _exec_webui_functions(
+        (
+            "_write_creation_style_presets",
+            "_apply_creation_style",
+            "_mark_fine_aspect_manual",
+            "_seed_fine_aspect_hint",
+            "_seed_fine_mode_defaults",
+        ),
+        namespace,
+    )
+    namespace["_recorded_config"] = recorded_config
+    return namespace
+
+
+def test_seed_fine_mode_defaults_infers_style_only_and_leaves_pro_controls_alone():
+    """无历史选择时只写风格 chips 值；转场/节奏等专业控件保持原样。
+
+    自动种子只负责「风格初值 + 画幅建议」两件事：把风格 preset 的转场/节奏
+    一起写进控件，会覆盖用户在设置里存过的值（这正是 R3 中途改设计的原因）。
+    转场/节奏交给智能包装在提交期用「默认值哨兵」接管。
+    """
+    session = _FakeSessionState({"video_subject": "开业大促销"})
+    namespace = _seed_namespace(session, style="energetic")
+    namespace["_seed_fine_mode_defaults"]()
+
+    assert session["creation_style"] == "energetic"
+    assert session["fine_defaults_seed"]["style"] == "inferred"
+    assert "video_transition_mode_select_en" not in session
+    assert "video_clip_duration_select_en" not in session
+
+
+def test_seed_fine_mode_defaults_platform_hint_overrides_style_preset():
+    """平台竖屏信号胜过风格 preset 的画幅（与快速通道口径一致）。"""
+    session = _FakeSessionState({"video_subject": "发抖音的开业大促销"})
+    namespace = _seed_namespace(session, style="cinematic")
+    namespace["_seed_fine_mode_defaults"]()
+
+    assert session["video_aspect_for_pexels"] == VideoAspect.portrait.value
+
+
+def test_seed_fine_mode_defaults_landscape_hint_writes_landscape():
+    session = _FakeSessionState({"video_subject": "做一条横屏品牌宣传片"})
+    namespace = _seed_namespace(session, style="professional")
+    namespace["_seed_fine_mode_defaults"]()
+
+    assert session["video_aspect_for_pexels"] == VideoAspect.landscape.value
+
+
+def test_seed_fine_mode_defaults_respects_saved_style_choice():
+    """ui.creation_style 有历史保存值 = 用户上次的选择，推断不再接管。"""
+    session = _FakeSessionState(
+        {"video_subject": "开业大促销", "creation_style": "warm"}
+    )
+    namespace = _seed_namespace(
+        session, style="energetic", config_ui={"creation_style": "warm"}
+    )
+    namespace["_seed_fine_mode_defaults"]()
+
+    assert session["creation_style"] == "warm"
+    assert session["fine_defaults_seed"]["style"] == "manual"
+    # manual 时连 preset 联动都不做，避免覆盖用户已调过的专业控件
+    assert "video_clip_duration_select_en" not in session
+
+
+def test_seed_fine_mode_defaults_skips_same_subject_and_reseeds_on_change():
+    session = _FakeSessionState({"video_subject": "主题一"})
+    namespace = _seed_namespace(session, style="warm")
+    seed_defaults = namespace["_seed_fine_mode_defaults"]
+    seed_defaults()
+    assert session["creation_style"] == "warm"
+
+    # 同一主题重复调用不重算：换推断桩也不生效
+    namespace["_infer_quick_creation_style"] = lambda subject: "cinematic"
+    seed_defaults()
+    assert session["creation_style"] == "warm"
+
+    # 主题变化后重新推断
+    session["video_subject"] = "主题二"
+    seed_defaults()
+    assert session["creation_style"] == "cinematic"
+
+
+def test_seed_fine_aspect_hint_skips_portrait_for_coverr():
+    """coverr 素材库几乎全是 16:9，竖屏建议不落地，横屏建议照常。"""
+    session = _FakeSessionState({"video_source_select": "coverr"})
+    namespace = _seed_namespace(session)
+    namespace["_seed_fine_aspect_hint"]("发抖音的促销视频")
+    assert "video_aspect_for_coverr" not in session
+
+    namespace["_seed_fine_aspect_hint"]("做一条横屏品牌宣传片")
+    assert session["video_aspect_for_coverr"] == VideoAspect.landscape.value
+
+
+def test_seed_fine_mode_defaults_respects_manual_aspect():
+    session = _FakeSessionState(
+        {"video_subject": "发抖音的促销", "fine_defaults_seed": {"aspect": "manual"}}
+    )
+    namespace = _seed_namespace(session)
+    namespace["_seed_fine_mode_defaults"]()
+
+    assert "video_aspect_for_pexels" not in session
+
+
+def test_apply_creation_style_marks_manual_and_persists_choice():
+    """用户手动切风格：写推荐值、持久化 ui.creation_style、标记 manual。"""
+    session = _FakeSessionState(
+        {"creation_style": "warm", "fine_defaults_seed": {"subject": "x", "style": "inferred"}}
+    )
+    namespace = _seed_namespace(session)
+    namespace["_apply_creation_style"]()
+
+    assert session["fine_defaults_seed"]["style"] == "manual"
+    assert ("ui", "creation_style", "warm") in namespace["_recorded_config"]
+    assert session["video_clip_duration_select_en"] == 5
+
+
+def test_mark_fine_aspect_manual_blocks_future_hints():
+    session = _FakeSessionState({"video_subject": "主题一"})
+    namespace = _seed_namespace(session)
+    namespace["_mark_fine_aspect_manual"]()
+    namespace["_seed_fine_mode_defaults"]()
+
+    assert session["fine_defaults_seed"]["aspect"] == "manual"
+    session["video_subject"] = "发抖音的促销"
+    namespace["_seed_fine_mode_defaults"]()
+    assert "video_aspect_for_pexels" not in session
+
+
+def test_quick_mode_decision_accepts_subject_and_script_override():
+    """改文案重做：决策随被重做任务的主题与修改后文案走，不读一键输入框。"""
+    session = _FakeSessionState({"quick_create_subject": "完全无关的日常 vlog"})
+    namespace = _decision_namespace(session, style="professional")
+    decision = namespace["_quick_mode_decision"](
+        subject_override="做一条横屏品牌宣传片",
+        script_override="全套价格只要 99 元，报价从速",
+    )
+
+    assert decision["video_aspect"] == VideoAspect.landscape.value
+    assert decision["packaging_template"] == "quote"
+
+
+def test_quick_mode_decision_without_override_keeps_old_behavior():
+    session = _FakeSessionState({"quick_create_subject": "记录我的日常 vlog"})
+    namespace = _decision_namespace(session, style="professional")
+    decision = namespace["_quick_mode_decision"]()
+
+    assert decision["packaging_template"] == "vlog"
+
+
+# ---------------------------------------------------------------------------
+# R3 任务恢复：恢复即用户上次的选择，自动推断让位
+# ---------------------------------------------------------------------------
+
+
+def _exec_webui_functions_autostub(names, namespace: dict):
+    """执行 Main.py 函数，未显式提供的全局依赖一律用 MagicMock 兜底。
+
+    `_apply_restored_params` 引用了三十来个模块常量与辅助函数，逐个打桩噪音
+    太大；这里按 AST 静态收集函数体实际引用到的名字，缺什么补什么。真实依赖
+    仍由调用方显式传入，显式传入的优先。
+
+    注意内置名（`str`/`bool`/`min`…）在 AST 里同样是 Name 节点，绝不能打桩，
+    否则会把 `str(x)` 换成 MagicMock，断言全变成假象。
+    """
+    tree = ast.parse(WEBUI_MAIN.read_text(encoding="utf-8"))
+    wanted = set(names)
+    functions = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name in wanted
+    ]
+    assert {fn.name for fn in functions} == wanted, "Main.py 里的函数被重命名了"
+    referenced = {
+        node.id for fn in functions for node in ast.walk(fn) if isinstance(node, ast.Name)
+    }
+    for name in referenced - set(namespace) - set(dir(builtins)):
+        namespace[name] = MagicMock()
+    module = ast.fix_missing_locations(ast.Module(body=functions, type_ignores=[]))
+    exec(compile(module, str(WEBUI_MAIN), "exec"), namespace)
+
+
+def _restore_namespace(session):
+    """构造恢复函数的执行命名空间：真实模块 + 其余自动打桩。"""
+    namespace = {
+        "st": _fake_st(session),
+        "os": os,
+        "packaging_templates": packaging_templates,
+        "output_templates": output_templates,
+        "VideoAspect": VideoAspect,
+        "CREATION_STYLE_PRESETS": _creation_style_presets_stub(),
+    }
+    _exec_webui_functions_autostub(
+        (
+            "_apply_restored_params",
+            "_seed_fine_mode_defaults",
+            "_seed_fine_aspect_hint",
+        ),
+        namespace,
+    )
+    return namespace
+
+
+def test_apply_restored_params_restores_packaging_and_marks_seed_manual():
+    """恢复历史任务：包装模板写回（画廊卡片亮起），种子标记 manual。"""
+    session = _FakeSessionState({"creation_style": "warm"})
+    namespace = _restore_namespace(session)
+
+    assert (
+        namespace["_apply_restored_params"](
+            {
+                "video_subject": "拖车救援宣传",
+                "creation_style": "energetic",
+                "packaging_template": "quote",
+            }
+        )
+        is True
+    )
+
+    assert session["creation_style"] == "energetic"
+    assert session["packaging_template"] == "quote"
+    assert session["fine_defaults_seed"] == {
+        "subject": "拖车救援宣传",
+        "style": "manual",
+        "aspect": "manual",
+    }
+
+
+def test_apply_restored_params_ignores_unknown_packaging_id():
+    session = _FakeSessionState()
+    namespace = _restore_namespace(session)
+    namespace["_apply_restored_params"](
+        {"video_subject": "x", "packaging_template": "不存在的包装"}
+    )
+
+    assert "packaging_template" not in session
+
+
+def test_restored_task_keeps_style_and_aspect_when_subject_edited():
+    """恢复后编辑主题：推断不再接管，恢复回来的风格/画幅原样保留。"""
+    session = _FakeSessionState()
+    namespace = _restore_namespace(session)
+    namespace["_apply_restored_params"](
+        {
+            "video_subject": "旧主题",
+            "creation_style": "cinematic",
+            "video_aspect": VideoAspect.landscape.value,
+        }
+    )
+
+    session["video_subject"] = "发抖音的拖车救援"
+    namespace["_seed_fine_mode_defaults"]()
+
+    assert session["creation_style"] == "cinematic"
+    assert "video_aspect_for_pexels" not in session
+    assert session["fine_defaults_seed"]["subject"] == "发抖音的拖车救援"
