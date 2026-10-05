@@ -1512,7 +1512,9 @@ div[class*="st-key-packaging_card_"] button {
     width: 54vw;
     height: 54vw;
     border-radius: 50%;
-    filter: blur(58px);
+    /* 光晕只用径向渐变做柔化，不要再叠 filter:blur()：渐变本身已经平滑，
+       而 54vw 的大半径模糊会强迫浏览器反复重栅格化整块图层，生成期间 CPU
+       被编码占满时就会表现为整屏一闪一闪。 */
     opacity: .28;
 }
 .inzir-loading-aurora::before {
@@ -1532,7 +1534,10 @@ div[class*="st-key-packaging_card_"] button {
     to { opacity: .42; }
 }
 
-/* 玻璃面板：不描硬边，用白玻璃 + 大投影浮在虚化背景上 */
+/* 玻璃面板：不描硬边，用白玻璃 + 大投影浮在虚化背景上。
+   注意：面板内不要再写 backdrop-filter。外层遮罩已经有一层 backdrop-filter，
+   套娃的 backdrop-filter 会让面板背景随光晕动画逐帧重新采样，是"闪屏"的来源；
+   面板本身 74% 白 + 投影，去掉后观感几乎无差。 */
 .inzir-loading-panel {
     position: relative;
     z-index: 1;
@@ -1540,10 +1545,8 @@ div[class*="st-key-packaging_card_"] button {
     padding: 38px 44px 30px;
     border: 1px solid rgba(255, 255, 255, .92);
     border-radius: 30px;
-    background: rgba(255, 255, 255, .74);
+    background: rgba(255, 255, 255, .88);
     box-shadow: 0 28px 90px rgba(35, 55, 110, .16), 0 2px 10px rgba(35, 55, 110, .05);
-    -webkit-backdrop-filter: blur(22px) saturate(1.08);
-    backdrop-filter: blur(22px) saturate(1.08);
     text-align: center;
 }
 
@@ -1757,8 +1760,6 @@ div[class*="st-key-generation_overlay_minimize_"] button {
     box-shadow: var(--inz-shadow-md) !important;
     color: var(--inz-ink-2) !important;
     font-size: 13px !important;
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
 }
 div[class*="st-key-generation_overlay_minimize_"] button:hover {
     border-color: var(--inz-primary-border) !important;

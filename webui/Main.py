@@ -1342,15 +1342,27 @@ def _build_video_download_name(subject, index, total):
     return f"{safe_subject}{suffix}.mp4"
 
 
-def _save_video_with_system_dialog(video_path: str, default_name: str) -> bool:
+def _desktop_native_save_available() -> bool:
+    """桌面端能否弹原生保存对话框。
+
+    单独抽成函数有两个原因：一是网页/服务器端没有原生对话框，必须保留浏览器
+    下载；二是测试要能稳定地按平台分支断言，而不是跟着运行机器的系统漂移。
+    """
+    return sys.platform in ("darwin", "win32")
+
+
+def _save_video_with_system_dialog_status(video_path: str, default_name: str) -> str:
     """弹出系统保存对话框并把成片复制到用户指定位置。
 
-    打包 App 中 st.download_button 会被 Electron 壳层错误地打开为全屏播放，
-    因此优先使用原生系统对话框；无桌面环境或用户取消时返回 False，调用方
-    再降级到浏览器下载按钮。
+    返回 ``saved`` / ``cancelled`` / ``unsupported`` / ``failed`` 四态。需要
+    区分"用户取消"和"弹不出来"：取消不该再提示保存失败，更不该把用户推向
+    打包 App 里那个会全屏播放的浏览器下载按钮。
+
+    打包 App 中 st.download_button 会被 Electron 壳层错误地打开为全屏播放
+    且无法退出，因此桌面端优先使用原生系统对话框。
     """
     if not os.path.isfile(video_path):
-        return False
+        return "failed"
 
     try:
         if sys.platform == "darwin":
@@ -1365,12 +1377,15 @@ def _save_video_with_system_dialog(video_path: str, default_name: str) -> bool:
                 capture_output=True, text=True, timeout=60, check=False
             )
             if result.returncode != 0:
-                return False
+                # osascript 用户取消时返回非零，stderr 里带 -128。
+                if "-128" in (result.stderr or ""):
+                    return "cancelled"
+                return "failed"
             dst = result.stdout.strip()
             if not dst or dst.endswith("/"):
-                return False
+                return "cancelled"
             shutil.copy2(video_path, dst)
-            return True
+            return "saved"
 
         if sys.platform == "win32":
             # Windows: 用 PowerShell 弹 SaveFileDialog，避免 tkinter 主线程问题。
@@ -1391,18 +1406,123 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
                 capture_output=True, text=True, timeout=60, check=False
             )
             if result.returncode != 0:
-                return False
+                return "failed"
             dst = result.stdout.strip()
             if not dst or dst == "__CANCELLED__":
-                return False
+                return "cancelled"
             shutil.copy2(video_path, dst)
-            return True
+            return "saved"
 
         # Linux 等其它平台暂不弹原生对话框，走降级。
-        return False
+        return "unsupported"
     except Exception:
         logger.exception("system save dialog failed for %s", video_path)
-        return False
+        return "failed"
+
+
+def _save_video_with_system_dialog(video_path: str, default_name: str) -> bool:
+    """保存成功返回 True（保留原有布尔契约，供既有调用方与测试使用）。"""
+    return (
+        _save_video_with_system_dialog_status(video_path, default_name) == "saved"
+    )
+
+
+def _downloads_dir() -> Path | None:
+    """用户「下载」文件夹；不存在或不可写时返回 None。"""
+    try:
+        candidate = Path.home() / "Downloads"
+        if candidate.is_dir() and os.access(candidate, os.W_OK):
+            return candidate
+    except OSError:
+        return None
+    return None
+
+
+def _copy_video_to_downloads(video_path: str, default_name: str) -> str:
+    """把成片直接复制到「下载」文件夹，返回落盘路径；失败返回空串。
+
+    这是原生保存对话框不可用时的兜底：比浏览器下载按钮可靠得多——打包 App
+    的 Electron 壳会把下载按钮打开成全屏播放页，用户退不出去。
+    """
+    target_dir = _downloads_dir()
+    if not target_dir or not os.path.isfile(video_path):
+        return ""
+    try:
+        destination = target_dir / default_name
+        stem, suffix = os.path.splitext(default_name)
+        counter = 1
+        while destination.exists():
+            destination = target_dir / f"{stem}-{counter}{suffix}"
+            counter += 1
+            if counter > 99:
+                break
+        shutil.copy2(video_path, destination)
+        logger.info(f"video saved to downloads folder: {destination}")
+        return str(destination)
+    except Exception:
+        logger.exception("failed to copy video into downloads folder")
+        return ""
+
+
+def _render_video_save_action(
+    video_path: str,
+    default_name: str,
+    key_prefix: str,
+    label: str | None = None,
+) -> None:
+    """成片保存入口：桌面端先弹系统保存对话框，弹不出来才降级。
+
+    **不要在桌面端直接摆 st.download_button**：打包 App 的 Electron 壳会把
+    它当成媒体打开成整窗播放页，用户退不出去（2026-10-05 用户报障）。网页端
+    没有原生对话框，保持原有的下载按钮，行为不变。
+
+    桌面端的降级顺序：原生对话框 →（对话框不可用/失败）直接复制到「下载」
+    文件夹 →（连复制都失败）才露出浏览器下载按钮。
+    """
+    save_label = label or tr("Save To Computer")
+    download_label = label or tr("Download Video")
+    if _desktop_native_save_available():
+        if st.button(
+            save_label,
+            key=f"{key_prefix}_native_save",
+            icon=":material/save_alt:",
+            use_container_width=True,
+        ):
+            status = _save_video_with_system_dialog_status(video_path, default_name)
+            if status == "saved":
+                st.session_state.pop(f"{key_prefix}_needs_download", None)
+                _flash(tr("Saved To Computer"))
+            elif status == "cancelled":
+                # 用户主动取消：静默结束，不提示失败、不露出下载按钮。
+                st.session_state.pop(f"{key_prefix}_needs_download", None)
+            else:
+                copied = _copy_video_to_downloads(video_path, default_name)
+                if copied:
+                    st.session_state.pop(f"{key_prefix}_needs_download", None)
+                    _flash(
+                        tr("Save To Downloads Done").format(
+                            name=os.path.basename(copied)
+                        )
+                    )
+                else:
+                    st.session_state[f"{key_prefix}_needs_download"] = True
+        if not st.session_state.get(f"{key_prefix}_needs_download"):
+            return
+        st.warning(tr("Save Fallback Info"))
+
+    if not os.path.isfile(video_path):
+        return
+    with open(video_path, "rb") as video_file:
+        st.download_button(
+            download_label,
+            data=video_file,
+            file_name=default_name,
+            mime=mimetypes.guess_type(video_path)[0] or "video/mp4",
+            key=f"{key_prefix}_download",
+            icon=":material/download:",
+            on_click="ignore",
+            use_container_width=True,
+        )
 
 
 def _retry_failed_task(task_id):
@@ -2745,32 +2865,14 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
         with action_cols[1]:
             if work.is_available:
                 # 打包 App 里 st.download_button 会被 Electron 错误地打开成全屏
-                # 播放且无法退出，因此优先用系统保存对话框；失败再降级。
-                video_source_path = work.video_path
-                default_name = _build_video_download_name(
-                    work.title, work.version_index, 1
+                # 播放且无法退出，因此统一走「原生保存优先 + 下载兜底」入口。
+                _render_video_save_action(
+                    work.video_path,
+                    _build_video_download_name(
+                        work.title, work.version_index, 1
+                    ),
+                    key_prefix=f"save_work_{work.id}",
                 )
-                if st.button(
-                    tr("Save To Computer"),
-                    key=f"save_work_{work.id}",
-                    use_container_width=True,
-                ):
-                    if _save_video_with_system_dialog(
-                        video_source_path, default_name
-                    ):
-                        _flash(tr("Saved To Computer"))
-                    else:
-                        # 降级：系统对话框不可用或用户取消，保留浏览器下载兜底。
-                        st.warning(tr("Save Fallback Info"))
-                        st.download_button(
-                            tr("Save To Computer Fallback"),
-                            data=lambda path=video_source_path: open(path, "rb"),
-                            file_name=default_name,
-                            mime=mimetypes.guess_type(work.video_path)[0]
-                            or "video/mp4",
-                            key=f"download_work_fallback_{work.id}",
-                            use_container_width=True,
-                        )
         with action_cols[2]:
             if st.button(
                 tr("Regenerate From Work"),
@@ -3464,6 +3566,12 @@ _TASK_STAGE_HINT_KEYS = {
     "video": "Task Loading Hint Video",
 }
 
+# 有子进度的阶段：文案带 {done}/{total}，避免用户盯着不动的百分比以为卡死。
+_TASK_STAGE_PROGRESS_HINT_KEYS = {
+    "materials": "Task Loading Hint Materials Progress",
+    "video": "Task Loading Hint Video Progress",
+}
+
 # 用户在全屏 Loading 上点"后台运行"后，记录被收起的任务。
 # 按 task_id 记录，新任务天然不受影响，无需额外清理。
 GENERATION_OVERLAY_MINIMIZED_KEY = "generation_overlay_minimized_task_id"
@@ -3507,6 +3615,16 @@ def _render_fullscreen_loading(task, task_id):
         )
 
     hint = tr(_TASK_STAGE_HINT_KEYS.get(stage, "Task Loading Hint Video"))
+    # 挑画面 / 剪辑合成是最慢的两段（本地照片逐张渲染、片段逐个裁剪拼接），
+    # 有"第几个/共几个"时把具体进度写进提示语，用户才知道不是在卡死。
+    stage_done = int((task or {}).get("stage_done", 0) or 0)
+    stage_total = int((task or {}).get("stage_total", 0) or 0)
+    if 0 < stage_done <= stage_total and stage_total > 1:
+        progress_hint_key = _TASK_STAGE_PROGRESS_HINT_KEYS.get(stage)
+        if progress_hint_key:
+            hint = tr(progress_hint_key).format(
+                done=stage_done, total=stage_total
+            )
     stage_label = tr(dict(_TASK_STAGE_DISPLAY).get(stage, "Task Stage Video"))
 
     overlay_html = (
@@ -3748,17 +3866,14 @@ def _render_generation_task_snapshot(task_id, task):
                     version_index,
                     total_versions,
                 )
-                with open(url, "rb") as video_file:
-                    st.download_button(
-                        download_label,
-                        data=video_file,
-                        file_name=download_name,
-                        mime=mimetypes.guess_type(url)[0] or "video/mp4",
-                        key=f"download_generated_video_{task_id}_{i}",
-                        icon=":material/download:",
-                        on_click="ignore",
-                        use_container_width=True,
-                    )
+                # 桌面端先弹系统保存对话框：打包 App 里直接摆下载按钮会被
+                # Electron 打开成全屏播放页且退不出去。
+                _render_video_save_action(
+                    url,
+                    download_name,
+                    key_prefix=f"download_generated_video_{task_id}_{i}",
+                    label=download_label,
+                )
     except Exception as exc:
         logger.exception(
             f"failed to render generated video preview: task_id={task_id}, "
@@ -7369,6 +7484,70 @@ def _current_packaging_template() -> str:
     return current
 
 
+def _packaging_option_label(template_id: str) -> str:
+    """包装下拉的选项文案：智能推荐 + 七套预设（带图标）。"""
+    if template_id == packaging_templates.PACKAGING_ID_AUTO:
+        return tr("Packaging Auto")
+    preset = packaging_templates.PACKAGING_TEMPLATES.get(template_id)
+    if preset is None:
+        return str(template_id)
+    return f"{preset.icon} {tr(preset.name_key)}"
+
+
+def _apply_quick_packaging_choice() -> None:
+    """一键模式的包装下拉变化时落参；与精细模式共用同一份选择。"""
+    chosen = str(st.session_state.get("quick_packaging_select") or "").strip().lower()
+    if chosen:
+        _select_packaging_template(chosen)
+
+
+def _render_quick_packaging_picker() -> None:
+    """一键模式的「画面包装」选择行。
+
+    一键模式默认按内容智能匹配（用户零选择也能出片），但"能不能自己挑"
+    是另一回事：这里把同一份包装选择开放出来，选了就覆盖自动匹配；选回
+    「智能推荐」则重新交还给内容分析。
+
+    精细模式用卡片画廊，但它的 widget key（``packaging_card_*``）是固定的，
+    两个面板同屏渲染会撞 key 直接崩页，所以这里用独立的下拉控件。
+    """
+    options = packaging_templates.packaging_option_ids()
+    current = _current_packaging_template()
+    if current not in options:
+        current = packaging_templates.PACKAGING_ID_AUTO
+    # 保底同步：在精细模式画廊里换过包装后，这行下拉也要跟着走。
+    st.session_state["quick_packaging_select"] = current
+    # 展示文案必须在渲染期一次取好：format_func 回调会在脚本上下文之外被
+    # 测试框架/前端回放调用，回调里访问会话（tr）会抛异常退化成原始值。
+    labels = {
+        template_id: _packaging_option_label(template_id)
+        for template_id in options
+    }
+    st.selectbox(
+        tr("Packaging Section"),
+        options,
+        index=options.index(current),
+        format_func=labels.get,
+        key="quick_packaging_select",
+        on_change=_apply_quick_packaging_choice,
+        help=tr("Packaging Section Help"),
+    )
+    if current != packaging_templates.PACKAGING_ID_AUTO:
+        preset = packaging_templates.PACKAGING_TEMPLATES[current]
+        st.caption(tr(preset.desc_key))
+    else:
+        subject = str(st.session_state.get("quick_create_subject") or "").strip()
+        if subject:
+            recommended = packaging_templates.get_packaging_template(
+                packaging_templates.recommend_packaging_template(subject=subject)
+            )
+            st.caption(
+                tr("Packaging Auto Matched").format(
+                    template=tr(recommended.name_key)
+                )
+            )
+
+
 def _render_packaging_gallery():
     """「画面包装」卡片画廊：一键套用整套成片效果（剪辑+字幕+节奏+配乐）。"""
     options = packaging_templates.packaging_option_ids()
@@ -7836,12 +8015,17 @@ def _quick_mode_decision(subject_override=None, script_override=""):
 
     # 智能包装：按内容自动匹配，首选排第一；「换一批」换的是整套包装
     # （字幕/配音/转场/节奏/配乐一起变），而不是只换一个标签。
-    packaging_template = _rotate_quick_choice(
-        packaging_templates.packaging_candidates(script=script, subject=subject),
-        rotation,
-    ) or packaging_templates.recommend_packaging_template(
-        script=script, subject=subject
-    )
+    # 用户在下拉里显式挑过包装时以他的选择为准，不再参与轮换。
+    explicit_packaging = _current_packaging_template()
+    if explicit_packaging != packaging_templates.PACKAGING_ID_AUTO:
+        packaging_template = explicit_packaging
+    else:
+        packaging_template = _rotate_quick_choice(
+            packaging_templates.packaging_candidates(script=script, subject=subject),
+            rotation,
+        ) or packaging_templates.recommend_packaging_template(
+            script=script, subject=subject
+        )
 
     # 用户在音色页显式选过声音就尊重他的选择，不参与轮换。
     explicit_voice = str(st.session_state.get("voice_name") or "")
@@ -8153,6 +8337,9 @@ def _render_quick_create_card():
             f"</div>",
             unsafe_allow_html=True,
         )
+
+        # 想自己挑画面包装的用户在这里换；默认「智能推荐」= 交给内容自动匹配。
+        _render_quick_packaging_picker()
 
         action_cols = st.columns([3, 1, 1])
         with action_cols[0]:

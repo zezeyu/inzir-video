@@ -68,11 +68,13 @@ def test_works_save_button_replaces_download_button(monkeypatch, tmp_path, sampl
 
     app.run()
     save_button = next(
-        (b for b in app.button if b.key == f"save_work_{work_id}"), None
+        (b for b in app.button if b.key == f"save_work_{work_id}_native_save"), None
     )
     assert save_button is not None, f"buttons: {[b.key for b in app.button]}"
     # The primary download button must not be rendered any more.
-    assert not any(b.key == f"download_work_{work_id}" for b in app.download_button)
+    assert not any(
+        b.key == f"save_work_{work_id}_download" for b in app.download_button
+    )
 
 
 def _warm_up_streamlit(app: AppTest) -> None:
@@ -119,9 +121,9 @@ def test_works_save_success_copies_file(monkeypatch, tmp_path, sample_video):
     assert dst.read_bytes() == Path(src).read_bytes()
 
 
-def test_works_save_failure_falls_back_to_download(monkeypatch, tmp_path, sample_video):
-    """用户取消对话框时，界面给出浏览器下载兜底按钮。"""
-    work_id = _seed_work(monkeypatch, tmp_path, sample_video, "w-test-save-fb", "国庆托运 FB")
+def test_works_save_cancel_is_silent(monkeypatch, tmp_path, sample_video):
+    """用户主动取消对话框时：静默结束，不提示失败、不露出下载兜底按钮。"""
+    work_id = _seed_work(monkeypatch, tmp_path, sample_video, "w-test-cancel", "国庆托运 取消")
     shim_dir = _install_fake_osascript(tmp_path)
     monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ['PATH']}")
     app = _app()
@@ -129,18 +131,38 @@ def test_works_save_failure_falls_back_to_download(monkeypatch, tmp_path, sample
     app.session_state["ui_language"] = "zh"
     _warm_up_streamlit(app)
     save_button = next(
-        b for b in app.button if b.key == f"save_work_{work_id}"
+        b for b in app.button if b.key == f"save_work_{work_id}_native_save"
     )
     save_button.click().run(timeout=20)
 
-    # Fallback download button must be present.
-    fallback = next(
-        (b for b in app.download_button if b.key == f"download_work_fallback_{work_id}"),
-        None,
-    )
-    assert fallback is not None, f"download buttons: {[b.key for b in app.download_button]}"
-    # A warning explains why the fallback is shown.
-    assert any(
+    # 取消不是失败：不露出浏览器下载兜底按钮，也不提示对话框不可用。
+    assert not any(
+        b.key == f"save_work_{work_id}_download" for b in app.download_button
+    ), f"download buttons: {[b.key for b in app.download_button]}"
+    assert not any(
         "系统对话框不可用" in str(w.value) or "System dialog unavailable" in str(w.value)
         for w in app.warning
     )
+
+
+def test_works_save_failure_copies_to_downloads(monkeypatch, tmp_path, sample_video):
+    """对话框弹不出来时的兜底：把成片直接复制到「下载」文件夹（含重名自增）。
+
+    注意：不能通过 AppTest 在界面层测这条路径——AppTest 从文件重新执行
+    Main.py，monkeypatch 打在导入模块上的 ``_downloads_dir`` 对脚本实例
+    无效，会真的往用户下载目录写文件。这里直接单测复制函数本身。
+    """
+    _warm_up_streamlit(_app())
+    from webui import Main as webui_main
+
+    downloads_dir = tmp_path / "Downloads"
+    downloads_dir.mkdir()
+    monkeypatch.setattr(webui_main, "_downloads_dir", lambda: downloads_dir)
+
+    first = webui_main._copy_video_to_downloads(sample_video, "成片.mp4")
+    second = webui_main._copy_video_to_downloads(sample_video, "成片.mp4")
+
+    assert first == str(downloads_dir / "成片.mp4")
+    assert second == str(downloads_dir / "成片-1.mp4")
+    assert Path(first).read_bytes() == Path(sample_video).read_bytes()
+    assert Path(second).read_bytes() == Path(sample_video).read_bytes()

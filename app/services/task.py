@@ -9,7 +9,7 @@ from loguru import logger
 
 from app.config import config
 from app.models import const
-from app.models.schema import VideoConcatMode, VideoParams
+from app.models.schema import VideoAspect, VideoConcatMode, VideoParams
 from app.services import bgm as bgm_service
 from app.services import (
     elevenlabs_music,
@@ -34,6 +34,41 @@ from app.utils import file_security, utils
 
 _LOOMLOOM_STATE_WRITE_ATTEMPTS = 3
 _LOOMLOOM_STATE_RETRY_DELAY_SECONDS = 0.1
+
+
+def _canvas_size(params) -> tuple[int, int] | None:
+    """成片画布尺寸（宽, 高）；画幅非法时返回 None 交由调用方兜底。"""
+    try:
+        return VideoAspect(params.video_aspect).to_resolution()
+    except Exception:  # noqa: BLE001
+        logger.warning(f"unsupported video aspect: {params.video_aspect!r}")
+        return None
+
+
+def _report_stage_progress(
+    task_id: str, base: float, span: float, done: int, total: int
+) -> None:
+    """把"第几个/共几个"的子进度折算进当前阶段的进度带并写入任务状态。
+
+    进度带写法：``base`` 是阶段起始百分比，``span`` 是该阶段占据的百分比区间。
+    子进度只在这个区间内推进，阶段真正结束时的整数进度仍由原有代码写入，
+    因此不会和既有的进程序列冲突。
+
+    附带把 ``stage_done`` / ``stage_total`` 写进任务快照，界面据此显示
+    "正在准备画面素材 3/11"这类可理解的进度，而不是一个不动的百分号。
+    """
+    if total <= 0:
+        return
+    ratio = max(0.0, min(1.0, done / total))
+    value = int(round(base + span * ratio))
+    # 不要提前打到阶段终点：最后一步的归属由阶段结束时的既有写入决定。
+    value = max(int(base), min(int(base + span - 1), value))
+    try:
+        sm.state.patch_task(
+            task_id, progress=value, stage_done=int(done), stage_total=int(total)
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"failed to report stage progress: {exc}")
 
 
 # 视频配乐服务只需实现 ``is_enabled`` 和 ``generate_bgm``。供应商差异集中在
@@ -560,11 +595,15 @@ def get_video_materials(
     video_terms,
     audio_duration,
     loomloom_video_request: loomloom.LoomLoomConfirmedVideoRequest | None = None,
+    on_progress=None,
 ):
     if params.video_source == "local":
         logger.info("\n\n## preprocess local materials")
         materials = video.preprocess_video(
-            materials=params.video_materials, clip_duration=params.video_clip_duration
+            materials=params.video_materials,
+            clip_duration=params.video_clip_duration,
+            target_size=_canvas_size(params),
+            on_progress=on_progress,
         )
         if not materials:
             _mark_task_failed(
@@ -790,7 +829,13 @@ def _get_material_source_groups(task_id: str, video_paths: list[str]) -> dict[st
 
 
 def generate_final_videos(
-    task_id, params, downloaded_videos, audio_file, subtitle_path, audio_duration
+    task_id,
+    params,
+    downloaded_videos,
+    audio_file,
+    subtitle_path,
+    audio_duration,
+    on_combine_progress=None,
 ):
     final_video_paths = []
     combined_video_paths = []
@@ -874,6 +919,11 @@ def generate_final_videos(
                 threads=params.n_threads,
                 clip_speed=params.video_clip_speed,
                 clip_durations=phrase_durations,
+                on_progress=(
+                    (lambda done, total, _index=index: on_combine_progress(_index, done, total))
+                    if on_combine_progress
+                    else None
+                ),
                 **batch_options,
             )
         except Exception as exc:
@@ -1015,11 +1065,15 @@ def _run_pipeline(
     voxcpm_prompt_text: str = "",
 ):
     logger.info(f"start task: {task_id}, stop_at: {stop_at}")
+    # ``update_task`` 是整体替换：这里必须把主题一并带上，否则提交时写入的
+    # ``video_subject`` 会被第一步的进度更新抹掉，做完的视频在结果页只能
+    # 拿到兜底文件名。
     sm.state.update_task(
         task_id,
         state=const.TASK_STATE_PROCESSING,
         progress=5,
         current_stage="script",
+        video_subject=params.video_subject or params.video_script or task_id,
     )
 
     if (
@@ -1250,12 +1304,18 @@ def _run_pipeline(
     )
 
     # 5. Get video materials
+    # 素材准备（挑画面）是整条流水线最慢的两段之一：本地照片要逐张渲成片段，
+    # 在线素材要逐个下载。这里上报"第几张/共几张"，让进度条在 40% 区间内
+    # 持续前进，而不是一动不动地等几分钟。
     downloaded_videos = get_video_materials(
         task_id,
         params,
         video_terms,
         audio_duration,
         loomloom_video_request=loomloom_video_request,
+        on_progress=lambda done, total: _report_stage_progress(
+            task_id, 40, 10, done, total
+        ),
     )
     if not downloaded_videos:
         return _mark_task_failed(
@@ -1286,6 +1346,9 @@ def _run_pipeline(
         params.video_concat_mode = VideoConcatMode(params.video_concat_mode)
 
     # 6. Generate final videos
+    # 剪辑合成同样要几分钟（逐个片段裁剪 + 转场渲染，再 ffmpeg 拼接），
+    # 期间把 50~75 的区间按片段数摊开上报，用户能看到"正在剪辑合成 3/12"。
+    _video_count = max(1, int(params.video_count or 1))
     generation_result = generate_final_videos(
         task_id,
         params,
@@ -1293,6 +1356,13 @@ def _run_pipeline(
         audio_file,
         subtitle_path,
         audio_duration,
+        on_combine_progress=lambda index, done, total: _report_stage_progress(
+            task_id,
+            50 + 25 * (index - 1) / _video_count,
+            25 / _video_count,
+            done,
+            total,
+        ),
     )
     # 兼容第三方扩展和旧测试替身返回的三元组；新实现的第四项是
     # 每个版本独立的状态、产物和失败原因。

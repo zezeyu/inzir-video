@@ -36,7 +36,10 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_enabled": True,
             "font_name": "MicrosoftYaHeiBold.ttc",
             "subtitle_position": "two_thirds_bottom",
-            "subtitle_display_mode": "word_by_word",
+            # 必须整句出字幕：旧版用 word_by_word，Edge 的逐词时间轴会把文案切成
+            # 79 条 1~2 字、中位 0.29 秒的碎条，既看不清也无法命中关键词高亮，
+            # 观感等同"没有字幕"。花字引擎本来就是整句渲染 + 句内强调。
+            "subtitle_display_mode": "sentence",
             "subtitle_animation": "pop_spring",
             "text_fore_color": "#FFFFFF",
             "font_size": 54,
@@ -94,7 +97,8 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_enabled": True,
             "font_name": "MicrosoftYaHeiBold.ttc",
             "subtitle_position": "two_thirds_bottom",
-            "subtitle_display_mode": "word_by_word",
+            # 同 viral_seeding：逐词碎条不可读，统一按整句出字幕。
+            "subtitle_display_mode": "sentence",
             "subtitle_animation": "pop_spring",
             "text_fore_color": "#FFFFFF",
             "font_size": 52,
@@ -145,7 +149,8 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_enabled": True,
             "font_name": "MicrosoftYaHeiBold.ttc",
             "subtitle_position": "two_thirds_bottom",
-            "subtitle_display_mode": "word_by_word",
+            # 同上：整句出字幕，红色描边 + 弹跳保留。
+            "subtitle_display_mode": "sentence",
             "subtitle_animation": "pop_spring",
             "text_fore_color": "#FFFFFF",
             "font_size": 48,

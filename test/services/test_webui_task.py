@@ -161,6 +161,7 @@ def test_completed_task_renders_subject_named_video_download(
             "_normalize_task_state",
             "_render_video_version_statuses",
             "_render_generation_task_snapshot",
+            "_render_video_save_action",
     }
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
@@ -194,6 +195,10 @@ def test_completed_task_renders_subject_named_video_download(
         def download_button(self, label, data, **kwargs):
             self.downloads.append((label, data.read(), kwargs))
 
+        def button(self, _label, **_kwargs):
+            # 网页端分支不会渲染原生保存按钮；这里只是兜底，避免误调用崩掉。
+            return False
+
         def success(self, _message):
             pass
 
@@ -222,6 +227,9 @@ def test_completed_task_renders_subject_named_video_download(
             if key == "Batch Material Reuse Warning" else key
         ),
         "_render_generation_logs": lambda _task_id: None,
+        # 完成任务快照里的保存入口按「网页端」分支走：桌面端原生对话框无法
+        # 在单测里弹出（真机弹系统对话框会阻塞并污染真实下载目录）。
+        "_desktop_native_save_available": lambda: False,
         # 完成后的快速闭环（改文案重做/转精细模式）不属于本测试关注点；
         # 任务快照没有 script 时该函数本来也会提前返回，这里直接桩掉。
         "_render_completed_task_actions": lambda *_args, **_kwargs: None,
@@ -251,7 +259,7 @@ def test_completed_task_renders_subject_named_video_download(
             {
                 "file_name": "A day in Shanghai.mp4",
                 "mime": "video/mp4",
-                "key": "download_generated_video_download-test_0",
+                "key": "download_generated_video_download-test_0_download",
                 "icon": ":material/download:",
                 "on_click": "ignore",
                 "use_container_width": True,

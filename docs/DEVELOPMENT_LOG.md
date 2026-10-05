@@ -2149,3 +2149,63 @@ Dock 图标下方、菜单栏应用菜单、窗口归属全部显示「引知智
 
 - 本条开发日志；skill `inzir-video-development` 打包清单「扫密钥」条目改为
   「除 pexels_api_keys 内置默认外必须全空」，避免下次出包误报。
+
+## 2026-10-06（第三十三批）：用户成片反馈五连修——闪烁/模板入口/进度卡顿/成片质量/下载全屏卡死
+
+### 需求
+
+用户看完一条真实一键成片后提出 5 个问题：① 生成页时不时一闪一闪；
+② 一键模式没法选自己中意的模板；③ 40%/50% 卡很久；④ 成片糟糕——没标题、
+字幕看不清、没排版；⑤ 点「下载视频」变成全屏播放页且退不出。日志侧证据：
+任务 `a9c4729d` 挑画面 4 分钟（本地照片单张渲染 50~57 秒）+ 剪辑合成 5 分钟，
+全程无子进度；subtitle.srt 79 条 cue 中 74 条只有 1~2 个字（逐字模式切太碎）；
+包装落参日志确认 marketing 已正确应用但预设本身没有标题条。
+
+### 修改的主要模块
+
+- `webui/styles.css`：删掉全屏遮罩三层冗余滤镜（aurora `blur(58px)`、面板嵌套
+  `backdrop-filter`、最小化按钮 `backdrop-filter`）。CPU 被 ffmpeg 吃满时这些
+  滤镜反复重栅格化就是闪烁源；外层遮罩的 backdrop-filter 保留。
+- `webui/Main.py`：
+  - 新增 `_render_video_save_action` 统一保存入口：桌面端原生保存对话框
+    （四态 saved/cancelled/unsupported/failed）→ 失败自动复制到「下载」文件夹
+    并 toast → 连复制都失败才露出浏览器下载按钮；取消静默。结果页与作品库
+    保存按钮都改走它（`st.download_button` 在 Electron 壳里会被打开成全屏
+    播放页，这是用户报障 ⑤ 的根因）。
+  - 一键模式新增「画面包装」下拉 `_render_quick_packaging_picker`：显式选七套
+    预设，选了就覆盖自动匹配且不参与「换一批」轮换；label 渲染期预计算
+    （`format_func=labels.get`，回调里访问会话会炸所有整页 AppTest）。
+  - 全屏 Loading 支持「正在准备画面素材 x/y」「正在剪辑合成 x/y」子进度。
+- `app/services/video.py`：`render_image_zoom_video` 先按目标画幅 cover 裁剪
+  再做动态放大（原来对 4000×3000 原图逐帧缩放）；新增已渲染片段缓存复用
+  （mtime/时长/画幅一致即复用）；`preprocess_video` / `combine_videos` 带
+  逐素材/逐片段进度回调，并修复派生片段泄漏（clips_to_close 逆序关闭）。
+- `app/services/task.py`：素材阶段（40~50%）与合成阶段（50~75%）经
+  `_report_stage_progress` 用 `patch_task` 写 `stage_done/stage_total`；
+  修复 `update_task` 整体替换抹掉 `video_subject` 导致下载文件名退化的问题。
+- `app/services/packaging_templates.py`：`marketing` 预设补 `title_style="hot_red"`
+  （其余六套都有标题条，唯独带货片没有）；标题条启发式改为只取第一个短句、
+  每行硬上限 8 字、优先在「到」后语义切分。
+- `app/services/output_templates.py`：`viral_seeding` / `bold_pop` / `marketing`
+  三个花字模板 `subtitle_display_mode` 逐字 → 整句（保留 pop_spring 动画与
+  色块高亮——整句渲染才能命中关键词）。
+- i18n：新增 `Save To Downloads Done` / `Task Loading Hint Materials Progress` /
+  `Task Loading Hint Video Progress` 三键，补齐全部 13 个 locale。
+
+### 验证
+
+- 定向回归（改动面 8 个文件）全绿；全量回归数字见下方收口记录。
+- 过程教训两条已写进 AGENT_HANDOFF 第 8 节：① AppTest 不支持会访问会话的
+  format_func（一处控件炸掉 91 个整页复跑用例）；② AppTest 层测不到模块级
+  monkeypatch，「复制到下载夹」路径必须直接单测，否则会污染用户真实下载目录。
+
+### 已知限制及下一步
+
+- 图片「先裁后渲」显著降低单张耗时，但本地照片视频的**总时长**仍取决于素材
+  数量；完整提速效果待用户下次真实出片验证。
+- 子进度依赖前端 0.5s 轮询，粒度即 0.5s，已够用。
+
+### 文档同步
+
+- 本条开发日志；`docs/智能包装模板方案.md`（§2.2 marketing 标题条、§2.3 一键
+  下拉、§2.3.1 逐字→整句与标题条启发式）；`docs/AGENT_HANDOFF.md` 第 3/6/8/11 节。

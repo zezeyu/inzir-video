@@ -32,6 +32,7 @@
 | 2026-10-05 | 做视频页模式 Tab（一键自动剪辑 / 精细模式，默认一键）：两个面板不再上下堆叠；修掉 Tab 切换导致整页炸开几秒才恢复的 BUG | ✅ 已完成 |
 | 2026-10-05 | **智能包装模板**（参考剪映「智能包装」）：7 套包装方案（营销带货/科技风/生活Vlog/综艺娱乐/知识干货/价格报价/情感口播）各打包「剪辑节奏 + 字幕样式 + 配音腔调 + 转场 + 配乐 + 标题条」；一键模式按内容自动匹配、「换一批」换整套；精细模式 Step B 新增「画面包装」卡片画廊 | ✅ 已完成 |
 | 2026-10-05 | **精细模式 R3 默认值贯通**：精细模式初值改由自动决策引擎给出（风格推断 + 画幅建议），记住用户上次选择；「改文案重做」与被重做内容共用同一决策源；任务恢复补回包装模板 | ✅ 已完成 |
+| 2026-10-06 | **用户成片反馈五连修**：① 生成页闪烁（删遮罩三层冗余 blur 滤镜）；② 一键模式补「画面包装」下拉（显式选七套预设，非 auto 不参与换一批轮换）；③ 40%/50% 卡顿（图片先裁到画幅再渲染 + 渲染片段缓存复用 + 挑画面/剪辑合成逐条子进度「x/y」）；④ 成片质量（marketing 补 hot_red 标题条；viral_seeding/bold_pop/marketing 字幕逐字→整句；标题条启发式只取第一短句、每行≤8字）；⑤ 下载变全屏播放（统一保存入口：原生对话框→复制到「下载」夹→浏览器下载兜底，用户取消静默） | ✅ 已完成 |
 
 > 对应 Git 提交：
 > - `445ee70` docs + 改造方案
@@ -44,7 +45,8 @@
 > - `de6b174` 全屏 Loading 遮罩 + P2 智能决策（含 style_inference / title_tags 新服务）
 > - `d128b99` 做视频页模式 Tab 切换炸页 + 残留节点修复
 > - `f21162b` 智能包装模板 P1（方案见 `docs/智能包装模板方案.md`）
-> - `157aef7` 精细模式 R3 默认值贯通（本批）
+> - `157aef7` 精细模式 R3 默认值贯通
+> - （本批）用户成片反馈五连修，见 `git log --oneline -1`
 
 ## 3.1 交接时的实际落地状态（2026-10-05 23:2x 核对，可直接采信）
 
@@ -94,7 +96,11 @@
 - **精细模式默认值（R3）**：`webui/Main.py` 的 `_seed_fine_mode_defaults`（Step A 渲染前
   种风格/画幅）、`_write_creation_style_presets`（只由手动切风格触发）、
   `_apply_creation_style` / `_mark_fine_aspect_manual`（on_change 标记 manual）
-- **任务管线**：`app/services/task.py`（`_resolve_packaging_template` → `_resolve_auto_template`）
+- **任务管线**：`app/services/task.py`（`_resolve_packaging_template` → `_resolve_auto_template`；
+  素材/合成阶段的子进度经 `_report_stage_progress` 用 `patch_task` 写 `stage_done/stage_total`）
+- **成片保存统一入口**：`webui/Main.py` 的 `_render_video_save_action`（原生对话框 →
+  复制到「下载」夹 → 浏览器下载兜底；结果页与作品库都走它，桌面端**禁止**直接摆
+  `st.download_button`）
 - **脚本生成/精写**：`app/services/llm.py`（`polish_script`）
 - **视频参数模型**：`app/models/schema.py`
 - **测试回归**：`test/`（当前基线 **1507 passed / 17 skipped**，空闲机器约 4 分钟，
@@ -179,6 +185,19 @@
   断言全部变成假象（症状：`session["fine_defaults_seed"]["subject"]` 打印出
   `<MagicMock name='mock().strip()'>`）。补桩前先 `- set(dir(builtins))`。
   参考 `test_quick_create_intelligence.py` 的 `_exec_webui_functions_autostub`。
+- **AppTest 整页复跑 + 会访问会话的 format_func = 大面积假崩**（2026-10-06 血案）：
+  selectbox 的 `format_func` 会在脚本上下文之外被测试框架回放调用（`get_widget_states`
+  算 index 时），回调里调 `tr()` 会抛异常，`_format_value_for_widget` 把字符串值
+  原样回退 → `ValueError: 'auto' is not in list`。**一个这样的控件会炸掉所有
+  「整页 AppTest + 再 run 一次」的测试**（loomloom/ofox/bgm 等十几个文件、91 个
+  用例，症状极具误导性）。正确写法：渲染期把 label 预计算成 dict，
+  `format_func=labels.get`（dict.get 永不抛）。参考 `_render_quick_packaging_picker`
+  与 `_subtitle_preset_labels` 的既有注释。
+- **AppTest 层测不到模块级 monkeypatch**：AppTest 从文件重新执行 Main.py，
+  `monkeypatch.setattr(webui.Main, "_downloads_dir", ...)` 对脚本实例无效——
+  「失败时自动复制到下载夹」这类路径若在 AppTest 里触发，会**真的写进用户下载
+  目录**。凡涉及落盘路径的分支，改成对导入模块的直接单测
+  （`from webui import Main` 后调函数本体），别走 AppTest 界面层。
 
 ## 9. 本文件更新责任
 
@@ -262,4 +281,9 @@ P3 的目标：出片前拦一道质量闸——文案命中违禁词时给出�
 | 「改文案重做」的决策源 | `_quick_mode_decision(subject_override, script_override)` 传**被重做任务**的主题与新文案 | 原先读一键输入框的主题，与重做内容脱节（用户重做的是 B 文案，决策却按输入框里残留的 A 主题算） |
 | 任务恢复是否恢复包装模板 | **恢复**（合法值才写），并把种子标 manual | 不恢复会让「恢复任务后画廊卡片没亮」；标 manual 保证随后编辑主题不会把恢复回来的风格/画幅冲掉 |
 | 包装画廊 auto 的可见性 | 主题或文案非空时展示「已按内容自动匹配：{模板}」；**两者全空时不显示** | auto 不该是黑盒，用户要能预判一键包装的选择；但空内容挂一条推荐是误导 |
+| 一键模式包装下拉（2026-10-06） | 决策行下方新增显式下拉，`auto` 之外选了就覆盖自动匹配且**不参与「换一批」轮换**；widget key 独立（`quick_packaging_select`），与精细模式画廊 `packaging_card_*` 不撞 | 「能不能自己挑」和「默认零选择」是两个需求；显式选择被轮换冲掉会让用户以为选了个寂寞 |
+| 成片保存三级降级（2026-10-06） | 原生系统对话框 →（弹不出/失败）自动复制到「下载」文件夹并 toast →（连复制都失败）才露出浏览器下载按钮；**用户取消 = 静默** | 打包 App 的 Electron 壳会把 `st.download_button` 打开成全屏播放页且退不出（用户报障）；取消不是失败，不该吓唬用户 |
+| 三个花字模板的字幕模式（2026-10-06） | `viral_seeding` / `bold_pop` / `marketing` 从逐字改**整句**（保留 pop_spring 动画与色块高亮） | Edge 逐词时间轴把 30s 文案切成 79 条 1~2 字碎条（中位 0.29s），肉眼不可读且单字无法命中关键词高亮 |
+| `marketing` 预设标题条（2026-10-06） | 补 `title_style="hot_red"` | 带货片没有标题条是预设缺漏；其余六套都有 |
+| 标题条文字启发式（2026-10-06） | 只取第一个短句（换行/句末标点断句），每行硬上限 8 字，优先在「到」后切 | 用户会把整段口播文案粘进主题框；半句话标题和溢出都不可接受 |
 

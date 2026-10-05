@@ -1024,6 +1024,16 @@ def loudness_normalize_audio(audio_path: str, target_i: str = "-14") -> bool:
     return False
 
 
+def _report_combine_progress(on_progress, done: int, total: int) -> None:
+    """合成阶段子进度回调；回调异常绝不能影响出片。"""
+    if on_progress is None:
+        return
+    try:
+        on_progress(done, total)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"combine progress callback failed: {exc}")
+
+
 def combine_videos(
     combined_video_path: str,
     video_paths: List[str],
@@ -1039,6 +1049,7 @@ def combine_videos(
     source_groups: dict[str, str] | None = None,
     used_video_paths: List[str] | None = None,
     clip_durations: List[float] | None = None,
+    on_progress=None,
 ) -> str:
     audio_clip = AudioFileClip(audio_file)
     try:
@@ -1218,6 +1229,9 @@ def combine_videos(
                 )
             )
             video_duration += clip_duration_saved
+            _report_combine_progress(
+                on_progress, i + 1, len(subclipped_items)
+            )
             
         except Exception as e:
             logger.error(f"failed to process clip: {str(e)}")
@@ -1927,7 +1941,9 @@ def generate_video(
         return bgm_mix_succeeded
 
 
-def render_image_zoom_video(image_path: str, clip_duration: int = 5) -> str:
+def render_image_zoom_video(
+    image_path: str, clip_duration: int = 5, target_size: tuple[int, int] | None = None
+) -> str:
     """
     将单张本地图片渲染为带缓慢放大效果的 mp4 片段，返回输出文件路径。
 
@@ -1935,9 +1951,28 @@ def render_image_zoom_video(image_path: str, clip_duration: int = 5) -> str:
     逻辑：ImageClip 按 clip_duration 固定时长播放，并叠加每秒约 3% 的
     动态放大，避免静态画面在成片中显得呆板。渲染异常由调用方按各自
     素材源的失败约定处理。
+
+    ``target_size`` 给定时先按 cover 规则把源图缩放并居中裁剪到成片画幅再
+    做动态放大。这一步是**性能关键**：手机照片动辄 4000×3000，直接对它做
+    逐帧动态缩放再按 30fps 编码，单张要 50 秒以上（实测 11 张照片的素材
+    预处理耗时 4 分钟）；先裁到画幅再缩放，可见画面完全一致，但每帧的像素
+    量降到 1/6，且后续 combine_videos 的 cover 裁剪变成空操作。
     """
-    clip = ImageClip(image_path).with_duration(clip_duration).with_position("center")
+    source_clip = ImageClip(image_path).with_duration(clip_duration).with_position(
+        "center"
+    )
+    clips_to_close = [source_clip]
     try:
+        clip = source_clip
+        if target_size:
+            clip = _fit_clip_to_canvas(
+                source_clip,
+                target_width=int(target_size[0]),
+                target_height=int(target_size[1]),
+                fit_mode=VideoFitMode.cover,
+            )
+            if clip is not source_clip:
+                clips_to_close.append(clip)
         # Apply a zoom effect using the resize method.
         # A lambda function is used to make the zoom effect dynamic over time.
         # The zoom effect starts from the original size and gradually scales up to 120%.
@@ -1946,10 +1981,12 @@ def render_image_zoom_video(image_path: str, clip_duration: int = 5) -> str:
         zoom_clip = clip.resized(
             lambda t: 1 + (clip_duration * 0.03) * (t / clip.duration)
         )
+        clips_to_close.append(zoom_clip)
 
         # Optionally, create a composite video clip containing the zoomed clip.
         # This is useful if you want to add other elements to the video.
         final_clip = CompositeVideoClip([zoom_clip])
+        clips_to_close.append(final_clip)
         try:
             # Output the video to a file.
             video_file = f"{image_path}.mp4"
@@ -1958,7 +1995,12 @@ def render_image_zoom_video(image_path: str, clip_duration: int = 5) -> str:
         finally:
             close_clip(final_clip)
     finally:
-        close_clip(clip)
+        # 逆序关闭：先放掉派生的缩放/裁剪片段，再放掉持有图片文件的源片段。
+        for item in reversed(clips_to_close):
+            try:
+                close_clip(item)
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def _indexed_local_material_paths() -> set[str]:
@@ -1998,7 +2040,58 @@ def resolve_local_material_path(
     return candidate if candidate in set(indexed_paths or ()) else None
 
 
-def preprocess_video(materials: List[MaterialInfo], clip_duration=4):
+def _reusable_image_clip(
+    video_path: str,
+    image_path: str,
+    clip_duration: float,
+    target_size: tuple[int, int] | None,
+) -> bool:
+    """判断上一次渲染好的图片片段能否直接复用。
+
+    手机相册里的照片动辄 4000×3000，"图片 → 片段"单张要几十秒；同一批素材
+    反复出片时不该重复渲染。复用条件严格一些：文件比源图新、时长对得上、
+    画幅与本次一致（用户切换横竖屏后必须重渲染）。
+    """
+    if not video_path or not os.path.exists(video_path):
+        return False
+    try:
+        if os.path.getmtime(video_path) < os.path.getmtime(image_path):
+            return False
+    except OSError:
+        return False
+    try:
+        clip = _open_video_clip_quietly(video_path)
+    except Exception:  # noqa: BLE001
+        return False
+    try:
+        size = tuple(int(value) for value in clip.size)
+        duration = float(clip.duration or 0)
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        close_clip(clip)
+    if abs(duration - float(clip_duration)) > 0.25:
+        return False
+    if target_size and size != (int(target_size[0]), int(target_size[1])):
+        return False
+    return True
+
+
+def preprocess_video(
+    materials: List[MaterialInfo],
+    clip_duration=4,
+    target_size: tuple[int, int] | None = None,
+    on_progress=None,
+):
+    """把本地素材整理成可以直接进入合成流程的片段。
+
+    ``target_size`` 为成片画幅（宽, 高）：图片素材会先裁剪缩放到这个尺寸再
+    渲染，既避免对 4000×3000 原图逐帧动态缩放（单张 50 秒以上），也让后续
+    ``combine_videos`` 的画幅归一化变成空操作。
+
+    ``on_progress(done, total)`` 在每张素材处理完成后回调，供任务层上报子进度
+    ——素材预处理是整条流水线最慢的两段之一，没有子进度时用户会以为卡死了。
+    """
     # WebUI 在某些二次生成场景下可能传入空素材列表，这里直接返回空结果，避免抛出 NoneType 异常。
     if not materials:
         return []
@@ -2007,6 +2100,16 @@ def preprocess_video(materials: List[MaterialInfo], clip_duration=4):
     valid_materials = []
     local_videos_dir = utils.storage_dir("local_videos", create=True)
     indexed_material_paths = _indexed_local_material_paths()
+    total = len([item for item in materials if item.url])
+    processed = 0
+
+    def _report_progress() -> None:
+        if on_progress is None:
+            return
+        try:
+            on_progress(processed, total)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"preprocess progress callback failed: {exc}")
 
     for material in materials:
         if not material.url:
@@ -2025,6 +2128,8 @@ def preprocess_video(materials: List[MaterialInfo], clip_duration=4):
                 f"local_videos_dir: {local_videos_dir}, "
                 f"error: not uploaded or indexed in the material library"
             )
+            processed += 1
+            _report_progress()
             continue
 
         ext = utils.parse_extension(material_source_path)
@@ -2046,6 +2151,8 @@ def preprocess_video(materials: List[MaterialInfo], clip_duration=4):
                 logger.warning(
                     f"skip unreadable local material: {material.url}, error: {str(exc)}"
                 )
+                processed += 1
+                _report_progress()
                 continue
         try:
             width = clip.size[0]
@@ -2058,6 +2165,8 @@ def preprocess_video(materials: List[MaterialInfo], clip_duration=4):
                 )
                 # 探测到低分辨率素材后立即关闭资源，并且不要把该素材返回给后续流程。
                 close_clip(clip)
+                processed += 1
+                _report_progress()
                 continue
 
             if ext in const.FILE_TYPE_IMAGES:
@@ -2065,9 +2174,16 @@ def preprocess_video(materials: List[MaterialInfo], clip_duration=4):
                 # 探测尺寸时已经打开过一次素材，这里先释放探测句柄，再渲染
                 # 用于导出的图片片段。
                 close_clip(clip)
-                video_file = render_image_zoom_video(
-                    material_source_path, clip_duration
-                )
+                cached_path = f"{material_source_path}.mp4"
+                if _reusable_image_clip(
+                    cached_path, material_source_path, clip_duration, target_size
+                ):
+                    logger.info(f"reuse rendered image clip: {cached_path}")
+                    video_file = cached_path
+                else:
+                    video_file = render_image_zoom_video(
+                        material_source_path, clip_duration, target_size=target_size
+                    )
                 material.url = video_file
                 logger.success(f"image processed: {video_file}")
             else:
@@ -2081,5 +2197,7 @@ def preprocess_video(materials: List[MaterialInfo], clip_duration=4):
             raise
 
         valid_materials.append(material)
+        processed += 1
+        _report_progress()
 
     return valid_materials

@@ -105,7 +105,7 @@ def _decision_namespace(
         "packaging_templates": packaging_templates,
         "output_templates": output_templates,
         "VideoAspect": VideoAspect,
-        "config": SimpleNamespace(app={}),
+        "config": SimpleNamespace(app={}, ui={}),
         "voice": SimpleNamespace(get_all_azure_voices=lambda: list(voices)),
         "FREE_TTS_FALLBACK_VOICE": "zh-free-fallback",
         "_available_creation_assets": lambda: [],
@@ -120,6 +120,8 @@ def _decision_namespace(
             "_quick_decision_rotation",
             "_rotate_quick_choice",
             "_quick_packaging_voice",
+            # 一键决策会读用户显式选过的包装模板（非 auto 时不参与轮换）。
+            "_current_packaging_template",
         ),
         namespace,
     )
@@ -570,6 +572,8 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
         "_render_current_generation_task": MagicMock(),
         "_switch_quick_card_to_fine_mode": MagicMock(),
         "_reroll_quick_decision": MagicMock(),
+        # 决策行下方的包装模板下拉（一键模式显式选模板入口）。
+        "_render_quick_packaging_picker": MagicMock(),
     }
     _exec_webui_function("_render_quick_create_card", namespace)
     namespace["_render_quick_create_card"]()
@@ -615,6 +619,7 @@ def _card_namespace(session, current_task_renderer):
         "_render_current_generation_task": current_task_renderer,
         "_switch_quick_card_to_fine_mode": MagicMock(),
         "_reroll_quick_decision": MagicMock(),
+        "_render_quick_packaging_picker": MagicMock(),
     }
 
 

@@ -76,7 +76,8 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         clip_speed=1.05,
         bgm_type="random",
         bgm_volume=0.22,
-        title_style="",
+        # 带货片必须有标题条：旧版留空，用户拿到的是"没有标题"的裸片。
+        title_style="hot_red",
     ),
     "tech": PackagingTemplate(
         id="tech",
@@ -260,8 +261,19 @@ def packaging_candidates(script: str = "", subject: str = "") -> list[str]:
 
 
 def _heuristic_title_lines(subject: str) -> list[str]:
-    """从主题生成 1-2 行标题条文字（每行不超过 8 字，避免标题条溢出）。"""
-    text = re.sub(r"[，。！？、,.!?\s]", "", str(subject or "").strip())
+    """从主题生成 1-2 行标题条文字（每行不超过 8 字，避免标题条溢出）。
+
+    一键模式里用户可能整段粘贴口播文案当主题，直接按字符切会把标题条
+    切成半句话。这里先取**第一个短句**（按换行/标点断句），再决定行数：
+    短句本身够短就一行，稍长就分两行，仍然超长则截断，保证标题条不会
+    出现"半句话"或溢出画面。
+    """
+    raw = str(subject or "").strip()
+    if not raw:
+        return []
+    # 先按换行/句末标点取第一句，避免整段粘贴的文案把标题撑爆。
+    first_clause = re.split(r"[\n\r。！？!?；;]", raw)[0]
+    text = re.sub(r"[，。！？、,.!?\s]+", "", first_clause)
     if not text:
         return []
     if len(text) <= 8:
@@ -272,8 +284,11 @@ def _heuristic_title_lines(subject: str) -> list[str]:
         cut = cut + 3
     else:
         cut = 8
-    cut = max(2, min(cut, len(text) - 2))
-    return [text[:cut], text[cut:]]
+    cut = max(2, min(cut, 8, len(text) - 2))
+    second = text[cut:][:8]
+    if not second:
+        return [text[:cut]]
+    return [text[:cut], second]
 
 
 def apply_packaging_template(
