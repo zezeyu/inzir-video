@@ -42,6 +42,55 @@ PUBLISH_PLATFORMS = {
 }
 
 
+# 主题里提到发布平台/横竖屏时的关键词（P2 智能决策：画幅按平台建议）。
+# 平台关键词只认这四家官方创作平台；它们的主流量形态都是竖屏。
+PLATFORM_KEYWORDS = {
+    "douyin": ("抖音", "douyin", "tiktok"),
+    "channels": ("视频号", "微信视频号", "wechat channels"),
+    "xiaohongshu": ("小红书", "红书", "xiaohongshu", "rednote"),
+    "kuaishou": ("快手", "kuaishou"),
+}
+# 横屏形态的强信号：平台名或方向词。命中即建议 16:9，否则保持竖屏默认。
+LANDSCAPE_HINTS = (
+    "横屏",
+    "横版",
+    "b站",
+    "哔哩哔哩",
+    "bilibili",
+    "西瓜视频",
+    "youtube",
+    "油管",
+    "16:9",
+    "宽屏",
+)
+
+
+def detect_platform_hint(text: str) -> str:
+    """从一句话主题里识别发布平台，返回平台 ID（未识别返回空串）。"""
+    value = str(text or "").lower()
+    if not value.strip():
+        return ""
+    for platform_id, keywords in PLATFORM_KEYWORDS.items():
+        if any(keyword in value for keyword in keywords):
+            return platform_id
+    return ""
+
+
+def detect_aspect_hint(text: str) -> str:
+    """从一句话主题里识别画幅建议，返回 "landscape" / "portrait" / ""。
+
+    空串表示没有明确信号，调用方保持各自默认值（快速通道默认竖屏）。
+    """
+    value = str(text or "").lower()
+    if not value.strip():
+        return ""
+    if any(keyword in value for keyword in LANDSCAPE_HINTS):
+        return "landscape"
+    if detect_platform_hint(value):
+        return "portrait"
+    return ""
+
+
 def copy_text_to_clipboard(text: str) -> bool:
     """把发布文案复制到系统剪贴板。
 
@@ -151,6 +200,26 @@ def build_platform_publish_text(
         _clip(title, spec["title_max"]),
         _clip(script, spec["caption_max"]),
         video_terms,
+        max_hashtags=spec["hashtag_count"] or 8,
+    )
+
+
+def build_platform_publish_text_from_metadata(
+    metadata: dict,
+    platform_id: str = "douyin",
+) -> str:
+    """用任务产物里的发布元数据（title_tags 生成）组装该平台文案。
+
+    与 ``build_platform_publish_text`` 的差别：标题/正文/话题全部来自
+    生成结果，只在平台上限内裁剪，不再回落到检索词拼标签。
+    """
+    if not isinstance(metadata, dict):
+        return ""
+    spec = platform_spec(platform_id)
+    return build_publish_text(
+        _clip(str(metadata.get("title") or ""), spec["title_max"]),
+        _clip(str(metadata.get("caption") or ""), spec["caption_max"]),
+        metadata.get("hashtags") or [],
         max_hashtags=spec["hashtag_count"] or 8,
     )
 

@@ -936,6 +936,19 @@
     "Task Stage Subtitle": "对字幕",
     "Task Stage Materials": "挑画面",
     "Task Stage Video": "剪辑合成",
+    "Task Loading Title": "智能剪辑",
+    "Task Loading Running": "正在执行",
+    "Task Loading State Done": "已完成",
+    "Task Loading State Active": "处理中",
+    "Task Loading State Queued": "未开始",
+    "Task Loading Hint Script": "正在理解你的主题，写出第一版文案…",
+    "Task Loading Hint Polish": "正在打磨口播稿，把句子理顺说顺…",
+    "Task Loading Hint Audio": "正在合成配音，语气和停顿都在调…",
+    "Task Loading Hint Subtitle": "正在对齐字幕时间轴…",
+    "Task Loading Hint Materials": "正在挑选画面素材，给每句话配上画面…",
+    "Task Loading Hint Video": "正在剪辑合成，马上就好…",
+    "Task Loading Foot": "制作过程中请不要关闭页面，完成后会自动展示成片",
+    "Task Loading Minimize": "后台运行",
     "Quick Result Script Title": "这条视频的文案（自动生成，可修改后重做）",
     "Quick Result Redo": "改文案重做",
     "Quick Result Refine": "转入精细模式",
@@ -961,6 +974,9 @@
     "Creation Step B": "第二步 · 定画面与声音",
     "Context Row Profile Ready": "店铺档案：{name} · {industry}",
     "Context Row No Profile": "未选店铺档案，将使用通用文案",
-    "Context Row Expander": "店铺档案与行业"
+    "Context Row Expander": "店铺档案与行业",
+    "Aspect Portrait Short": "竖屏",
+    "Aspect Landscape Short": "横屏",
+    "Quick Create Source Degraded": "本地素材为空，已自动改用{source}画面"
   }
 }

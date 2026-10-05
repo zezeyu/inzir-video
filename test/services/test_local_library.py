@@ -470,3 +470,40 @@ def test_storage_dir_override_redirects_release_data_directory(tmp_path, monkeyp
 
     monkeypatch.delenv("INZIR_STORAGE_DIR")
     assert utils.storage_dir().startswith(utils.root_dir())
+
+
+def test_record_generated_works_prefers_generated_title(tmp_path):
+    """P2 自动标题：任务产物带 social_metadata 时作品标题优先用它。"""
+    library = LocalLibrary(tmp_path / "library.db")
+    video_path = _write_fake_video(tmp_path)
+
+    works = record_generated_works(
+        task_id="task-metadata",
+        params={"video_subject": "装修案例宣传"},
+        script="脚本",
+        video_versions=[
+            {"index": 1, "state": "complete", "video": str(video_path)}
+        ],
+        library=library,
+        social_metadata={
+            "title": "装修避坑指南：这三处千万别省钱",
+            "caption": "三分钟看完",
+            "hashtags": ["装修", "避坑"],
+        },
+    )
+    assert works[0].title == "装修避坑指南：这三处千万别省钱"
+    assert works[0].params["social_metadata"]["hashtags"] == ["装修", "避坑"]
+
+    # 元数据标题为空时回落到视频主题（video_path 唯一，需换一个文件）。
+    video_path_2 = _write_fake_video(tmp_path, "final-fallback.mp4")
+    works = record_generated_works(
+        task_id="task-metadata-2",
+        params={"video_subject": "装修案例宣传"},
+        script="脚本",
+        video_versions=[
+            {"index": 1, "state": "complete", "video": str(video_path_2)}
+        ],
+        library=library,
+        social_metadata={"title": "  ", "caption": "", "hashtags": []},
+    )
+    assert works[0].title == "装修案例宣传"

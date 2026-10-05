@@ -936,6 +936,19 @@
     "Task Stage Subtitle": "Aligning subtitles",
     "Task Stage Materials": "Picking footage",
     "Task Stage Video": "Editing video",
+    "Task Loading Title": "Smart Editing",
+    "Task Loading Running": "In progress",
+    "Task Loading State Done": "Done",
+    "Task Loading State Active": "Working",
+    "Task Loading State Queued": "Pending",
+    "Task Loading Hint Script": "Understanding your topic and writing the first draft…",
+    "Task Loading Hint Polish": "Polishing the script so it reads naturally…",
+    "Task Loading Hint Audio": "Synthesizing the voiceover…",
+    "Task Loading Hint Subtitle": "Aligning subtitle timings…",
+    "Task Loading Hint Materials": "Picking visuals for every line…",
+    "Task Loading Hint Video": "Editing and rendering — almost there…",
+    "Task Loading Foot": "Please keep this page open; the video shows up here when it is ready",
+    "Task Loading Minimize": "Run in background",
     "Quick Result Script Title": "Script for this video (auto-generated, edit and regenerate)",
     "Quick Result Redo": "Edit & redo",
     "Quick Result Refine": "Fine-tune mode",
@@ -961,6 +974,9 @@
     "Creation Step B": "Step 2 · Picture & voice",
     "Context Row Profile Ready": "Shop profile: {name} · {industry}",
     "Context Row No Profile": "No shop profile selected; generic copy will be used",
-    "Context Row Expander": "Shop profile & industry"
+    "Context Row Expander": "Shop profile & industry",
+    "Aspect Portrait Short": "Portrait",
+    "Aspect Landscape Short": "Landscape",
+    "Quick Create Source Degraded": "No local materials left, switched to {source} footage automatically"
   }
 }

@@ -660,6 +660,22 @@
     "Creation Step B": "Passo 2 · Immagine e voce",
     "Context Row Profile Ready": "Profilo negozio: {name} · {industry}",
     "Context Row No Profile": "Nessun profilo negozio; verrà usato un testo generico",
-    "Context Row Expander": "Profilo negozio e settore"
+    "Context Row Expander": "Profilo negozio e settore",
+    "Aspect Portrait Short": "Verticale",
+    "Aspect Landscape Short": "Orizzontale",
+    "Quick Create Source Degraded": "Nessun materiale locale rimasto, passato automaticamente ai filmati {source}",
+    "Task Loading Title": "Montaggio intelligente",
+    "Task Loading Running": "In corso",
+    "Task Loading State Done": "Completato",
+    "Task Loading State Active": "In lavorazione",
+    "Task Loading State Queued": "In attesa",
+    "Task Loading Hint Script": "Sto capendo il tuo tema e scrivendo la prima bozza…",
+    "Task Loading Hint Polish": "Rifinisco il testo per renderlo naturale…",
+    "Task Loading Hint Audio": "Sintetizzo la voce narrante…",
+    "Task Loading Hint Subtitle": "Allineo i tempi dei sottotitoli…",
+    "Task Loading Hint Materials": "Scelgo le immagini per ogni frase…",
+    "Task Loading Hint Video": "Montaggio e rendering — quasi finito…",
+    "Task Loading Foot": "Tieni questa pagina aperta; il video apparirà qui quando è pronto",
+    "Task Loading Minimize": "Esegui in background"
   }
 }

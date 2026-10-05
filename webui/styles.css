@@ -1460,3 +1460,317 @@ div[class*="st-key-media_card_"],
         --inz-bg: #F4F6FB; /* 产品锁亮色，暗色偏好不改主面板，仅兜底局部 */
     }
 }
+
+/* ============================================================
+   2026-10-05 生成中全屏 Loading（替代面向客户的裸进度 + 技术日志）
+   设计意图：视频生成期间用整屏磨砂遮罩接管画面——背景虚化、居中大号
+   百分比、顶部阶段步骤条，用户只看到"正在做什么"，看不到任何程序日志。
+   实现约束：进度 Fragment 每 0.5s 轮询一次；React 仅在 HTML 字符串变化
+   时才重建 DOM，因此这里只使用"起点为不可见状态"的循环动画——重建时
+   表现为一次新的自然循环，不会出现元素跳变。
+   ============================================================ */
+
+.inzir-loading-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000; /* 高于 Streamlit 弹窗/侧边栏，确保完整接管画面 */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(24px, 4vh) 20px;
+    overflow: auto;
+    background: rgba(242, 245, 251, .68);
+    -webkit-backdrop-filter: blur(20px) saturate(1.12);
+    backdrop-filter: blur(20px) saturate(1.12);
+    /* 遮罩阻断交互：生成期间页面不可误触，避免重复提交任务 */
+    pointer-events: auto;
+    cursor: progress;
+}
+
+/* 背景光晕：呼吸式缓慢明灭，营造"运行中"的空气感 */
+.inzir-loading-aurora {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+.inzir-loading-aurora::before,
+.inzir-loading-aurora::after {
+    content: "";
+    position: absolute;
+    width: 54vw;
+    height: 54vw;
+    border-radius: 50%;
+    filter: blur(58px);
+    opacity: .28;
+}
+.inzir-loading-aurora::before {
+    top: -16vw;
+    left: -10vw;
+    background: radial-gradient(circle, rgba(37, 99, 235, .55), rgba(37, 99, 235, 0) 68%);
+    animation: inzir-aurora-breathe 6.5s ease-in-out infinite alternate;
+}
+.inzir-loading-aurora::after {
+    right: -12vw;
+    bottom: -20vw;
+    background: radial-gradient(circle, rgba(88, 166, 255, .5), rgba(88, 166, 255, 0) 68%);
+    animation: inzir-aurora-breathe 8.5s ease-in-out infinite alternate-reverse;
+}
+@keyframes inzir-aurora-breathe {
+    from { opacity: .16; }
+    to { opacity: .42; }
+}
+
+/* 玻璃面板：不描硬边，用白玻璃 + 大投影浮在虚化背景上 */
+.inzir-loading-panel {
+    position: relative;
+    z-index: 1;
+    width: min(680px, 94vw);
+    padding: 38px 44px 30px;
+    border: 1px solid rgba(255, 255, 255, .92);
+    border-radius: 30px;
+    background: rgba(255, 255, 255, .74);
+    box-shadow: 0 28px 90px rgba(35, 55, 110, .16), 0 2px 10px rgba(35, 55, 110, .05);
+    -webkit-backdrop-filter: blur(22px) saturate(1.08);
+    backdrop-filter: blur(22px) saturate(1.08);
+    text-align: center;
+}
+
+/* 顶部阶段步骤条：已完成打勾、当前脉冲、未开始留白 */
+.inzir-lsteps {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    margin-bottom: 30px;
+}
+.inzir-lstep {
+    display: flex;
+    flex: 0 1 116px;
+    min-width: 74px;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+}
+.inzir-lstep-dot {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border: 1.5px solid var(--inz-border);
+    border-radius: 50%;
+    background: #FFFFFF;
+    color: var(--inz-ink-4);
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+/* 当前阶段的扩散光圈：起点透明度为 0，重建时表现为一次新的扩散 */
+.inzir-lstep.is-active .inzir-lstep-dot::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border: 1.5px solid var(--inz-primary);
+    border-radius: 50%;
+    opacity: 0;
+    animation: inzir-lstep-ripple 1.6s var(--inz-ease) infinite;
+}
+@keyframes inzir-lstep-ripple {
+    0% { opacity: .55; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.85); }
+}
+.inzir-lstep-label {
+    color: var(--inz-ink-4);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.inzir-lstep-state {
+    color: var(--inz-ink-4);
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.inzir-lstep.is-done .inzir-lstep-dot {
+    border-color: var(--inz-primary);
+    background: var(--inz-primary);
+    color: #FFFFFF;
+}
+.inzir-lstep.is-done .inzir-lstep-state { color: var(--inz-ink-3); }
+.inzir-lstep.is-active .inzir-lstep-dot {
+    border-color: var(--inz-primary);
+    background: #FFFFFF;
+    color: var(--inz-primary);
+}
+.inzir-lstep.is-active .inzir-lstep-label,
+.inzir-lstep.is-active .inzir-lstep-state { color: var(--inz-primary); }
+.inzir-lstep-line {
+    flex: 1 1 22px;
+    min-width: 12px;
+    height: 1.5px;
+    margin-top: 13px;
+    border-radius: 2px;
+    background: var(--inz-border);
+}
+.inzir-lstep-line.is-done { background: var(--inz-primary-border); }
+
+/* 中段：大标题 → 正在执行 → 阶段名 → 超大百分比 */
+.inzir-loading-title {
+    color: var(--inz-ink);
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.6px;
+    line-height: 1.2;
+}
+.inzir-loading-caption {
+    margin-top: 16px;
+    color: var(--inz-ink-3);
+    font-size: 12px;
+    letter-spacing: .4px;
+}
+.inzir-loading-stage {
+    margin-top: 4px;
+    color: var(--inz-ink);
+    font-size: 16px;
+    font-weight: 600;
+}
+.inzir-loading-percent {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 3px;
+    margin-top: 6px;
+    color: var(--inz-ink);
+    font-size: 76px;
+    font-weight: 800;
+    letter-spacing: -3px;
+    line-height: 1.06;
+    font-variant-numeric: tabular-nums;
+}
+.inzir-loading-percent-unit {
+    color: var(--inz-ink-3);
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+/* 进度条：蓝渐变 + 高光扫过（高光起点在轨道外，重建即重新扫一次） */
+.inzir-loading-bar {
+    position: relative;
+    width: min(420px, 100%);
+    height: 6px;
+    margin: 20px auto 0;
+    border-radius: var(--inz-r-pill);
+    background: #E4E9F4;
+    overflow: hidden;
+}
+.inzir-loading-bar-fill {
+    position: relative;
+    height: 100%;
+    border-radius: var(--inz-r-pill);
+    background: linear-gradient(90deg, var(--inz-primary-deep), #5B8DEF);
+    transition: width var(--inz-dur) var(--inz-ease);
+}
+.inzir-loading-bar-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, .62) 50%,
+        rgba(255, 255, 255, 0) 100%
+    );
+    transform: translateX(-100%);
+    animation: inzir-bar-sheen 1.5s var(--inz-ease) infinite;
+}
+@keyframes inzir-bar-sheen {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+}
+
+.inzir-loading-hint {
+    margin-top: 18px;
+    color: var(--inz-ink-2);
+    font-size: 13.5px;
+    line-height: 1.6;
+}
+.inzir-loading-foot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(232, 236, 244, .9);
+    color: var(--inz-ink-4);
+    font-size: 12px;
+}
+.inzir-loading-foot-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--inz-primary);
+    animation: inzir-foot-blink 1.4s ease-in-out infinite;
+}
+@keyframes inzir-foot-blink {
+    0%, 100% { opacity: .25; }
+    50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .inzir-loading-aurora::before,
+    .inzir-loading-aurora::after,
+    .inzir-lstep.is-active .inzir-lstep-dot::after,
+    .inzir-loading-bar-fill::after,
+    .inzir-loading-foot-dot { animation: none; }
+}
+
+/* 全屏 Loading 的逃生出口：把 Streamlit 按钮提到遮罩之上并收成胶囊次级按钮。
+   全屏遮罩阻断页面交互，用户靠它退回内联进度，避免被彻底锁在加载画面里。 */
+div[class*="st-key-generation_overlay_minimize_"] {
+    position: fixed !important;
+    right: 26px;
+    bottom: 24px;
+    z-index: 2147483001 !important;
+    width: auto !important;
+    margin: 0 !important;
+}
+div[class*="st-key-generation_overlay_minimize_"] button {
+    min-height: 0 !important;
+    padding: 8px 18px !important;
+    border: 1px solid rgba(255, 255, 255, .95) !important;
+    border-radius: var(--inz-r-pill) !important;
+    background: rgba(255, 255, 255, .86) !important;
+    box-shadow: var(--inz-shadow-md) !important;
+    color: var(--inz-ink-2) !important;
+    font-size: 13px !important;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+}
+div[class*="st-key-generation_overlay_minimize_"] button:hover {
+    border-color: var(--inz-primary-border) !important;
+    background: #FFFFFF !important;
+    color: var(--inz-primary) !important;
+}
+
+/* 移动端：步骤条收窄、字号下调，保证一屏内不换行挤压 */
+@media (max-width: 768px) {
+    .inzir-loading-panel { padding: 26px 20px 22px; border-radius: 24px; }
+    .inzir-lsteps { margin-bottom: 22px; }
+    .inzir-lstep { flex: 1 1 auto; min-width: 0; }
+    .inzir-lstep-label { font-size: 10.5px; }
+    .inzir-lstep-state { display: none; }
+    .inzir-lstep-line { flex: 1 1 10px; }
+    .inzir-loading-title { font-size: 24px; }
+    .inzir-loading-percent { font-size: 58px; }
+    .inzir-loading-percent-unit { font-size: 22px; }
+    .inzir-loading-hint { font-size: 12.5px; }
+    /* 逃生出口移到面板下方居中，避免与内容重叠 */
+    div[class*="st-key-generation_overlay_minimize_"] {
+        right: 50%;
+        bottom: 16px;
+        transform: translateX(50%);
+    }
+}

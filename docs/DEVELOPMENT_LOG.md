@@ -1697,3 +1697,69 @@ Apache-2.0 开源，客户可自行部署完全免费。本软件不代收代付
 
 - P2：智能决策（自动标题标签、平台画幅、素材降级），随后 R3 默认值贯通。
 
+## 2026-10-05（第二十六批）：P2 智能决策——风格推断 / 自动标题标签 / 平台画幅 / 素材降级
+
+### 需求
+
+《一键全自动模式改造方案》Phase 2：让"默认值"从静态推荐升级为按内容
+决策。快速通道的自动决策标签行（行业/风格/声音/素材）之上，新增风格
+按主题精判、画幅按平台建议、成片自动带标题+话题标签、素材源提交期
+智能降级；一键与精细两模式同时受益（自动标题写入作品库）。
+
+### 修改
+
+- 新增 `app/services/style_inference.py`：风格自动推断，与行业推断同一
+  模式——关键词即时匹配（离线零成本）优先，未命中时 LLM 精判（整词
+  正则检索响应，命中才采信），异常回退 `professional`；
+- 新增 `app/services/title_tags.py`：`generate_social_metadata_for_work`
+  复用 `llm.generate_social_metadata`，把成片脚本转成「标题 + 平台文案
+  + 话题标签」，全部异常静默降级返回 None，绝不影响已完成的视频任务；
+- `app/services/task.py`：`_run_pipeline` 成片完成并写入任务状态后、
+  作品入库前生成发布元数据——写入任务状态 `social_metadata`（用
+  **`patch_task` 合并**，`update_task` 是整体替换会抹掉产物字段），再经
+  `_record_completed_works` 显式传参随作品参数快照入库（VideoParams 不
+  承载该字段——它 extra 不是 allow，附加属性赋值会被 pydantic 拒绝）；
+- `app/services/local_library.py`：作品标题优先用 `social_metadata.title`
+  （比原始主题更像作品标题），为空回落 `video_subject`；
+- `app/services/quick_publish.py`：
+  - 新增 `detect_platform_hint` / `detect_aspect_hint`：主题提到
+    抖音/视频号/小红书/快手 → portrait；横屏/横版/B站/西瓜/YouTube/
+    16:9 → landscape（横屏信号优先于平台信号）；平台关键词与
+    `PUBLISH_PLATFORMS` 同源维护；
+  - 新增 `build_platform_publish_text_from_metadata`：用任务产物元数据
+    按平台上限组装发布文案；
+- `webui/Main.py`：
+  - `_infer_quick_creation_style`：主题驱动风格，LLM 结果按主题会话
+    级缓存（上限 32 条），主题为空回落精细模式所选风格；
+  - `_quick_mode_decision`：接入风格推断 + 画幅平台建议，决策新增
+    `aspect_hint` / `platform_hint`；
+  - `_render_quick_create_card`：决策标签行新增「平台 · 横竖屏」标签；
+  - `_degrade_quick_local_source`：本地素材提交瞬间为空 → 自动降级到
+    已配置免费库存源（付费 AI 源永不自动选择），经会话标记由
+    `_toast_quick_submission_feedback` 在两个提交点 toast 提示；
+  - `_render_work_publish_page`：发出去页初始文案优先用任务产物里的
+    发布元数据，没有再回落通用组装；
+- `webui/i18n/*.json`（13 语言）：新增 3 词条（横/竖屏短标签、素材源
+  降级提示）；
+- 测试：新增 `test_style_inference.py`（9 例）、`test_title_tags.py`
+  （6 例）、`test_quick_create_intelligence.py`（9 例，AST 抽取 WebUI
+  决策函数）；`test_quick_publish.py` 追加 8 例；`test_local_library.py`
+  追加 1 例。
+
+### 设计决策记录
+
+- 风格 LLM 精判放在快速通道渲染期但按主题缓存：text_area 只在失焦/
+  Ctrl+Enter 时触发 rerun，每个主题只付一次几秒的模型延迟，卡片标签
+  即时可见、可经「调整」进 Step A 推翻；
+- 发布元数据生成放在任务标记完成后、作品入库前：不拖慢任务完成信号，
+  作品快照天然带上元数据；任务状态二次写入必须走 `patch_task`；
+- 元数据生成有双重保护：LLM 未配置（无 Key）直接跳过，不做五轮注定
+  失败的请求；已配置但挂起时 20s 硬超时放行（openai 客户端默认超时
+  很长，必须在调用方兜底）；回归测试在 conftest 全局关闭该增强能力，
+  防止本机真实 Key 被测试触发计费请求；
+- 卡点剪辑（P2 可选项）未做：需要引入音频分析库（librosa 或自研
+  onset 检测），属重量级依赖/新工程，按授权规则需用户先确认再实施。
+
+### 验证
+
+- 相关用例 68 passed；全量回归与打包 App 实机验收见下。

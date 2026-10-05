@@ -647,6 +647,7 @@ def test_completed_task_actions_render_script_and_redo_loop():
         "utils": utils,
         "_quick_mode_decision": lambda: {"video_source": "local"},
         "_submit_quick_generation": fake_submit,
+        "_toast_quick_submission_feedback": lambda: None,
     }
     _exec_webui_function("_render_completed_task_actions", namespace)
 
@@ -698,6 +699,7 @@ def test_completed_task_actions_redo_resubmits_with_edited_script():
         "utils": utils,
         "_quick_mode_decision": lambda: {"video_source": "local"},
         "_submit_quick_generation": fake_submit,
+        "_toast_quick_submission_feedback": lambda: None,
     }
     _exec_webui_function("_render_completed_task_actions", namespace)
 

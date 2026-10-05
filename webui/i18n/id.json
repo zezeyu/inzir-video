@@ -660,6 +660,22 @@
     "Creation Step B": "Langkah 2 · Gambar & suara",
     "Context Row Profile Ready": "Profil toko: {name} · {industry}",
     "Context Row No Profile": "Belum ada profil toko; teks umum akan digunakan",
-    "Context Row Expander": "Profil toko & industri"
+    "Context Row Expander": "Profil toko & industri",
+    "Aspect Portrait Short": "Vertikal",
+    "Aspect Landscape Short": "Lanskap",
+    "Quick Create Source Degraded": "Tidak ada materi lokal tersisa, otomatis beralih ke rekaman {source}",
+    "Task Loading Title": "Menyunting Cerdas",
+    "Task Loading Running": "Sedang berjalan",
+    "Task Loading State Done": "Selesai",
+    "Task Loading State Active": "Diproses",
+    "Task Loading State Queued": "Menunggu",
+    "Task Loading Hint Script": "Memahami topik Anda dan menulis draf pertama…",
+    "Task Loading Hint Polish": "Menghaluskan naskah agar terdengar natural…",
+    "Task Loading Hint Audio": "Menyintesis sulih suara…",
+    "Task Loading Hint Subtitle": "Menyelaraskan waktu subtitle…",
+    "Task Loading Hint Materials": "Memilih visual untuk setiap kalimat…",
+    "Task Loading Hint Video": "Menyunting dan merender — hampir selesai…",
+    "Task Loading Foot": "Tetap buka halaman ini; video akan muncul di sini setelah siap",
+    "Task Loading Minimize": "Jalankan di latar belakang"
   }
 }

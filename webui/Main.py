@@ -69,6 +69,7 @@ from app.services import demo_content
 from app.services import output_templates
 from app.services import text_templates
 from app.services import industry_inference
+from app.services import style_inference
 from app.services import (
     cache_manager,
     llm,
@@ -2550,15 +2551,25 @@ def _render_work_publish_page(work: LocalWork, all_works: list) -> None:
         for platform_id in platform_ids
     }
     # 每个平台各存一份文案：标题/正文/话题数按各自平台上限裁剪，切平台就切文案。
+    # P2 智能决策：任务产物里已带自动生成的标题+文案+话题标签（title_tags）
+    # 时优先使用，没有再回落到「标题 + 脚本 + 检索词」的通用组装。
+    work_metadata = (work.params or {}).get("social_metadata")
+    if not isinstance(work_metadata, dict):
+        work_metadata = {}
     text_keys = {}
     for platform_id in platform_ids:
         state_key = f"publish_text_{work.id}_{platform_id}"
         if state_key not in st.session_state:
-            st.session_state[state_key] = quick_publish.build_platform_publish_text(
-                work.title,
-                work.script,
-                (work.params or {}).get("video_terms"),
-                platform_id,
+            metadata_text = quick_publish.build_platform_publish_text_from_metadata(
+                work_metadata, platform_id
+            )
+            st.session_state[state_key] = metadata_text or (
+                quick_publish.build_platform_publish_text(
+                    work.title,
+                    work.script,
+                    (work.params or {}).get("video_terms"),
+                    platform_id,
+                )
             )
         text_keys[platform_id] = state_key
 
@@ -3400,6 +3411,95 @@ def _render_task_stage_progress(task):
     )
 
 
+# 全屏 Loading 中每个阶段的一句话说明，让用户知道这一刻在做什么。
+_TASK_STAGE_HINT_KEYS = {
+    "script": "Task Loading Hint Script",
+    "polish": "Task Loading Hint Polish",
+    "audio": "Task Loading Hint Audio",
+    "subtitle": "Task Loading Hint Subtitle",
+    "materials": "Task Loading Hint Materials",
+    "video": "Task Loading Hint Video",
+}
+
+# 用户在全屏 Loading 上点"后台运行"后，记录被收起的任务。
+# 按 task_id 记录，新任务天然不受影响，无需额外清理。
+GENERATION_OVERLAY_MINIMIZED_KEY = "generation_overlay_minimized_task_id"
+
+
+def _render_fullscreen_loading(task, task_id):
+    """生成期间的全屏 Loading：整屏磨砂背景 + 阶段步骤 + 大号百分比。
+
+    替代原先暴露在页面上的裸进度与可展开技术日志——客户在生成过程中只看到
+    "智能剪辑"的画面语言，任何程序日志都不出现。轮询 Fragment 每 0.5s 重绘，
+    React 仅在 HTML 字符串变化时才重建 DOM，因此进度不变时动画保持连续。
+    """
+    stage = _resolve_task_stage(task)
+    progress = max(0, min(100, int((task or {}).get("progress", 0) or 0)))
+    stage_order = {stage_id: index for index, (stage_id, _) in enumerate(_TASK_STAGE_DISPLAY)}
+    current_index = stage_order.get(stage, 0)
+
+    steps = []
+    for index, (_, label_key) in enumerate(_TASK_STAGE_DISPLAY):
+        if index < current_index:
+            state_class = "is-done"
+            dot_text = "✓"
+            state_text = tr("Task Loading State Done")
+        elif index == current_index:
+            state_class = "is-active"
+            dot_text = str(index + 1)
+            state_text = tr("Task Loading State Active")
+        else:
+            state_class = ""
+            dot_text = str(index + 1)
+            state_text = tr("Task Loading State Queued")
+        if index:
+            line_class = " is-done" if index <= current_index else ""
+            steps.append(f'<div class="inzir-lstep-line{line_class}"></div>')
+        steps.append(
+            f'<div class="inzir-lstep {state_class}">'
+            f'<span class="inzir-lstep-dot">{dot_text}</span>'
+            f'<span class="inzir-lstep-label">{tr(label_key)}</span>'
+            f'<span class="inzir-lstep-state">{state_text}</span>'
+            f"</div>"
+        )
+
+    hint = tr(_TASK_STAGE_HINT_KEYS.get(stage, "Task Loading Hint Video"))
+    stage_label = tr(dict(_TASK_STAGE_DISPLAY).get(stage, "Task Stage Video"))
+
+    overlay_html = (
+        f'<div class="inzir-loading-overlay" role="status" aria-live="polite">'
+        f'<div class="inzir-loading-aurora"></div>'
+        f'<div class="inzir-loading-panel">'
+        f'<div class="inzir-lsteps">{"".join(steps)}</div>'
+        f'<div class="inzir-loading-title">{tr("Task Loading Title")}</div>'
+        f'<div class="inzir-loading-caption">{tr("Task Loading Running")}</div>'
+        f'<div class="inzir-loading-stage">{stage_label}</div>'
+        f'<div class="inzir-loading-percent">{progress}'
+        f'<span class="inzir-loading-percent-unit">%</span></div>'
+        f'<div class="inzir-loading-bar">'
+        f'<div class="inzir-loading-bar-fill" style="width:{progress}%"></div>'
+        f"</div>"
+        f'<div class="inzir-loading-hint">{hint}</div>'
+        f'<div class="inzir-loading-foot">'
+        f'<span class="inzir-loading-foot-dot"></span>'
+        f'{tr("Task Loading Foot")}'
+        f"</div>"
+        f"</div>"
+        f"</div>"
+    )
+    st.markdown(overlay_html, unsafe_allow_html=True)
+
+    # 全屏遮罩会阻断页面交互，必须留一条退出路径：收起遮罩后回到卡片内联
+    # 进度，用户可以在等待期间继续浏览其它页面，任务仍在后台推进。
+    if st.button(
+        tr("Task Loading Minimize"),
+        key=f"generation_overlay_minimize_{task_id}",
+        icon=":material/picture_in_picture_alt:",
+    ):
+        st.session_state[GENERATION_OVERLAY_MINIMIZED_KEY] = task_id
+        st.rerun(scope="app")
+
+
 def _render_video_version_statuses(task):
     """用小白可理解的状态展示批量成片中的每个版本。"""
     versions = task.get("video_versions") or []
@@ -3469,6 +3569,7 @@ def _render_completed_task_actions(task_id, task):
                 else:
                     st.session_state["last_generation_mode"] = "quick"
                     st.toast(tr("Quick Create Submitted"), icon=":material/auto_awesome:")
+                    _toast_quick_submission_feedback()
                     st.rerun(scope="app")
         with action_cols[1]:
             if st.button(
@@ -3492,23 +3593,30 @@ def _render_completed_task_actions(task_id, task):
 
 
 def _render_generation_task_snapshot(task_id, task):
-    """根据状态存储中的快照渲染进度、失败原因或最终成片。"""
+    """根据状态存储中的快照渲染进度、失败原因或最终成片。
+
+    生成期间不再向客户暴露任何程序日志：整屏交给全屏 Loading，日志只在
+    任务结束（失败排查 / 普通收尾）后以折叠形式保留。
+    """
     if not task:
+        # 提交后快照尚未落盘的短暂窗口：不显示技术日志，避免用户看到程序输出。
         st.info(tr("Generating Video"))
-        _render_generation_logs(task_id)
         return
 
     state = _normalize_task_state(task.get("state"))
     progress = max(0, min(100, int(task.get("progress", 0) or 0)))
     if state == const.TASK_STATE_PROCESSING:
-        st.info(tr("Generating Video"))
-        _render_task_stage_progress(task)
-        st.progress(
-            progress,
-            text=f"{tr('Task Progress')}: {progress}%",
-        )
-        _render_video_version_statuses(task)
-        _render_generation_logs(task_id)
+        if st.session_state.get(GENERATION_OVERLAY_MINIMIZED_KEY) == task_id:
+            # 用户主动收起全屏 Loading：回到卡片内联进度，依旧不展示技术日志。
+            st.info(tr("Generating Video"))
+            _render_task_stage_progress(task)
+            st.progress(
+                progress,
+                text=f"{tr('Task Progress')}: {progress}%",
+            )
+            _render_video_version_statuses(task)
+        else:
+            _render_fullscreen_loading(task, task_id)
         return
 
     if state == const.TASK_STATE_FAILED:
@@ -7368,11 +7476,36 @@ def _quick_mode_stock_source():
     return ""
 
 
+def _infer_quick_creation_style(subject: str) -> str:
+    """快速通道的创作风格：主题文本驱动，会话级缓存 LLM 结果。
+
+    关键词命中（零成本）直接返回；未命中时由大模型精判一次并按主题
+    缓存（上限 32 条），同一主题反复 rerun 不会重复调用模型。主题为空
+    时回落到用户在精细模式选过的风格。
+    """
+    text = str(subject or "").strip()
+    if not text:
+        return str(st.session_state.get("creation_style") or "professional")
+    keyword_result = style_inference.infer_style_from_keywords(text)
+    if keyword_result != style_inference.FALLBACK_STYLE_ID:
+        return keyword_result
+    cache = st.session_state.get("quick_style_inference_cache") or {}
+    cached = cache.get(text)
+    if isinstance(cached, str) and cached in style_inference.STYLE_IDS:
+        return cached
+    style_id = style_inference.classify_creation_style(text)
+    if len(cache) > 32:
+        cache = {}
+    cache[text] = style_id
+    st.session_state["quick_style_inference_cache"] = cache
+    return style_id
+
+
 def _quick_mode_decision():
     """计算快速通道的自动决策（行业、风格、声音、画幅、素材来源）。
 
-    全部走零成本的离线逻辑（关键词行业推断 + 已保存的默认值），
-    避免卡片每次 rerun 都触发 LLM 调用。
+    行业/风格关键词与已保存默认值全部离线可得；风格的主题精判与画幅的
+    平台提示按会话缓存，避免卡片每次 rerun 都触发 LLM 调用。
     """
     assets = _available_creation_assets()
     stock_source = _quick_mode_stock_source()
@@ -7389,16 +7522,26 @@ def _quick_mode_decision():
     ) if profile else ""
     industry_template = industry_inference.infer_industry_template(profile_text)
 
+    # P2 智能决策：主题里有平台名/横竖屏信号时，画幅跟随建议。
+    subject = str(st.session_state.get("quick_create_subject") or "").strip()
+    aspect_hint = quick_publish.detect_aspect_hint(subject)
+    if aspect_hint == "landscape":
+        video_aspect = VideoAspect.landscape.value
+    elif aspect_hint == "portrait":
+        video_aspect = VideoAspect.portrait.value
+    else:
+        video_aspect = VideoAspect.portrait.value
+
     decision = {
         "industry_template": industry_template,
-        "creation_style": str(
-            st.session_state.get("creation_style") or "professional"
-        ),
+        "creation_style": _infer_quick_creation_style(subject),
         "voice_name": str(
             st.session_state.get("voice_name")
             or _default_free_voice_for_language()
         ),
-        "video_aspect": VideoAspect.portrait.value,
+        "video_aspect": video_aspect,
+        "aspect_hint": aspect_hint,
+        "platform_hint": quick_publish.detect_platform_hint(subject),
         "video_source": "local" if assets else stock_source,
         "local_asset_count": len(assets),
     }
@@ -7453,6 +7596,22 @@ def _collect_generation_blockers(params, has_local_materials=False):
     return blockers
 
 
+def _degrade_quick_local_source(params, local_materials) -> str:
+    """素材源智能降级：本地素材在提交瞬间为空时改用已配置的免费库存源。
+
+    返回降级到的源 ID（未降级返回空串）并就地修改 params。付费的 AI
+    文生视频源永远不会被自动降级选择（产品原则：报价确认）。
+    """
+    if getattr(params, "video_source", "") != "local" or local_materials:
+        return ""
+    fallback_source = _quick_mode_stock_source()
+    if not fallback_source:
+        return ""
+    params.video_source = fallback_source
+    params.video_materials = []
+    return fallback_source
+
+
 def _submit_quick_generation(subject, decision, script=""):
     """提交快速通道任务：返回 (task_id, blockers)。
 
@@ -7500,6 +7659,17 @@ def _submit_quick_generation(subject, decision, script=""):
             local_materials.append(m)
         params.video_materials = local_materials
 
+    # P2 素材源智能降级：决策时本地素材库有货、提交瞬间被清空时，
+    # 自动改用已配置的免费库存源，而不是把任务卡在"请先上传素材"。
+    degraded_to_source = _degrade_quick_local_source(params, local_materials)
+    if degraded_to_source:
+        logger.info(
+            "quick create degraded local materials to stock source: "
+            f"{degraded_to_source}"
+        )
+    # 降级信息经会话标记带给提交点，由 _toast_quick_submission_feedback 提示。
+    st.session_state["quick_create_source_degraded"] = degraded_to_source
+
     blockers = _collect_generation_blockers(
         params, has_local_materials=bool(local_materials)
     )
@@ -7522,6 +7692,23 @@ def _submit_quick_generation(subject, decision, script=""):
     st.session_state["current_generation_task_id"] = task_id
     logger.info(f"quick create task submitted: task_id={task_id}, subject={subject}")
     return task_id, []
+
+
+_QUICK_DEGRADED_SOURCE_LABELS = ("pexels", "pixabay", "coverr")
+
+
+def _toast_quick_submission_feedback():
+    """快速通道提交成功后的补充提示（当前只有素材源降级说明）。"""
+    degraded_source = str(
+        st.session_state.pop("quick_create_source_degraded", "") or ""
+    )
+    if degraded_source:
+        label = (
+            tr(degraded_source.capitalize())
+            if degraded_source in _QUICK_DEGRADED_SOURCE_LABELS
+            else degraded_source
+        )
+        st.toast(tr("Quick Create Source Degraded").format(source=label))
 
 
 def _render_quick_create_card():
@@ -7566,6 +7753,24 @@ def _render_quick_create_card():
         else:
             material_label = tr("Quick Create No Materials")
         voice_label = _friendly_voice_label(decision["voice_name"])
+        # 主题里识别到平台/横竖屏信号时，画幅建议也进入决策标签行。
+        aspect_tags = []
+        if decision.get("aspect_hint"):
+            aspect_text = tr(
+                "Aspect Landscape Short"
+                if decision["aspect_hint"] == "landscape"
+                else "Aspect Portrait Short"
+            )
+            platform_hint = str(decision.get("platform_hint") or "")
+            if platform_hint in quick_publish.PUBLISH_PLATFORMS:
+                aspect_text = (
+                    tr(quick_publish.PUBLISH_PLATFORMS[platform_hint]["name_key"])
+                    + " · "
+                    + aspect_text
+                )
+            aspect_tags.append(
+                f'<span class="inzir-quick-tag">{aspect_text}</span>'
+            )
         st.markdown(
             f"""<div class="inzir-quick-decision">
                 <span class="inzir-quick-decision-label">{tr("Quick Create Auto Using")}</span>
@@ -7573,6 +7778,7 @@ def _render_quick_create_card():
                 <span class="inzir-quick-tag">{style_label}</span>
                 <span class="inzir-quick-tag">{voice_label}</span>
                 <span class="inzir-quick-tag">{material_label}</span>
+                {"".join(aspect_tags)}
             </div>""",
             unsafe_allow_html=True,
         )
@@ -7620,6 +7826,7 @@ def _render_quick_create_card():
                     st.error(blocker)
                 return
             st.toast(tr("Quick Create Submitted"), icon=":material/auto_awesome:")
+            _toast_quick_submission_feedback()
             # 就地渲染任务进度（不整页 rerun，保住 toast 与滚动位置）。
             st.session_state["last_generation_mode"] = "quick"
             _render_current_generation_task()

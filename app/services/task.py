@@ -28,6 +28,7 @@ from app.services import (
     voice,
 )
 from app.services import state as sm
+from app.services import title_tags
 from app.utils import file_security, utils
 
 
@@ -238,7 +239,14 @@ def save_script_data(task_id, video_script, video_terms, params):
     task_artifacts.write_script_data(task_id, script_data)
 
 
-def _record_completed_works(task_id, params, video_script, video_terms, video_versions):
+def _record_completed_works(
+    task_id,
+    params,
+    video_script,
+    video_terms,
+    video_versions,
+    social_metadata=None,
+):
     """把成功版本写入本地作品库。
 
     作品库属于客户端业务层，登记失败只记录警告，绝不影响已经完成的
@@ -253,6 +261,7 @@ def _record_completed_works(task_id, params, video_script, video_terms, video_ve
             script=video_script,
             video_terms=video_terms,
             video_versions=video_versions,
+            social_metadata=social_metadata,
         )
     except Exception as exc:
         logger.warning(
@@ -1331,14 +1340,28 @@ def _run_pipeline(
         task_id, state=const.TASK_STATE_COMPLETE, progress=100, **kwargs
     )
 
+    # P2 智能决策：成片完成后自动生成标题 + 平台文案 + 话题标签，写入
+    # 任务产物与作品快照，「发出去」页直接可用。best-effort：失败只记
+    # 警告并保持任务已完成状态，绝不影响已经做完的视频；结果不进
+    # kwargs（API 返回形状保持不变），只落任务状态与作品参数快照。
+    social_metadata = title_tags.generate_social_metadata_for_work(
+        params=params, script=video_script, terms=video_terms
+    )
+    if social_metadata:
+        # 注意用 patch_task（合并字段）：update_task 是整体替换，会把
+        # 已写入的 videos/script 等产物全部抹掉。
+        sm.state.patch_task(task_id, social_metadata=social_metadata)
+
     # 成功版本登记到本地作品库，供预览、下载和再次生成。只做幂等登记，
-    # 不复制视频文件；登记异常已在封装内降级为警告。
+    # 不复制视频文件；登记异常已在封装内降级为警告。发布元数据随登记
+    # 写入作品参数快照（VideoParams 不承载该字段，显式传参更稳）。
     _record_completed_works(
         task_id=task_id,
         params=params,
         video_script=video_script,
         video_terms=video_terms,
         video_versions=video_versions,
+        social_metadata=social_metadata,
     )
 
 

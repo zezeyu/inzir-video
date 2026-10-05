@@ -660,6 +660,22 @@
     "Creation Step B": "Шаг 2 · Картинка и звук",
     "Context Row Profile Ready": "Профиль магазина: {name} · {industry}",
     "Context Row No Profile": "Профиль магазина не выбран; будет использован общий текст",
-    "Context Row Expander": "Профиль магазина и отрасль"
+    "Context Row Expander": "Профиль магазина и отрасль",
+    "Aspect Portrait Short": "Вертикальный",
+    "Aspect Landscape Short": "Горизонтальный",
+    "Quick Create Source Degraded": "Локальные материалы закончились, автоматически переключено на видео {source}",
+    "Task Loading Title": "Умный монтаж",
+    "Task Loading Running": "Выполняется",
+    "Task Loading State Done": "Готово",
+    "Task Loading State Active": "В работе",
+    "Task Loading State Queued": "Ожидание",
+    "Task Loading Hint Script": "Понимаю вашу тему и пишу первый черновик…",
+    "Task Loading Hint Polish": "Полирую текст, чтобы звучал естественно…",
+    "Task Loading Hint Audio": "Синтезирую озвучку…",
+    "Task Loading Hint Subtitle": "Выравниваю тайминги субтитров…",
+    "Task Loading Hint Materials": "Подбираю кадры для каждой фразы…",
+    "Task Loading Hint Video": "Монтаж и рендеринг — почти готово…",
+    "Task Loading Foot": "Не закрывайте страницу; видео появится здесь, как только будет готово",
+    "Task Loading Minimize": "Запустить в фоне"
   }
 }

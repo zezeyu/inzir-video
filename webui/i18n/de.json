@@ -660,6 +660,22 @@
     "Creation Step B": "Schritt 2 · Bild & Ton",
     "Context Row Profile Ready": "Shop-Profil: {name} · {industry}",
     "Context Row No Profile": "Kein Shop-Profil ausgewählt; allgemeiner Text wird verwendet",
-    "Context Row Expander": "Shop-Profil & Branche"
+    "Context Row Expander": "Shop-Profil & Branche",
+    "Aspect Portrait Short": "Hochformat",
+    "Aspect Landscape Short": "Querformat",
+    "Quick Create Source Degraded": "Keine lokalen Materialien mehr, automatisch auf {source}-Footage umgestellt",
+    "Task Loading Title": "Smartes Schneiden",
+    "Task Loading Running": "In Arbeit",
+    "Task Loading State Done": "Fertig",
+    "Task Loading State Active": "Läuft",
+    "Task Loading State Queued": "Ausstehend",
+    "Task Loading Hint Script": "Verstehe dein Thema und schreibe den ersten Entwurf…",
+    "Task Loading Hint Polish": "Feinschliff des Texts, damit er natürlich klingt…",
+    "Task Loading Hint Audio": "Sprecherstimme wird synthetisiert…",
+    "Task Loading Hint Subtitle": "Untertitel-Timings werden angepasst…",
+    "Task Loading Hint Materials": "Wähle passende Bilder für jede Zeile…",
+    "Task Loading Hint Video": "Schnitt und Rendering — gleich fertig…",
+    "Task Loading Foot": "Bitte Seite geöffnet lassen; das Video erscheint hier, sobald es fertig ist",
+    "Task Loading Minimize": "Im Hintergrund ausführen"
   }
 }

@@ -1566,3 +1566,102 @@ class TestTaskService(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSocialMetadataWiring(unittest.TestCase):
+    """P2 智能决策：成片完成后自动生成发布元数据的管线接线。
+
+    常规回归测试在 conftest 里统一关闭了 title_tags（避免真实 LLM
+    请求）；这里的用例显式开启并验证「写入任务状态 + 作品快照，但不
+    改变 API 返回形状」。
+    """
+
+    def _run_pipeline(self, params, task_id, metadata):
+        import app.services.title_tags as title_tags_module
+
+        # 用独立的 MemoryState 而不是 patch 掉 update_task：social_metadata
+        # 走 patch_task 合并写入，任务必须真实存在于状态存储里。
+        isolated_state = MemoryState()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            final_path = os.path.join(temp_dir, "final-1.mp4")
+            Path(final_path).write_bytes(b"fake-mp4")
+            versions = [
+                {
+                    "index": 1,
+                    "state": "complete",
+                    "progress": 100,
+                    "video": final_path,
+                    "combined_video": "combined.mp4",
+                    "error": None,
+                }
+            ]
+            with (
+                patch.object(tm.utils, "check_ffmpeg_ready", return_value=True),
+                patch.object(tm, "generate_script", return_value="generated script"),
+                patch.object(tm, "generate_terms", return_value=["coffee"]),
+                patch.object(tm, "save_script_data"),
+                patch.object(
+                    tm, "generate_audio", return_value=("audio.mp3", 5, object())
+                ),
+                patch.object(tm, "generate_subtitle", return_value="subtitle.srt"),
+                patch.object(tm, "get_video_materials", return_value=["clip.mp4"]),
+                patch.object(
+                    tm,
+                    "generate_final_videos",
+                    return_value=([final_path], ["combined.mp4"], [], versions),
+                ),
+                patch.object(tm.sm, "state", isolated_state),
+                patch.object(
+                    title_tags_module,
+                    "generate_social_metadata_for_work",
+                    return_value=metadata,
+                ) as generate_metadata,
+            ):
+                result = tm.start(task_id, params)
+        return result, generate_metadata, isolated_state
+
+    def test_pipeline_writes_social_metadata_to_state_and_works(self):
+        """元数据只进任务状态与作品快照，不混进 API 返回值。"""
+        from app.services.local_library import LocalLibrary
+
+        metadata = {
+            "title": "春季焕新避坑指南",
+            "caption": "三分钟看完",
+            "hashtags": ["装修", "避坑"],
+        }
+        params = VideoParams(video_subject="春季焕新")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database_path = os.path.join(temp_dir, "library.db")
+            library = LocalLibrary(database_path)
+            with patch(
+                "app.services.local_library.default_database_path",
+                return_value=Path(database_path),
+            ):
+                result, generate_metadata, state = self._run_pipeline(
+                    params, "meta-task", metadata
+                )
+
+            # API 返回形状保持不变：social_metadata 不出现在 result 里。
+            self.assertNotIn("social_metadata", result)
+            generate_metadata.assert_called_once()
+            # 任务状态用 patch_task 合并写入（update_task 是整体替换）。
+            task = state.get_task("meta-task")
+            self.assertEqual(task["state"], tm.const.TASK_STATE_COMPLETE)
+            self.assertEqual(task["videos"], result["videos"])
+            self.assertEqual(task["social_metadata"], metadata)
+            # 作品快照带上元数据，标题优先用生成标题。
+            works = library.list_local_works()
+            self.assertEqual(len(works), 1)
+            self.assertEqual(works[0].title, "春季焕新避坑指南")
+            self.assertEqual(works[0].params["social_metadata"], metadata)
+
+    def test_pipeline_survives_metadata_failure(self):
+        """元数据生成返回 None 时任务照常完成，返回值不受影响。"""
+        params = VideoParams(video_subject="春季焕新")
+        result, _, state = self._run_pipeline(params, "meta-none-task", None)
+
+        self.assertNotIn("social_metadata", result)
+        self.assertEqual(result["script"], "generated script")
+        self.assertEqual(state.get_task("meta-none-task")["state"],
+                         tm.const.TASK_STATE_COMPLETE)
+        self.assertIsNone(state.get_task("meta-none-task").get("social_metadata"))

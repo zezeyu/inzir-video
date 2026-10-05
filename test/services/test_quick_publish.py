@@ -118,3 +118,72 @@ def test_generate_publish_text_clips_overlong_ai_metadata(monkeypatch):
     assert len(title) == 30  # 快手标题上限
     assert len(caption) == 1000
     assert len(hashtags.split(" ")) == 5  # 快手话题数上限
+
+
+def test_detect_platform_hint_matches_supported_platforms():
+    """主题里提到平台名时能识别出发布平台，供画幅建议联动。"""
+    assert quick_publish.detect_platform_hint("给我们的装修公司做一条抖音宣传视频") == "douyin"
+    assert quick_publish.detect_platform_hint("发视频号的工地巡检视频") == "channels"
+    assert quick_publish.detect_platform_hint("小红书种草文案") == "xiaohongshu"
+    assert quick_publish.detect_platform_hint("快手同城探店") == "kuaishou"
+    assert quick_publish.detect_platform_hint("来一条英文 douyin video") == "douyin"
+
+
+def test_detect_platform_hint_ignores_unrelated_text():
+    assert quick_publish.detect_platform_hint("") == ""
+    assert quick_publish.detect_platform_hint("装修案例宣传") == ""
+    assert quick_publish.detect_platform_hint("聊聊视频剪辑技巧") == ""
+
+
+def test_detect_aspect_hint_prefers_landscape_signals():
+    """横屏信号优先于平台信号：四家平台默认竖屏，横屏词覆盖之。"""
+    assert quick_publish.detect_aspect_hint("做一条横屏品牌宣传片") == "landscape"
+    assert quick_publish.detect_aspect_hint("发B站的深度测评") == "landscape"
+    assert quick_publish.detect_aspect_hint("YouTube 频道封面视频") == "landscape"
+    assert quick_publish.detect_aspect_hint("16:9 宽屏企业介绍") == "landscape"
+
+
+def test_detect_aspect_hint_portrait_for_platform_mentions():
+    assert quick_publish.detect_aspect_hint("抖音装修案例视频") == "portrait"
+    assert quick_publish.detect_aspect_hint("小红书探店") == "portrait"
+
+
+def test_detect_aspect_hint_empty_without_signals():
+    assert quick_publish.detect_aspect_hint("") == ""
+    assert quick_publish.detect_aspect_hint("给装修公司做宣传") == ""
+
+
+def test_build_platform_publish_text_from_metadata_uses_generated_fields():
+    """任务产物里的发布元数据直接组装平台文案，并按上限裁剪。"""
+    metadata = {
+        "title": "题" * 40,
+        "caption": "文" * 1200,
+        "hashtags": ["装修", "旧房改造", "工地巡检"],
+    }
+    text = quick_publish.build_platform_publish_text_from_metadata(
+        metadata, "xiaohongshu"
+    )
+    title, caption, hashtags = text.split("\n\n")
+
+    assert len(title) == 20  # 小红书标题上限
+    assert len(caption) == 1000
+    assert hashtags == "#装修 #旧房改造 #工地巡检"
+
+
+def test_build_platform_publish_text_from_metadata_handles_bad_input():
+    assert quick_publish.build_platform_publish_text_from_metadata(None, "douyin") == ""
+    assert quick_publish.build_platform_publish_text_from_metadata({}, "douyin") == ""
+    assert (
+        quick_publish.build_platform_publish_text_from_metadata(
+            {"title": "", "caption": "", "hashtags": []}, "douyin"
+        )
+        == ""
+    )
+
+
+def test_build_platform_publish_text_from_metadata_strips_hashtag_marks():
+    text = quick_publish.build_platform_publish_text_from_metadata(
+        {"title": "标题", "caption": "正文", "hashtags": ["#装修", " 工地 "]},
+        "douyin",
+    )
+    assert text.endswith("#装修 #工地")

@@ -660,6 +660,22 @@
     "Creation Step B": "Adım 2 · Görüntü ve ses",
     "Context Row Profile Ready": "Mağaza profili: {name} · {industry}",
     "Context Row No Profile": "Mağaza profili seçilmedi; genel metin kullanılacak",
-    "Context Row Expander": "Mağaza profili ve sektör"
+    "Context Row Expander": "Mağaza profili ve sektör",
+    "Aspect Portrait Short": "Dikey",
+    "Aspect Landscape Short": "Yatay",
+    "Quick Create Source Degraded": "Yerel malzeme kalmadı, otomatik olarak {source} görüntülerine geçildi",
+    "Task Loading Title": "Akıllı Kurgu",
+    "Task Loading Running": "Devam ediyor",
+    "Task Loading State Done": "Tamamlandı",
+    "Task Loading State Active": "Çalışıyor",
+    "Task Loading State Queued": "Bekliyor",
+    "Task Loading Hint Script": "Konunuzu anlayıp ilk taslağı yazıyor…",
+    "Task Loading Hint Polish": "Metni doğal okunacak şekilde cilalıyor…",
+    "Task Loading Hint Audio": "Seslendirmeyi sentezliyor…",
+    "Task Loading Hint Subtitle": "Altyazı zamanlamasını hizalıyor…",
+    "Task Loading Hint Materials": "Her cümle için görüntü seçiyor…",
+    "Task Loading Hint Video": "Kurgu ve render — neredeyse bitti…",
+    "Task Loading Foot": "Lütfen sayfayı açık tutun; video hazır olduğunda burada görünecek",
+    "Task Loading Minimize": "Arka planda çalıştır"
   }
 }

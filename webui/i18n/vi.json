@@ -660,6 +660,22 @@
     "Creation Step B": "Bước 2 · Hình ảnh & giọng nói",
     "Context Row Profile Ready": "Hồ sơ cửa hàng: {name} · {industry}",
     "Context Row No Profile": "Chưa chọn hồ sơ cửa hàng; sẽ dùng văn bản chung",
-    "Context Row Expander": "Hồ sơ cửa hàng và ngành"
+    "Context Row Expander": "Hồ sơ cửa hàng và ngành",
+    "Aspect Portrait Short": "Dọc",
+    "Aspect Landscape Short": "Ngang",
+    "Quick Create Source Degraded": "Không còn tư liệu cục bộ, đã tự động chuyển sang phim {source}",
+    "Task Loading Title": "Dựng video thông minh",
+    "Task Loading Running": "Đang thực hiện",
+    "Task Loading State Done": "Xong",
+    "Task Loading State Active": "Đang xử lý",
+    "Task Loading State Queued": "Đang chờ",
+    "Task Loading Hint Script": "Đang hiểu chủ đề và viết bản nháp đầu tiên…",
+    "Task Loading Hint Polish": "Đang trau chuốt lời thoại cho tự nhiên…",
+    "Task Loading Hint Audio": "Đang tổng hợp lời thoại…",
+    "Task Loading Hint Subtitle": "Đang căn thời gian phụ đề…",
+    "Task Loading Hint Materials": "Đang chọn hình ảnh cho từng câu…",
+    "Task Loading Hint Video": "Đang dựng và kết xuất — sắp xong…",
+    "Task Loading Foot": "Hãy giữ trang này mở; video sẽ xuất hiện ở đây khi sẵn sàng",
+    "Task Loading Minimize": "Chạy ở nền"
   }
 }

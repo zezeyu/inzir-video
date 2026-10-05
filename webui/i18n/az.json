@@ -660,6 +660,22 @@
     "Creation Step B": "Addım 2 · Görüntü və səs",
     "Context Row Profile Ready": "Mağaza profili: {name} · {industry}",
     "Context Row No Profile": "Mağaza profili seçilməyib; ümumi mətn istifadə olunacaq",
-    "Context Row Expander": "Mağaza profili və sektor"
+    "Context Row Expander": "Mağaza profili və sektor",
+    "Aspect Portrait Short": "Şaquli",
+    "Aspect Landscape Short": "Üfüqi",
+    "Quick Create Source Degraded": "Yerli material qalmadı, avtomatik olaraq {source} görüntülərinə keçildi",
+    "Task Loading Title": "Ağıllı Montaj",
+    "Task Loading Running": "Davam edir",
+    "Task Loading State Done": "Hazırdır",
+    "Task Loading State Active": "İşlənir",
+    "Task Loading State Queued": "Gözləyir",
+    "Task Loading Hint Script": "Mövzunu başa düşüb ilk qaralamanı yazır…",
+    "Task Loading Hint Polish": "Mətni təbii səslənməsi üçün cilalayır…",
+    "Task Loading Hint Audio": "Səsləndirməni sintez edir…",
+    "Task Loading Hint Subtitle": "Altyazı vaxtlarını düzləşdirir…",
+    "Task Loading Hint Materials": "Hər cümlə üçün görüntü seçir…",
+    "Task Loading Hint Video": "Montaj və render — demək olar bitdi…",
+    "Task Loading Foot": "Lütfən səhifəni açıq saxlayın; video hazır olanda burada görünəcək",
+    "Task Loading Minimize": "Arxa planda işlət"
   }
 }
