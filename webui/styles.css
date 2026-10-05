@@ -1092,3 +1092,134 @@ div[data-baseweb="modal"] div[data-testid="stHorizontalBlock"] .stButton > butto
     font-size: 13px !important;
     white-space: nowrap;
 }
+
+/* ===== 2026-10-05 快速通道（一句话出片）与阶段化进度 ===== */
+/* 快速通道卡片：做视频页顶部的默认推荐路径，与五步精细模式区分 */
+.inzir-quick-card {
+    background: #FFFFFF;
+    border: 1.5px solid #B9D0FA;
+    border-radius: 20px;
+    box-shadow: 0 6px 24px rgba(37, 99, 235, .08);
+    padding: 18px 22px 6px;
+    margin-bottom: 4px;
+}
+.inzir-quick-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #1F2A44;
+    margin: 0 0 2px;
+}
+.inzir-quick-hint {
+    font-size: 13px;
+    color: #7A8499;
+    margin: 0 0 8px;
+}
+/* 自动决策标签行：行业 · 风格 · 声音 · 素材，可见可推翻但不打断 */
+.inzir-quick-decision {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 6px 0 10px;
+}
+.inzir-quick-decision-label {
+    font-size: 12px;
+    color: #7A8499;
+}
+.inzir-quick-tag {
+    background: #F0F5FF;
+    border: 1px solid #D8E5FB;
+    border-radius: 999px;
+    padding: 3px 12px;
+    font-size: 12px;
+    color: #2563EB;
+    font-weight: 600;
+    white-space: nowrap;
+}
+/* 快速通道与五步精细模式的分隔 */
+.inzir-quick-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 14px 0 2px;
+    color: #9AA3B2;
+    font-size: 12px;
+    font-weight: 600;
+}
+.inzir-quick-divider::before,
+.inzir-quick-divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px dashed #DDE3EE;
+}
+
+/* 阶段化进度条（科技感 loading）：当前阶段脉冲高亮，已完成打勾换色 */
+.inzir-stagebar {
+    background: #F6F8FC;
+    border: 1px solid #E8EDF6;
+    border-radius: 16px;
+    padding: 14px 16px 12px;
+    margin: 8px 0 10px;
+}
+.inzir-stagebar-track {
+    height: 6px;
+    border-radius: 3px;
+    background: #E4E9F4;
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+.inzir-stagebar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: #2563EB;
+    transition: width .4s ease;
+}
+.inzir-stagebar-cells {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.inzir-stage {
+    flex: 1 1 88px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: #FFFFFF;
+    color: #9AA3B2;
+    font-size: 12px;
+    font-weight: 600;
+}
+.inzir-stage-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #C9D2E0;
+    flex: none;
+}
+.inzir-stage.is-done {
+    color: #4B5563;
+}
+.inzir-stage.is-done .inzir-stage-dot {
+    background: #22A06B;
+}
+.inzir-stage.is-active {
+    border-color: #B9D0FA;
+    background: #F0F5FF;
+    color: #2563EB;
+}
+.inzir-stage.is-active .inzir-stage-dot {
+    background: #2563EB;
+    animation: inzir-stage-pulse 1.3s ease-in-out infinite;
+}
+@keyframes inzir-stage-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, .45); }
+    50% { box-shadow: 0 0 0 7px rgba(37, 99, 235, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .inzir-stage.is-active .inzir-stage-dot { animation: none; }
+    .inzir-stagebar-fill { transition: none; }
+}

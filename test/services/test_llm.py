@@ -395,9 +395,10 @@ class TestLiteLLMProvider(unittest.TestCase):
             "Microsoft Azure OpenAI",
         )
         shengsuanyun = get_llm_provider("shengsuanyun")
+        # 引知智影自有商业产品，申请入口只保留官方裸链接，不带任何返利参数。
         self.assertEqual(
             shengsuanyun.api_key_url,
-            "https://www.shengsuanyun.com/?from=CH_XUQ4OTSK",
+            "https://www.shengsuanyun.com/",
         )
         self.assertEqual(
             shengsuanyun.default_model,
@@ -406,7 +407,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         apimart = get_llm_provider("apimart")
         self.assertEqual(
             apimart.api_key_url,
-            "https://go.apimart.ai/gh-moneyprinterturbo",
+            "https://apimart.ai/",
         )
         self.assertEqual(apimart.default_model, "gpt-5.6-terra")
         self.assertEqual(apimart.default_base_url, "https://api.apimart.ai/v1")
@@ -1606,7 +1607,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertEqual(
             fake_completions.kwargs,
             {
-                "model": "mimo-v2.5-pro",
+                "model": "mimo-v2.6-pro",
                 "messages": [{"role": "user", "content": "Say hello"}],
             },
         )
@@ -2350,6 +2351,45 @@ class TestRetryWarningBoundary(unittest.TestCase):
             count,
             llm._max_retries - 1,
             "Warning must not fire on the final attempt — no further retry will occur",
+        )
+
+    def test_polish_script_returns_polished_text(self):
+        """精写第二遍应返回模型输出，并保留停顿标记。"""
+
+        def fake_generate_response(prompt):
+            self.assertIn("# Draft Script:", prompt)
+            self.assertIn("工地巡检", prompt)
+            return "开门见山 [pause: 0.5s] 说重点。\n\n第二段更口语。"
+
+        with patch.object(
+            llm, "_generate_response", side_effect=fake_generate_response
+        ):
+            result = llm.polish_script(
+                video_subject="工地巡检宣传",
+                video_script="首先，我们进行工地巡检。总而言之，安全第一。",
+                language="zh-CN",
+            )
+
+        self.assertEqual(result, "开门见山 [pause: 0.5s] 说重点。\n\n第二段更口语。")
+
+    def test_polish_script_failure_returns_empty(self):
+        """精写是增强步骤：失败时返回空串由调用方回退初稿，而不是抛异常。"""
+        with patch.object(
+            llm,
+            "_generate_response",
+            side_effect=RuntimeError("provider unavailable"),
+        ):
+            result = llm.polish_script(
+                video_subject="任意主题",
+                video_script="任意初稿",
+            )
+
+        self.assertEqual(result, "")
+
+    def test_polish_script_skips_empty_draft(self):
+        self.assertEqual(
+            llm.polish_script(video_subject="主题", video_script="  "),
+            "",
         )
 
 

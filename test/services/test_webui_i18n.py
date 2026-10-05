@@ -66,6 +66,7 @@ ENGLISH_FALLBACK_KEYS = frozenset(
         "Material Count",
         "No Matching Materials",
         "Material File Missing",
+        "Material Access Warning",
         "Remove Material Index Help",
         "Remove From Material Center",
         "Material Index Removed",
@@ -385,10 +386,10 @@ class TestWebuiI18n(unittest.TestCase):
 
         self.assertEqual(sorted(visitor.keys - en_keys), [])
 
-    def test_shengsuanyun_provider_tips_keep_registration_and_model_links(self):
-        """合作入口和模型目录属于产品配置，避免后续改文案时误删追踪链接。"""
+    def test_shengsuanyun_provider_tips_use_official_links_only(self):
+        """自有商业产品只保留官方入口与模型目录，不带上游返利参数。"""
         expected_urls = {
-            "https://www.shengsuanyun.com/?from=CH_XUQ4OTSK",
+            "https://www.shengsuanyun.com/",
             "https://global.modelmesh.info/model",
         }
 
@@ -402,15 +403,17 @@ class TestWebuiI18n(unittest.TestCase):
                     default_model=provider.default_model,
                 )
                 self.assertEqual(_markdown_urls(rendered), expected_urls)
+                self.assertNotIn("from=", rendered)
 
-    def test_metaso_api_key_label_keeps_mpt_referral_link(self):
-        """秘塔 Key 获取入口必须保留 MPT 追踪参数，避免赞助转化链路失效。"""
-        expected_url = "https://metaso.cn/minimax-h3/?s=MPT"
+    def test_metaso_api_key_label_drops_referral_tracking(self):
+        """秘塔 Key 入口改用官方地址，不再携带上游的 MPT 追踪参数。"""
+        expected_url = "https://metaso.cn/minimax-h3/"
 
         for locale in ("zh", "en"):
             with self.subTest(locale=locale):
                 label = _load_translation(locale)["Metaso MiniMax API Key"]
                 self.assertEqual(_markdown_urls(label), {expected_url})
+                self.assertNotIn("s=MPT", label)
 
     def test_secondary_locales_cover_english_locale(self):
         en_translations = _load_translation("en")

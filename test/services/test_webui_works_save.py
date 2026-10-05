@@ -6,10 +6,9 @@ normal button that opens the system save dialog and only fall back to the
 browser download button if the dialog fails or the platform is unsupported.
 """
 
-import shutil
+import os
 import sys
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -76,35 +75,63 @@ def test_works_save_button_replaces_download_button(monkeypatch, tmp_path, sampl
     assert not any(b.key == f"download_work_{work_id}" for b in app.download_button)
 
 
+def _warm_up_streamlit(app: AppTest) -> None:
+    """跑一次脚本，注册 Streamlit 组件。
+
+    ``webui.Main`` 在 Streamlit 运行时之外无法被 import（streamlit-tour 组件
+    要求已注册的资源上下文），因此需要先让脚本在本进程内跑过一次，否则
+    单独运行测试时会报 ``Component ... must be declared in pyproject.toml``。
+    """
+    app.run(timeout=10)
+
+
+def _install_fake_osascript(tmp_path: Path, *, dest: Path | None = None) -> Path:
+    """在临时目录里放一个假 osascript，并把它的目录返回给调用方加进 PATH。
+
+    真机运行测试绝不能弹出系统保存对话框（既阻塞又会往用户的下载目录写文件），
+    因此统一在这里替换 osascript：``dest`` 为 None 时模拟用户点了取消。
+    """
+    shim_dir = tmp_path / "fake-bin"
+    shim_dir.mkdir(exist_ok=True)
+    shim = shim_dir / "osascript"
+    if dest is None:
+        shim.write_text(
+            '#!/bin/bash\necho "execution error: User canceled. (-128)" >&2\nexit 1\n'
+        )
+    else:
+        shim.write_text(f'#!/bin/bash\necho "{dest}"\n')
+    shim.chmod(0o755)
+    return shim_dir
+
+
 def test_works_save_success_copies_file(monkeypatch, tmp_path, sample_video):
-    """When the system dialog succeeds, the helper copies the video to the chosen path."""
+    """对话框成功后，成片会被真实复制到用户选定的路径。"""
     src = sample_video
     dst = tmp_path / "saved.mp4"
+    shim_dir = _install_fake_osascript(tmp_path, dest=dst)
+    monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ['PATH']}")
 
-    def fake_dialog(path: str, default_name: str) -> bool:
-        assert path == src
-        shutil.copy2(path, str(dst))
-        return True
+    _warm_up_streamlit(_app())
+    from webui.Main import _save_video_with_system_dialog
 
-    with patch("webui.Main._save_video_with_system_dialog", side_effect=fake_dialog):
-        from webui.Main import _save_video_with_system_dialog
-
-        assert _save_video_with_system_dialog(src, "saved.mp4") is True
-        assert dst.exists()
+    assert _save_video_with_system_dialog(src, "saved.mp4") is True
+    assert dst.exists()
+    assert dst.read_bytes() == Path(src).read_bytes()
 
 
 def test_works_save_failure_falls_back_to_download(monkeypatch, tmp_path, sample_video):
-    """When the system dialog is not available, a fallback download button appears."""
+    """用户取消对话框时，界面给出浏览器下载兜底按钮。"""
     work_id = _seed_work(monkeypatch, tmp_path, sample_video, "w-test-save-fb", "国庆托运 FB")
+    shim_dir = _install_fake_osascript(tmp_path)
+    monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ['PATH']}")
     app = _app()
     _set_works_session(app)
-
-    with patch("webui.Main._save_video_with_system_dialog", return_value=False):
-        app.run(timeout=10)
-        save_button = next(
-            b for b in app.button if b.key == f"save_work_{work_id}"
-        )
-        save_button.click().run(timeout=10)
+    app.session_state["ui_language"] = "zh"
+    _warm_up_streamlit(app)
+    save_button = next(
+        b for b in app.button if b.key == f"save_work_{work_id}"
+    )
+    save_button.click().run(timeout=20)
 
     # Fallback download button must be present.
     fallback = next(

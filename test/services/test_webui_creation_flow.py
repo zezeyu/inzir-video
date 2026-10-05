@@ -233,9 +233,8 @@ def test_load_demo_content_fills_subject_script_and_terms(tmp_path, monkeypatch)
         demo = get_demo_content("general")
         assert _widget_by_key(app.text_area, "video_subject").value == demo.subject
         assert _widget_by_key(app.text_area, "video_script").value == demo.script
-        assert _widget_by_key(app.text_area, "video_terms").value == ", ".join(
-            demo.search_terms
-        )
+        # 关键词控件已下线：演示搜索词只写入会话，供任务管线静默复用。
+        assert app.session_state["video_terms"] == ", ".join(demo.search_terms)
 
 
 def test_output_templates_apply_subtitle_and_voice_settings():

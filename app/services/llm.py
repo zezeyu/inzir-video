@@ -813,6 +813,97 @@ def generate_script(
     return final_script.strip()
 
 
+SCRIPT_POLISH_SYSTEM_PROMPT = """
+# Role: 口播文案精修师
+
+## Goals:
+把初稿视频文案精写成可以直接逐字口播的稿子：听起来像人在自然说话，
+而不是 AI 生成的书面文字。
+
+## Constrains:
+1. 只输出精修后的正文，不要任何解释、标题、markdown 或格式符号。
+2. 保持原文案的信息、顺序和段落结构，不要新增或删减事实内容。
+3. 去掉书面腔和 AI 腔：如"首先/其次/最后/总而言之/综上所述/众所周知/
+   值得一提的是"这类套话，能删就删。
+4. 把长句拆成短句，一口气读不完的句子必须拆开；连续短句之间用口语连接词。
+5. 把书面词换成口语词（例如"进行"→"做"，"此外"→"还有"，"因此"→"所以"）。
+6. 每段独立可读，像一个人对着镜头说话。
+7. 在自然需要换气或强调停顿的地方插入停顿标记，格式为 [pause: 0.5s]，
+   时长 0.3~1.5 秒；每段最多 2 个，只在句子之间插入，不要插在句子中间。
+8. 响应使用与原文相同的语言。
+""".strip()
+
+
+def build_script_polish_prompt(
+    video_subject: str,
+    video_script: str,
+    language: str = "",
+) -> str:
+    prompt = SCRIPT_POLISH_SYSTEM_PROMPT
+    prompt += f"""
+
+# Initialization:
+- video subject: {video_subject}
+""".rstrip()
+    if language:
+        prompt += f"\n- language: {language}"
+    prompt += f"""
+
+# Draft Script:
+{video_script}
+""".rstrip()
+    return prompt
+
+
+def polish_script(
+    video_subject: str,
+    video_script: str,
+    language: str = "",
+    app_config=None,
+) -> str:
+    """精写第二遍：把初稿打磨成去 AI 化的逐字口播稿。
+
+    失败时返回空字符串，由调用方决定回退到初稿——精写是增强步骤，
+    不应让它把一次成功的脚本生成变成失败任务。
+    """
+    draft = (video_script or "").strip()
+    if not draft:
+        return ""
+    prompt = build_script_polish_prompt(
+        video_subject=video_subject,
+        video_script=draft,
+        language=language,
+    )
+    logger.info(
+        "polishing video script: "
+        f"subject={video_subject}, draft_length={len(draft)}"
+    )
+
+    def format_response(response):
+        response = response.replace("*", "").replace("#", "")
+        # 精写稿允许保留 [pause: ...] 标记；这里只移除其它方括号装饰。
+        response = re.sub(r"\[(?!/?\s*pause\b)[^\]]*\]", "", response)
+        paragraphs = [p.strip() for p in response.split("\n\n") if p.strip()]
+        return "\n\n".join(paragraphs)
+
+    for attempt in range(_max_retries):
+        try:
+            if app_config is None:
+                response = _generate_response(prompt=prompt)
+            else:
+                response = _generate_response(prompt=prompt, app_config=app_config)
+            polished = format_response(response or "")
+            if polished:
+                logger.success(f"polished script: \n{polished}")
+                return polished
+        except Exception as e:
+            logger.error(f"failed to polish script: {e}")
+        if attempt < _max_retries - 1:
+            logger.warning(f"failed to polish script, trying again... {attempt + 1}")
+    logger.warning("script polish failed after retries, keeping the draft as-is")
+    return ""
+
+
 def _strip_code_fence(text: str) -> str:
     """Strip a surrounding markdown code fence from an LLM response.
 

@@ -15,7 +15,7 @@ from loguru import logger
 from app.models import const
 from app.models.schema import VideoParams
 from app.services import webui_task
-from app.utils import logging_utils
+from app.utils import logging_utils, utils
 
 
 ROOT_DIR = Path(__file__).parent.parent.parent
@@ -222,6 +222,9 @@ def test_completed_task_renders_subject_named_video_download(
             if key == "Batch Material Reuse Warning" else key
         ),
         "_render_generation_logs": lambda _task_id: None,
+        # 完成后的快速闭环（改文案重做/转精细模式）不属于本测试关注点；
+        # 任务快照没有 script 时该函数本来也会提前返回，这里直接桩掉。
+        "_render_completed_task_actions": lambda *_args, **_kwargs: None,
     }
     module = ast.fix_missing_locations(ast.Module(body=selected_nodes, type_ignores=[]))
     exec(compile(module, str(WEBUI_MAIN), "exec"), namespace)
@@ -591,3 +594,118 @@ def test_worker_wrapper_failure_is_saved_instead_of_leaving_processing_state():
     assert task["state"] == const.TASK_STATE_FAILED
     assert task["error"] == "RuntimeError: lock failed"
     webui_task.sm.state.delete_task(task_id)
+
+
+def _exec_webui_function(name, namespace):
+    """按名称从 Main.py 抽取单个函数并在给定命名空间里执行。"""
+    tree = ast.parse(WEBUI_MAIN.read_text(encoding="utf-8"))
+    function = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == name
+    )
+    module = ast.fix_missing_locations(
+        ast.Module(body=[function], type_ignores=[])
+    )
+    exec(compile(module, str(WEBUI_MAIN), "exec"), namespace)
+
+
+class _FakeExpander:
+    def __init__(self, fake_st):
+        self._fake_st = fake_st
+
+    def __call__(self, title, expanded=False):
+        self._fake_st.expanders.append((title, expanded))
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+def test_completed_task_actions_render_script_and_redo_loop():
+    """一键任务完成后必须显眼展示文案并提供改文案重做闭环。"""
+    fake_st = MagicMock()
+    fake_st.session_state = {}
+    fake_st.expanders = []
+    fake_st.expander = _FakeExpander(fake_st)
+    fake_st.text_area.return_value = "改过的逐字稿"
+    fake_st.button.return_value = False
+
+    submitted = {}
+
+    def fake_submit(subject, decision, script=""):
+        submitted["subject"] = subject
+        submitted["script"] = script
+        return "redo-task-id", []
+
+    namespace = {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "utils": utils,
+        "_quick_mode_decision": lambda: {"video_source": "local"},
+        "_submit_quick_generation": fake_submit,
+    }
+    _exec_webui_function("_render_completed_task_actions", namespace)
+
+    task = {
+        # 停顿标记是 TTS 技术记号，展示给用户前必须过滤掉。
+        "script": "拖车救援，24小时待命。[pause: 0.5s] 一个电话就到。",
+        "video_subject": "拖车救援宣传",
+    }
+    namespace["_render_completed_task_actions"]("quick-done", task)
+
+    # 文案区默认展开，脚本回填时已去掉停顿标记。
+    assert fake_st.expanders == [("Quick Result Script Title", True)]
+    fake_st.text_area.assert_called_once()
+    assert (
+        fake_st.text_area.call_args.kwargs.get("value")
+        == "拖车救援，24小时待命。 一个电话就到。"
+    )
+    # 三个闭环按钮都要渲染（重做 / 转精细 / 发布）。
+    labels = [call.args[0] for call in fake_st.button.call_args_list]
+    assert labels == ["Quick Result Redo", "Quick Result Refine", "Quick Result Publish"]
+    assert submitted == {}
+
+    # 没有脚本时整个闭环区不渲染（比如素材预处理任务）。
+    fake_st.reset_mock()
+    fake_st.expanders = []
+    namespace["_render_completed_task_actions"]("no-script", {"script": ""})
+    assert fake_st.expanders == []
+
+
+def test_completed_task_actions_redo_resubmits_with_edited_script():
+    """点击改文案重做时，用编辑后的脚本文案重新提交一键任务。"""
+    fake_st = MagicMock()
+    fake_st.session_state = {}
+    fake_st.expander = _FakeExpander(fake_st)
+    fake_st.text_area.return_value = "改过的逐字稿"
+    # 第一个按钮（重做）返回 True 模拟点击。
+    fake_st.button.side_effect = [True, False, False]
+
+    submitted = {}
+
+    def fake_submit(subject, decision, script=""):
+        submitted["subject"] = subject
+        submitted["script"] = script
+        return "redo-task-id", []
+
+    namespace = {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "utils": utils,
+        "_quick_mode_decision": lambda: {"video_source": "local"},
+        "_submit_quick_generation": fake_submit,
+    }
+    _exec_webui_function("_render_completed_task_actions", namespace)
+
+    namespace["_render_completed_task_actions"](
+        "quick-done",
+        {"script": "原稿", "video_subject": "拖车救援宣传"},
+    )
+
+    assert submitted["script"] == "改过的逐字稿"
+    assert submitted["subject"] == "拖车救援宣传"
+    assert fake_st.session_state.get("last_generation_mode") == "quick"

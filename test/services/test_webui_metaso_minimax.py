@@ -43,9 +43,8 @@ def test_metaso_source_requires_confirmation_and_never_enters_task_params():
         _widget_by_key(app.text_area, "video_script").set_value(
             "A fleet jumps through space while its captain watches."
         ).run()
-        _widget_by_key(app.text_area, "video_terms").set_value(
-            "cinematic space fleet"
-        ).run()
+        app.session_state["video_terms"] = "cinematic space fleet"
+        app.run()
         app.session_state["video_source_select_en"] = "metaso_minimax"
         app.run()
 

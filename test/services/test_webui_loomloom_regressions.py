@@ -254,7 +254,7 @@ def test_changed_billable_inputs_allow_one_new_quote_attempt(quote_page, field):
     if field == "subject":
         widget(app.text_area, "video_subject").set_value("New topic")
     elif field == "terms":
-        widget(app.text_area, "video_terms").set_value("new scene")
+        app.session_state["video_terms"] = "new scene"
     elif field == "model":
         widget(app.selectbox, "loomloom_video_model_select_en").select("b")
     elif field == "ratio":
@@ -309,7 +309,7 @@ def test_incomplete_input_clears_failed_quote_without_network(quote_page):
     app.run()
     widget(app.text_area, "video_subject").set_value("")
     widget(app.text_area, "video_script").set_value("")
-    widget(app.text_area, "video_terms").set_value("")
+    app.session_state["video_terms"] = ""
     app.run()
     assert quote.call_count == 1
     assert not app.session_state["loomloom_video_quote_error"]

@@ -105,6 +105,9 @@ class VideoParams(BaseModel):
 
     video_subject: str
     video_script: str = ""  # Script used to generate the video
+    # 精写第二遍：把生成的初稿打磨成去 AI 化的逐字口播稿。快速通道默认
+    # 开启；关闭时保持原有"脚本生成后直接采用"的行为。
+    polish_script: bool = False
     video_terms: Optional[str | list] = None  # Keywords used to generate the video
     # 本地商家档案关联，仅用于作品归属与再次生成时恢复选择；
     # Worker 不依赖该字段正确执行。

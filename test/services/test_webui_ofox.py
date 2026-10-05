@@ -40,9 +40,8 @@ def test_ofox_source_requires_confirmation_then_submits_without_secret_in_params
         _widget_by_key(app.text_area, "video_script").set_value(
             "AI helps people work faster."
         ).run()
-        _widget_by_key(app.text_area, "video_terms").set_value(
-            "office worker, AI assistant"
-        ).run()
+        app.session_state["video_terms"] = "office worker, AI assistant"
+        app.run()
         app.session_state["video_source_select_en"] = "ofox"
         app.run()
 

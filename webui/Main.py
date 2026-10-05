@@ -89,6 +89,7 @@ from app.services import state as sm
 from app.services import task as tm
 from app.services import task_failure
 from app.services import version_checker
+from app.services import voice_display
 from app.utils.logging_utils import configure_file_logger, configure_terminal_logger
 from app.utils import utils
 
@@ -164,11 +165,8 @@ VIDEO_SOURCE_GROUPS = {
     "ai_image": ("openai_image",),
     "local": ("local",),
 }
-# 素材设置与视频来源说明共用推广入口，避免两个位置的链接参数不一致。
-OFOX_REFERRAL_URL = (
-    "https://ofox.ai/?utm_source=github"
-    "&utm_medium=sponsorship&utm_content=moneyprinterturbo"
-)
+# 素材设置与视频来源说明共用同一个官网入口，避免两个位置的链接不一致。
+OFOX_API_KEY_URL = "https://ofox.ai/"
 # “默认”是 WebUI 专用哨兵，不会写入 config.toml，也不会传给 FFmpeg。
 # 后端在 video_codec 未配置时继续采用稳定的 libx264；单独保留该哨兵可以区分
 # “跟随项目默认策略”和“用户明确固定 libx264”，便于未来安全调整默认策略。
@@ -477,56 +475,13 @@ def _run_llm_read_operation(operation_name, operation):
     return operation(app_config_snapshot)
 
 
-def _translate_terms_for_display(terms):
-    """中文界面把英文素材搜索词翻译成中文释义；其它语言或失败时返回空列表。
-
-    素材搜索词必须保持英文（素材库只接受英文查询），但纯英文关键词对普通
-    用户不可读，容易被误认为“生成结果是乱码/出错了”。这里只在中文界面做
-    一次轻量翻译用于展示，任何失败都静默降级，不影响主流程。
-    """
-    ui_language = str(st.session_state.get("ui_language", "") or "").lower()
-    if not ui_language.startswith("zh"):
-        return []
-    clean_terms = [str(term).strip() for term in (terms or []) if str(term).strip()]
-    if not clean_terms:
-        return []
-    try:
-        return (
-            _run_llm_read_operation(
-                "translate_terms",
-                lambda app_config_snapshot: llm.translate_terms(
-                    clean_terms, app_config=app_config_snapshot
-                ),
-            )
-            or []
-        )
-    except Exception as e:
-        logger.warning(f"failed to translate terms for display: {e}")
-        return []
-
-
-def _render_video_terms_translation_caption():
-    """在关键词输入框下方展示中文释义，让英文搜索词可读。"""
-    translations = st.session_state.get("video_terms_translation") or []
-    terms = str(st.session_state.get("video_terms") or "").strip()
-    if not translations or not terms:
-        return
-    st.caption(
-        tr("Video Keywords Translation").format(translation="、".join(translations))
-    )
-
-
-def _clear_video_terms_translation():
-    # 用户手改关键词后，原释义不再对应新内容，直接清空避免误导。
-    st.session_state.pop("video_terms_translation", None)
-
-
 def _render_script_generation_result():
-    """第二步就地回显 AI 生成的文案与关键词。
+    """第二步就地回显 AI 生成的文案。
 
     生成结果原本只写入第四步的输入框，第二步页面上没有任何变化，用户无法
     判断成功与否。这里在生成按钮下方直接展示结果摘要，并提供“去确认文案”
-    快捷入口，把第二步与第四步串起来。
+    快捷入口，把第二步与第四步串起来。素材搜索词只服务于素材检索（素材库
+    只接受英文查询），对用户没有阅读价值，回显卡不再展示。
     """
     if not st.session_state.get("script_generation_succeeded"):
         return
@@ -536,15 +491,6 @@ def _render_script_generation_result():
     st.success(tr("Script Generated Notice"))
     with st.container(border=True, key="script_generation_result"):
         st.markdown(script)
-        terms = str(st.session_state.get("video_terms") or "").strip()
-        if terms:
-            caption = tr("Video Keywords Caption").format(terms=terms)
-            translations = st.session_state.get("video_terms_translation") or []
-            if translations:
-                caption += " " + tr("Video Keywords Translation").format(
-                    translation="、".join(translations)
-                )
-            st.caption(caption)
     if st.button(
         tr("Go Confirm Script"),
         key="goto_step4_after_generation",
@@ -555,10 +501,9 @@ def _render_script_generation_result():
         st.session_state["create_step"] = 4
 
 
-def _mark_script_generation_succeeded(terms=None):
+def _mark_script_generation_succeeded():
     """标记“本会话已成功生成文案”，供第二步回显结果卡片。"""
     st.session_state["script_generation_succeeded"] = True
-    st.session_state["video_terms_translation"] = _translate_terms_for_display(terms)
 
 
 def _parse_chatterbox_voices(voices):
@@ -1802,13 +1747,20 @@ def _set_stable_widget_value(key, value):
 
 
 def _default_free_voice_for_language():
-    """免费降级时按界面语言挑选 Azure（Edge TTS）预置音色。"""
+    """免费降级时按界面语言挑选 Azure（Edge TTS）预置音色。
+
+    必须排除 ``-V2`` 音色：它们是 Azure Speech V2（付费通道）才支持的
+    HD 音色，而免费降级走的是 Edge TTS。混入 V2 会让「免费的兜底」反而
+    调用需要 Key 的付费接口，最终合成失败。
+    """
     ui_language = str(st.session_state.get("ui_language", "") or "").lower()
     language_prefix = ui_language.split("-")[0] if ui_language else ""
     if not language_prefix:
         return FREE_TTS_FALLBACK_VOICE
     azure_voices = voice.get_all_azure_voices()
     for candidate in azure_voices:
+        if "V2" in candidate:
+            continue
         if candidate.lower().startswith(language_prefix):
             return candidate
     return FREE_TTS_FALLBACK_VOICE
@@ -2288,6 +2240,17 @@ def _render_material_center_page():
     if not filtered_assets:
         st.info(tr("No Matching Materials"))
         return
+
+    # macOS 隐私权限（TCC）会拦住桌面/文稿里的素材：文件“存在但打不开”，
+    # 封面和预览都只能静默降级。这里在页面顶部给出一次性的修复指引，
+    # 避免用户只看到色块封面却不知道原因。
+    blocked_count = sum(
+        1
+        for asset in filtered_assets
+        if asset.is_available and _media_file_status(asset.file_path) == "unreadable"
+    )
+    if blocked_count:
+        st.warning(tr("Material Access Warning").format(count=blocked_count))
 
     card_rows = [
         filtered_assets[index : index + 3]
@@ -3362,7 +3325,11 @@ def render_onboarding_tour():
 
 
 def _render_generation_logs(task_id):
-    """渲染后台任务日志快照，不从工作线程访问 Streamlit 会话状态。"""
+    """渲染后台任务日志快照，不从工作线程访问 Streamlit 会话状态。
+
+    技术日志默认折叠进"查看详情"，避免客户在生成过程中看到大段
+    程序员日志；技术支持排查时再展开。
+    """
     if config.ui.get("hide_log", False):
         return
 
@@ -3370,7 +3337,79 @@ def _render_generation_logs(task_id):
     if not log_records:
         return
 
-    st.code("\n".join(log_records))
+    with st.expander(tr("Task Technical Logs"), expanded=False):
+        st.code("\n".join(log_records))
+
+
+# 阶段化进度的固定展示顺序。terms（搜索词）不单独展示，与 materials
+# 合并为"挑选画面"一个小白可理解的阶段。
+_TASK_STAGE_DISPLAY = (
+    ("script", "Task Stage Script"),
+    ("polish", "Task Stage Polish"),
+    ("audio", "Task Stage Audio"),
+    ("subtitle", "Task Stage Subtitle"),
+    ("materials", "Task Stage Materials"),
+    ("video", "Task Stage Video"),
+)
+
+# current_stage 缺失时（旧任务/兼容路径）按进度值推断所处阶段。
+_TASK_STAGE_PROGRESS_FALLBACK = (
+    (50, "video"),
+    (40, "materials"),
+    (30, "subtitle"),
+    (20, "audio"),
+    (10, "terms"),
+    (0, "script"),
+)
+
+
+def _resolve_task_stage(task) -> str:
+    """从任务快照解析当前阶段；terms 归并到 materials 展示。"""
+    stage = str((task or {}).get("current_stage") or "").strip().lower()
+    if not stage:
+        progress = max(0, min(100, int((task or {}).get("progress", 0) or 0)))
+        for threshold, fallback in _TASK_STAGE_PROGRESS_FALLBACK:
+            if progress >= threshold:
+                stage = fallback
+                break
+    if stage == "terms":
+        stage = "materials"
+    return stage
+
+
+def _render_task_stage_progress(task):
+    """阶段化进度条 + 科技感动效：当前阶段脉冲高亮，已完成阶段打勾。
+
+    替代原来裸露的"Generating Video"提示，客户能看懂视频做到哪一步了。
+    """
+    stage = _resolve_task_stage(task)
+    progress = max(0, min(100, int((task or {}).get("progress", 0) or 0)))
+    stage_order = {stage_id: index for index, (stage_id, _) in enumerate(_TASK_STAGE_DISPLAY)}
+    current_index = stage_order.get(stage, 0)
+
+    cells = []
+    for index, (_, label_key) in enumerate(_TASK_STAGE_DISPLAY):
+        if index < current_index:
+            state_class = "is-done"
+        elif index == current_index:
+            state_class = "is-active"
+        else:
+            state_class = ""
+        cells.append(
+            f'<div class="inzir-stage {state_class}">'
+            f'<span class="inzir-stage-dot"></span>'
+            f'<span class="inzir-stage-label">{tr(label_key)}</span>'
+            f"</div>"
+        )
+    st.markdown(
+        f'<div class="inzir-stagebar">'
+        f'<div class="inzir-stagebar-track">'
+        f'<div class="inzir-stagebar-fill" style="width:{progress}%"></div>'
+        f"</div>"
+        f'<div class="inzir-stagebar-cells">{"".join(cells)}</div>'
+        f"</div>",
+        unsafe_allow_html=True,
+    )
 
 
 def _render_video_version_statuses(task):
@@ -3399,6 +3438,71 @@ def _render_video_version_statuses(task):
                 st.caption(str(version["error"]))
 
 
+def _render_completed_task_actions(task_id, task):
+    """任务完成后的快速闭环：看文案（可编辑）→ 改文案重做 / 转精细模式 / 发布。
+
+    自动生成的文案必须显眼展示且可修改，这是"一键无确认"模式的质量兜底：
+    用户不满意时，改一版的重试成本只是一次点击。
+    """
+    script = str((task or {}).get("script") or "").strip()
+    if not script:
+        return
+    subject = str((task or {}).get("video_subject") or "").strip()
+
+    # 面向用户展示纯口播文案：停顿标记（[pause: 0.5s]）是给 TTS 的技术记号，
+    # 留在编辑框里会显得"程序员化"，重做时 TTS 分句也不依赖这些标记。
+    script = utils.remove_pause_tags(script).strip() or script
+
+    with st.expander(tr("Quick Result Script Title"), expanded=True):
+        edited_script = st.text_area(
+            tr("Quick Result Script Title"),
+            value=script,
+            height=150,
+            key=f"quick_result_script_{task_id}",
+            label_visibility="collapsed",
+        )
+        action_cols = st.columns([1.2, 1, 1])
+        with action_cols[0]:
+            if st.button(
+                tr("Quick Result Redo"),
+                key=f"quick_result_redo_{task_id}",
+                type="primary",
+                use_container_width=True,
+                icon=":material/replay:",
+            ):
+                decision = _quick_mode_decision()
+                redo_subject = subject or edited_script.strip().splitlines()[0][:60]
+                new_task_id, blockers = _submit_quick_generation(
+                    redo_subject, decision, script=edited_script.strip()
+                )
+                if blockers:
+                    for blocker in blockers:
+                        st.error(blocker)
+                else:
+                    st.session_state["last_generation_mode"] = "quick"
+                    st.toast(tr("Quick Create Submitted"), icon=":material/auto_awesome:")
+                    st.rerun(scope="app")
+        with action_cols[1]:
+            if st.button(
+                tr("Quick Result Refine"),
+                key=f"quick_result_refine_{task_id}",
+                use_container_width=True,
+                icon=":material/tune:",
+            ):
+                # 复用历史任务恢复机制，把本任务的完整参数带回五步精细模式。
+                st.session_state["task_restore_candidate_id"] = task_id
+                st.rerun(scope="app")
+        with action_cols[2]:
+            if st.button(
+                tr("Quick Result Publish"),
+                key=f"quick_result_publish_{task_id}",
+                use_container_width=True,
+                icon=":material/send:",
+            ):
+                st.session_state["current_page"] = "works"
+                st.rerun(scope="app")
+
+
 def _render_generation_task_snapshot(task_id, task):
     """根据状态存储中的快照渲染进度、失败原因或最终成片。"""
     if not task:
@@ -3410,6 +3514,7 @@ def _render_generation_task_snapshot(task_id, task):
     progress = max(0, min(100, int(task.get("progress", 0) or 0)))
     if state == const.TASK_STATE_PROCESSING:
         st.info(tr("Generating Video"))
+        _render_task_stage_progress(task)
         st.progress(
             progress,
             text=f"{tr('Task Progress')}: {progress}%",
@@ -3516,6 +3621,7 @@ def _render_generation_task_snapshot(task_id, task):
             f"video_files={video_files}, error={exc}"
         )
 
+    _render_completed_task_actions(task_id, task)
     _render_generation_logs(task_id)
     if st.session_state.get("handled_generation_task_id") != task_id:
         # Fragment 可能重复渲染同一个完成任务。无论是否开启自动打开目录，
@@ -5111,7 +5217,7 @@ def _render_settings_dialog():
 
                 st.divider()
                 st.markdown("**OfoxAI**")
-                st.caption(f"[OfoxAI]({OFOX_REFERRAL_URL}) · {tr('OFox AI Video Help')}")
+                st.caption(f"[OfoxAI]({OFOX_API_KEY_URL}) · {tr('OFox AI Video Help')}")
                 ofox_api_key = st.text_input(
                     tr("OFox API Key"),
                     value=str(config.app.get("ofox_api_key", "") or ""),
@@ -6044,7 +6150,7 @@ def _render_local_script_generation(params):
                 hashlib.sha256(script.strip().encode("utf-8")).hexdigest()
             )
             # 就地回显生成结果：用户不必切到第四步也能确认成功并预览内容。
-            _mark_script_generation_succeeded(terms)
+            _mark_script_generation_succeeded()
             st.toast(tr("Script Generated Toast"))
 
 
@@ -6087,7 +6193,7 @@ def _render_loomloom_candidates():
             hashlib.sha256(selected.script.strip().encode("utf-8")).hexdigest()
         )
         # 候选应用后同样在第二步回显结果，保持两条生成路径体验一致。
-        _mark_script_generation_succeeded(selected.video_terms)
+        _mark_script_generation_succeeded()
         st.toast(tr("LoomLoom Candidate Applied"))
 
 
@@ -7341,6 +7447,302 @@ def _creation_step_card(step_index: int):
     return st.container(key=f"create_step_card_{step_index}_{state}")
 
 
+QUICK_CREATE_MAX_LOCAL_MATERIALS = 12
+
+_QUICK_CREATE_INDUSTRY_LABELS = {
+    "general": "Industry General",
+    "renovation": "Industry Renovation",
+    "enterprise": "Industry Enterprise",
+    "knowledge": "Industry Knowledge",
+}
+
+_QUICK_CREATE_STYLE_LABELS = {
+    "professional": "Style Professional",
+    "energetic": "Style Energetic",
+    "warm": "Style Warm",
+    "cinematic": "Style Cinematic",
+}
+
+
+def _quick_mode_stock_source():
+    """素材阶梯的第二级：返回第一个已配置 Key 的免费库存素材源。
+
+    本地素材库优先级在调用方处理；付费的 AI 文生视频源永远不会在快速
+    通道里自动选择（产品原则：付费 Provider 必须报价确认）。
+    """
+    for source, config_key in (
+        ("pexels", "pexels_api_keys"),
+        ("pixabay", "pixabay_api_keys"),
+        ("coverr", "coverr_api_keys"),
+    ):
+        if config.app.get(config_key, ""):
+            return source
+    return ""
+
+
+def _quick_mode_decision():
+    """计算快速通道的自动决策（行业、风格、声音、画幅、素材来源）。
+
+    全部走零成本的离线逻辑（关键词行业推断 + 已保存的默认值），
+    避免卡片每次 rerun 都触发 LLM 调用。
+    """
+    assets = _available_creation_assets()
+    stock_source = _quick_mode_stock_source()
+
+    profile = _selected_merchant_profile()
+    profile_text = " ".join(
+        part
+        for part in (
+            profile.name,
+            getattr(profile, "industry", ""),
+            getattr(profile, "main_business", ""),
+        )
+        if part
+    ) if profile else ""
+    industry_template = industry_inference.infer_industry_template(profile_text)
+
+    decision = {
+        "industry_template": industry_template,
+        "creation_style": str(
+            st.session_state.get("creation_style") or "professional"
+        ),
+        "voice_name": str(
+            st.session_state.get("voice_name")
+            or _default_free_voice_for_language()
+        ),
+        "video_aspect": VideoAspect.portrait.value,
+        "video_source": "local" if assets else stock_source,
+        "local_asset_count": len(assets),
+    }
+    return decision
+
+
+def _collect_generation_blockers(params, has_local_materials=False):
+    """纯函数校验：返回阻止任务提交的本地化问题文案列表。
+
+    覆盖快速通道会用到的校验项（必填、素材源 Key、本地素材为空、配乐
+    服务 Key）。五步流程保留原有的逐条交互校验，行为不变。
+    """
+    blockers = []
+    subject = str(params.video_subject or "").strip()
+    script = str(params.video_script or "").strip()
+    if not subject and not script:
+        blockers.append(tr("Video Script and Subject Cannot Both Be Empty"))
+
+    valid_sources = [
+        "pexels",
+        "pixabay",
+        "coverr",
+        "wavespeed",
+        "volcengine_seedance",
+        "ofox",
+        "metaso_minimax",
+        "muapi",
+        "loomloom",
+        "openai_image",
+        "local",
+    ]
+    source = params.video_source or ""
+    if source not in valid_sources:
+        blockers.append(tr("Please Select a Valid Video Source"))
+    if source == "pexels" and not config.app.get("pexels_api_keys", ""):
+        blockers.append(tr("Please Enter the Pexels API Key"))
+    if source == "pixabay" and not config.app.get("pixabay_api_keys", ""):
+        blockers.append(tr("Please Enter the Pixabay API Key"))
+    if source == "coverr" and not config.app.get("coverr_api_keys", ""):
+        blockers.append(tr("Please Enter the Coverr API Key"))
+    if source == "local" and not has_local_materials:
+        blockers.append(tr("Please Upload Local Materials First"))
+
+    if params.bgm_type == "sonilo" and bgm_service.should_use_bgm(
+        params.bgm_type, params.bgm_volume
+    ) and not sonilo_service.is_enabled():
+        blockers.append(tr("Sonilo API Key Required"))
+    if params.bgm_type == "elevenlabs" and bgm_service.should_use_bgm(
+        params.bgm_type, params.bgm_volume
+    ) and not elevenlabs_music_service.is_enabled():
+        blockers.append(tr("ElevenLabs API Key Required"))
+    return blockers
+
+
+def _submit_quick_generation(subject, decision, script=""):
+    """提交快速通道任务：返回 (task_id, blockers)。
+
+    video_script 留空时由任务管线自动生成，并执行精写第二遍（去 AI 化
+    逐字稿）。所有默认值在这里一次配齐，用户侧零确认。
+    """
+    params = VideoParams(video_subject=subject)
+    params.video_script = script
+    params.polish_script = not script.strip()
+    params.video_language = str(st.session_state.get("video_language") or "")
+    params.video_count = 1
+    params.video_aspect = decision.get("video_aspect") or VideoAspect.portrait.value
+    params.voice_name = decision.get("voice_name") or ""
+    params.subtitle_enabled = True
+    params.bgm_type = "random"
+    # 智能混剪：按文案顺序匹配素材，画面跟得上内容。
+    params.match_materials_to_script = True
+    params.video_source = decision.get("video_source") or "pexels"
+    params.paragraph_number = int(
+        st.session_state.get("paragraph_number_input") or 1
+    )
+    params.video_script_prompt = str(
+        st.session_state.get("video_script_prompt", "")
+    ).strip()
+
+    selected_profile = _selected_merchant_profile()
+    params.merchant_profile_id = selected_profile.id if selected_profile else None
+    params.industry_template = decision.get("industry_template") or "general"
+    params.creation_style = decision.get("creation_style") or "professional"
+    params.subtitle_template = str(
+        st.session_state.get(localized_widget_key("subtitle_template"))
+        or output_templates.DEFAULT_SUBTITLE_TEMPLATE_ID
+    )
+    params.voice_template = str(
+        st.session_state.get(localized_widget_key("voice_template"))
+        or output_templates.DEFAULT_VOICE_TEMPLATE_ID
+    )
+    # 封面标题默认交给智能模板包。
+    params.cover_title_locked = False
+
+    local_materials = []
+    if params.video_source == "local":
+        for asset in _available_creation_assets()[:QUICK_CREATE_MAX_LOCAL_MATERIALS]:
+            m = MaterialInfo(provider="local", url=asset.file_path)
+            local_materials.append(m)
+        params.video_materials = local_materials
+
+    blockers = _collect_generation_blockers(
+        params, has_local_materials=bool(local_materials)
+    )
+    if blockers:
+        return "", blockers
+
+    task_id = str(uuid4())
+    _add_active_generation_task(task_id, subject=subject or task_id)
+    try:
+        webui_task.submit_generation(
+            task_id=task_id,
+            params=params,
+            capture_logs=not config.ui.get("hide_log", False),
+        )
+    except Exception:
+        _remove_active_generation_task(task_id)
+        logger.exception(f"quick create submission failed: task_id={task_id}")
+        return "", [tr("Video Generation Failed")]
+
+    st.session_state["current_generation_task_id"] = task_id
+    logger.info(f"quick create task submitted: task_id={task_id}, subject={subject}")
+    return task_id, []
+
+
+def _render_quick_create_card():
+    """快速通道：一句话出片。做视频页顶部的默认推荐路径。
+
+    用户只输入一句主题，其余全部自动决策（可见、可推翻但不打断）；
+    五步流程保留为"精细模式"。
+    """
+    decision = _quick_mode_decision()
+    with st.container(key="quick_create_card"):
+        st.markdown(
+            f"""<div class="inzir-quick-card">
+                <p class="inzir-quick-title">{tr("Quick Create Title")}</p>
+                <p class="inzir-quick-hint">{tr("Quick Create Hint")}</p>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+        subject = st.text_area(
+            tr("Quick Create Title"),
+            placeholder=tr("Quick Create Placeholder"),
+            height=68,
+            key="quick_create_subject",
+            label_visibility="collapsed",
+        ).strip()
+
+        industry_label = tr(
+            _QUICK_CREATE_INDUSTRY_LABELS.get(
+                decision["industry_template"], "Industry General"
+            )
+        )
+        style_label = tr(
+            _QUICK_CREATE_STYLE_LABELS.get(
+                decision["creation_style"], "Style Professional"
+            )
+        )
+        if decision["video_source"] == "local":
+            material_label = tr("Quick Create Local Materials").format(
+                count=decision["local_asset_count"]
+            )
+        elif decision["video_source"]:
+            material_label = tr("Quick Create Stock Materials")
+        else:
+            material_label = tr("Quick Create No Materials")
+        voice_label = _friendly_voice_label(decision["voice_name"])
+        st.markdown(
+            f"""<div class="inzir-quick-decision">
+                <span class="inzir-quick-decision-label">{tr("Quick Create Auto Using")}</span>
+                <span class="inzir-quick-tag">{industry_label}</span>
+                <span class="inzir-quick-tag">{style_label}</span>
+                <span class="inzir-quick-tag">{voice_label}</span>
+                <span class="inzir-quick-tag">{material_label}</span>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+
+        action_cols = st.columns([3, 1, 1])
+        with action_cols[0]:
+            generate_clicked = st.button(
+                tr("Quick Create Generate"),
+                key="quick_create_generate_button",
+                type="primary",
+                use_container_width=True,
+                icon=":material/auto_awesome:",
+            )
+        with action_cols[1]:
+            if st.button(
+                tr("Quick Create Adjust"),
+                key="quick_create_adjust_button",
+                use_container_width=True,
+                help=tr("Quick Create Adjust Hint"),
+            ):
+                # 把一句话带回精细模式第二步（说内容），自动决策可被推翻。
+                if subject:
+                    st.session_state["video_subject"] = subject
+                st.session_state["create_step"] = 2
+                st.rerun(scope="app")
+        with action_cols[2]:
+            if st.button(
+                tr("Quick Create Refresh Decision"),
+                key="quick_create_refresh_button",
+                use_container_width=True,
+                help=tr("Quick Create Refresh Hint"),
+            ):
+                st.rerun(scope="app")
+
+        if generate_clicked:
+            if not subject:
+                st.warning(tr("Quick Create Empty"))
+                return
+            if not decision["video_source"]:
+                st.error(tr("Quick Create No Source Available"))
+                return
+            task_id, blockers = _submit_quick_generation(subject, decision)
+            if blockers:
+                for blocker in blockers:
+                    st.error(blocker)
+                return
+            st.toast(tr("Quick Create Submitted"), icon=":material/auto_awesome:")
+            # 就地渲染任务进度（不整页 rerun，保住 toast 与滚动位置）。
+            st.session_state["last_generation_mode"] = "quick"
+            _render_current_generation_task()
+            return
+
+    # 快速通道提交过的任务，进度持续展示在卡片下方；五步流程提交的任务
+    # 仍由第五步的生成控制区负责展示，避免同一页面出现两份重复进度。
+    if st.session_state.get("last_generation_mode") == "quick":
+        _render_current_generation_task()
+
+
 def _render_creation_step_bar():
     """五步路线条（原型做视频页头）：当前步骤高亮，走过的步骤弱化着色。"""
     current = int(st.session_state.get("create_step", 1) or 1)
@@ -7435,7 +7837,7 @@ def _render_script_settings(panel, params):
                     st.session_state["video_script"] = demo.script
                     st.session_state["video_terms"] = ", ".join(demo.search_terms)
                     # 示例内容同样走回显卡，用户能立刻看到载入的完整内容。
-                    _mark_script_generation_succeeded(demo.search_terms)
+                    _mark_script_generation_succeeded()
             # 标签行需要容纳“配置大模型”入口，因此无法继续使用 text_area
             # 内置标签。把标签和输入框收进同一个字段容器后，可覆盖内部间距，
             # 同时让该字段与页面上的其它表单控件保持一致的外部节奏。
@@ -7509,48 +7911,11 @@ def _render_script_settings(panel, params):
                 height=180,
                 key="video_script",
             )
-            if _effective_script_generation_backend() == "loomloom":
-                st.caption(tr("LoomLoom Video Terms Reuse Help"))
-            elif st.button(
-                tr("Generate Video Keywords"),
-                key="auto_generate_terms",
-                use_container_width=True,
-                type="secondary",
-                icon=":material/auto_awesome:",
-            ):
-                if not params.video_script:
-                    # 视频关键词需要基于文案提取，文案为空时提前提示并跳过模型调用。
-                    st.toast(tr("Please Enter the Video Subject"))
-                    st.warning(tr("Please Enter the Video Subject"))
-                else:
-                    with st.spinner(tr("Generating Video Keywords")):
-                        terms = _run_llm_read_operation(
-                            "generate_terms",
-                            lambda app_config_snapshot: llm.generate_terms(
-                                params.video_subject,
-                                params.video_script,
-                                amount=8 if params.match_materials_to_script else 5,
-                                match_script_order=params.match_materials_to_script,
-                                app_config=app_config_snapshot,
-                            ),
-                        )
-                        if "Error: " in terms:
-                            st.error(tr(terms))
-                        else:
-                            st.session_state["video_terms"] = ", ".join(terms)
-                            # 重新生成关键词后同步刷新中文释义，并给出成功反馈。
-                            st.session_state["video_terms_translation"] = (
-                                _translate_terms_for_display(terms)
-                            )
-                            st.toast(tr("Video Keywords Generated Toast"))
-
-            params.video_terms = st.text_area(
-                tr("Video Keywords"),
-                help=tr("Video Keywords Help"),
-                key="video_terms",
-                on_change=_clear_video_terms_translation,
-            )
-            _render_video_terms_translation_caption()
+            # 素材搜索词只服务于素材检索（素材库只接受英文查询），对用户没有
+            # 编辑价值，界面不再展示任何关键词控件。文案生成、示例内容和任务
+            # 恢复写入会话的搜索词在这里静默复用；会话里没有时，任务管线会在
+            # 生成视频时按需自动补齐（app/services/task.py::generate_terms）。
+            params.video_terms = str(st.session_state.get("video_terms") or "")
             _render_step_nav(4)
 
 
@@ -7714,7 +8079,7 @@ def _render_video_settings(panel, params):
             if params.video_source == "volcengine_seedance":
                 st.caption(tr("Volcano Engine Seedance Help"))
             if params.video_source == "ofox":
-                st.caption(f"[OfoxAI]({OFOX_REFERRAL_URL}) · {tr('OFox AI Video Help')}")
+                st.caption(f"[OfoxAI]({OFOX_API_KEY_URL}) · {tr('OFox AI Video Help')}")
             if params.video_source == "metaso_minimax":
                 st.caption(tr("Metaso MiniMax H3 Help"))
             if params.video_source == "muapi":
@@ -9754,33 +10119,13 @@ def _render_audio_settings(panel, params):
                         if "V2" not in v:
                             filtered_voices.append(v)
 
-            def _friendly(v):
-                if voice.is_no_voice(v):
-                    return tr("No Voice Selected")
-                if voice.is_elevenlabs_voice(v):
-                    parts = v.split(":", 2)
-                    return parts[2] if len(parts) >= 3 else v
-                if voice.is_chatterbox_voice(v) or voice.is_kokoro_voice(v):
-                    name = v.split(":", 1)[1] if ":" in v else v
-                    return name.replace("-Female", "").replace("-Male", "")
-                if voice.is_minimax_voice(v):
-                    return minimax_voice_labels.get(v, v.split(":", 1)[1])
-                if voice.is_fish_audio_voice(v):
-                    parts = v.split(":", 2)
-                    display_name = parts[2] if len(parts) >= 3 else v
-                    return (
-                        display_name.replace("Female", tr("Female"))
-                        .replace("Male", tr("Male"))
-                    )
-                if voice.is_voxcpm_voice(v):
-                    return v.split(":", 1)[1] or DEFAULT_VOXCPM_VOICE
-                return (
-                    v.replace("Female", tr("Female"))
-                    .replace("Male", tr("Male"))
-                    .replace("Neural", "")
-                )
-
-            friendly_names = {v: _friendly(v) for v in filtered_voices}
+            # 音色文案统一由 _friendly_voice_label 生成（中文界面显示
+            # 「晓晓 · 中文（简体，中国） · 女声」），与音色选择页同一口径；
+            # 渲染期一次性算好，format_func 回调只做字典查找。
+            friendly_names = {
+                v: _friendly_voice_label(v, minimax_voice_labels)
+                for v in filtered_voices
+            }
 
             # Gemini 旧目录把推测的性别放在值里（例如 Charon-Male）。按基础
             # voice name 映射到新的官方风格值，升级后继续保留用户原来的音色。
@@ -10300,7 +10645,9 @@ def _render_audio_settings(panel, params):
                 if not use_my_voice and not voice.is_tts_server_ready(selected_tts_server):
                     params.voice_name = _default_free_voice_for_language()
                     _flash(
-                        tr("TTS Degrade Applied").format(voice=params.voice_name)
+                        tr("TTS Degrade Applied").format(
+                            voice=_friendly_voice_label(params.voice_name)
+                        )
                     )
             elif voice_mode == VOICE_MODE_UPLOAD:
                 custom_audio_file_types = sorted(
@@ -11155,9 +11502,11 @@ def _render_generation_controls(
             st.stop()
 
         st.session_state["current_generation_task_id"] = task_id
+        st.session_state["last_generation_mode"] = "fine"
         logger.info(f"WebUI generation task submitted: task_id={task_id}")
 
-    _render_current_generation_task()
+    if st.session_state.get("last_generation_mode") != "quick":
+        _render_current_generation_task()
     return start_button
 
 
@@ -11395,33 +11744,61 @@ def _render_shops_page():
     _render_merchant_profile_panel()
 
 
-def _friendly_voice_label(voice_name: str, minimax_voice_labels=None) -> str:
-    """把各服务的原始音色 ID 转成浏览用的展示名，与配音下拉框口径一致。"""
-    minimax_voice_labels = minimax_voice_labels or {}
-    v = str(voice_name or "")
-    if voice.is_no_voice(v):
-        return tr("No Voice Selected")
-    if voice.is_elevenlabs_voice(v):
-        parts = v.split(":", 2)
-        return parts[2] if len(parts) >= 3 else v
-    if voice.is_chatterbox_voice(v) or voice.is_kokoro_voice(v):
-        name = v.split(":", 1)[1] if ":" in v else v
-        return name.replace("-Female", "").replace("-Male", "")
-    if voice.is_minimax_voice(v):
-        return minimax_voice_labels.get(v, v.split(":", 1)[1])
-    if voice.is_fish_audio_voice(v):
-        parts = v.split(":", 2)
-        display_name = parts[2] if len(parts) >= 3 else v
-        return display_name.replace("Female", tr("Female")).replace(
-            "Male", tr("Male")
+def _voice_display_language() -> str:
+    """当前界面语言对应的音色展示语言（中文或英文兜底）。
+
+    format_func 回调可能在脚本运行上下文之外被 AppTest 等工具重放，此时
+    不能读取 st.session_state，因此这里统一吞掉异常并回退英文。
+    """
+    try:
+        return voice_display.resolve_language(st.session_state.get("ui_language", ""))
+    except Exception:
+        return voice_display.FALLBACK_LANGUAGE
+
+
+def _voice_gender_labels() -> dict:
+    """性别词跟随界面语言。
+
+    「女声/男声」是音色语境下的说法，与素材、店铺等页面的「女性/男性」
+    不是同一批文案，因此单独维护两个 key，缺翻译时由展示模块回退内建词。
+    """
+    try:
+        return {
+            "Female": tr("Voice Label Female"),
+            "Male": tr("Voice Label Male"),
+        }
+    except Exception:
+        return {}
+
+
+def _voice_display_info(voice_name: str, minimax_voice_labels=None, language=None):
+    """把原始音色标识转成展示信息（名称/语言/性别/单行名）。
+
+    音色标识是 Provider 的内部编码（``zh-CN-XiaoxiaoNeural-Female``），
+    对任何语言的用户都不可读，统一交给 ``app.services.voice_display``
+    翻译成「晓晓 · 中文（简体，中国）· 女声」。
+    """
+    value = str(voice_name or "")
+    if voice.is_no_voice(value):
+        # 「无配音」是产品语义而不是音色，由调用方按界面语言展示。
+        return voice_display.VoiceDisplay(
+            name=tr("No Voice Selected"), subtitle="", gender="", label=tr("No Voice Selected")
         )
-    if voice.is_voxcpm_voice(v):
-        return v.split(":", 1)[1] or DEFAULT_VOXCPM_VOICE
-    return (
-        v.replace("Female", tr("Female"))
-        .replace("Male", tr("Male"))
-        .replace("Neural", "")
+    return voice_display.describe(
+        value,
+        language=language or _voice_display_language(),
+        gender_labels=_voice_gender_labels(),
+        minimax_voice_labels=minimax_voice_labels,
     )
+
+
+def _friendly_voice_label(voice_name: str, minimax_voice_labels=None, language=None) -> str:
+    """把各服务的原始音色 ID 转成浏览用的单行展示名，与配音下拉框口径一致。"""
+    return _voice_display_info(
+        voice_name,
+        minimax_voice_labels=minimax_voice_labels,
+        language=language,
+    ).label
 
 
 def _get_voices_page_catalog(tts_server: str, saved_voice_name: str):
@@ -11684,14 +12061,20 @@ def _render_voices_page():
         )
         # format_func 在控件会话回放时也会被 AppTest/前端调用，不能在里面
         # 再访问 st.session_state（tr 需要）；标签先在脚本运行期取好再闭包捕获。
+        # 语言名同样要翻译：下拉框里出现 zh-CN 这种标识，用户根本看不懂。
+        display_language = _voice_display_language()
         all_languages_label = tr("Voices Language All")
+        locale_labels = {
+            locale: voice_display.locale_name(locale, display_language) or locale
+            for locale in locales
+        }
         selected_locale = stable_selectbox(
             tr("Voices Language Filter"),
             options=locale_options,
             default_value=preferred_locale,
             key=f"voices_page_locale_{tts_server}",
-            format_func=lambda value, _all=all_languages_label: (
-                _all if not value else value
+            format_func=lambda value, _all=all_languages_label, _labels=locale_labels: (
+                _all if not value else _labels.get(value, value)
             ),
         )
         if selected_locale:
@@ -11711,6 +12094,8 @@ def _render_voices_page():
     def _matches(voice_value: str) -> bool:
         if not search_text:
             return True
+        # 原始标识与友好名都参与匹配：老用户按 ID 搜得到，新用户搜
+        # 「晓晓」「中文」也能命中。
         haystack = " ".join(
             (
                 voice_value.lower(),
@@ -11743,24 +12128,22 @@ def _render_voices_page():
     card_cols = st.columns(2, gap="medium")
     for index, voice_value in enumerate(visible_voices):
         is_selected = voice_value == saved_voice_name
-        friendly = _friendly_voice_label(voice_value, minimax_voice_labels)
+        info = _voice_display_info(voice_value, minimax_voice_labels)
         selected_class = " is-selected" if is_selected else ""
         with card_cols[index % 2]:
+            # 标题是音色昵称（晓晓），第二行是语言（中文（简体，中国）），
+            # 原始 voice ID 不再直接展示——它是 Provider 的内部编码。
+            # 展示名可能来自用户自建房服务配置，注入前统一做 HTML 转义。
             st.markdown(
                 f"""<div class="inzir-store-card{selected_class}">
-                    <p class="inzir-store-name">{friendly}</p>
-                    <p class="inzir-store-meta">{voice_value}</p>
+                    <p class="inzir-store-name">{html.escape(info.name)}</p>
+                    <p class="inzir-store-meta">{html.escape(info.subtitle) or "&nbsp;"}</p>
                 </div>""",
                 unsafe_allow_html=True,
             )
-            if "Female" in voice_value:
+            if info.gender:
                 st.markdown(
-                    f'<span class="inzir-tag-info">{tr("Female")}</span>',
-                    unsafe_allow_html=True,
-                )
-            elif "Male" in voice_value:
-                st.markdown(
-                    f'<span class="inzir-tag-info">{tr("Male")}</span>',
+                    f'<span class="inzir-tag-info">{html.escape(info.gender)}</span>',
                     unsafe_allow_html=True,
                 )
             st.button(
@@ -11781,7 +12164,9 @@ def _select_voice_from_voices_page(tts_server: str, voice_name: str) -> None:
     """卡片按钮回调：写全局配置 + 跨重跑的操作反馈。"""
     _apply_global_voice_selection(tts_server, voice_name)
     _flash(
-        tr("Voices Selected Toast").format(voice=voice_name),
+        tr("Voices Selected Toast").format(
+            voice=_friendly_voice_label(voice_name)
+        ),
         icon=":material/check_circle:",
     )
 
@@ -11852,11 +12237,18 @@ def _render_application():
         _save_runtime_config()
         return
 
-    # 做视频：五步创建向导（默认落地页之外的核心工作流）。
+    # 做视频：顶部快速通道（一句话出片）+ 五步精细模式。
     st.markdown(
         f"""<div class="inzir-page-head">
             <h1>{tr("Create Page Title")}</h1>
             <p>{tr("Create Page Sub")}</p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+    _render_quick_create_card()
+    st.markdown(
+        f"""<div class="inzir-quick-divider">
+            <span>{tr("Quick Create Divider")}</span>
         </div>""",
         unsafe_allow_html=True,
     )

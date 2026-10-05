@@ -370,9 +370,10 @@ def test_loomloom_video_source_quotes_then_passes_secret_in_confirmed_request():
         _widget_by_key(app.text_area, "video_script").set_value(
             "AI helps people work faster."
         ).run()
-        _widget_by_key(app.text_area, "video_terms").set_value(
+        app.session_state["video_terms"] = (
             "office worker, AI assistant, productive team"
-        ).run()
+        )
+        app.run()
         app.session_state["video_source_select_en"] = "loomloom"
         app.run()
         _widget_by_key(app.number_input, "loomloom_video_scene_count").set_value(
@@ -498,7 +499,8 @@ def test_loomloom_zero_video_quote_warns_about_actual_charges():
 
         _widget_by_key(app.text_area, "video_subject").set_value("AI office").run()
         _widget_by_key(app.text_area, "video_script").set_value("AI at work").run()
-        _widget_by_key(app.text_area, "video_terms").set_value("office").run()
+        app.session_state["video_terms"] = "office"
+        app.run()
         app.session_state["video_source_select_en"] = "loomloom"
         app.run()
         test_config["loomloom_api_token"] = "session-user-token"

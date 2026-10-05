@@ -161,6 +161,32 @@ def generate_script(task_id, params):
     return video_script
 
 
+def polish_script(task_id, params, video_script):
+    """精写第二遍：把生成的初稿打磨成去 AI 化的逐字口播稿。
+
+    params.polish_script 关闭时直接返回初稿（保持原有行为）。精写失败时
+    也返回初稿——精写是增强步骤，不能把一次成功的脚本生成变成失败任务。
+    """
+    if not params.polish_script or not video_script:
+        return video_script
+    logger.info("\n\n## polishing video script")
+    sm.state.update_task(
+        task_id,
+        state=const.TASK_STATE_PROCESSING,
+        progress=8,
+        current_stage="polish",
+    )
+    polished = llm.polish_script(
+        video_subject=params.video_subject,
+        video_script=video_script,
+        language=params.video_language,
+    )
+    if polished:
+        return polished
+    logger.warning("script polish returned empty, keeping the draft as-is")
+    return video_script
+
+
 def generate_terms(task_id, params, video_script):
     logger.info("\n\n## generating video terms")
     video_terms = params.video_terms
@@ -843,7 +869,7 @@ def generate_final_videos(
                 {"code": "batch_video_failed", "video_index": index, "error": error}
             )
             _progress += 50 / params.video_count
-            sm.state.update_task(task_id, progress=_progress)
+            sm.state.update_task(task_id, progress=_progress, current_stage="video")
             sm.state.patch_task(task_id, video_versions=video_versions)
             continue
         if allocate_batch_materials:
@@ -869,7 +895,7 @@ def generate_final_videos(
                 })
 
         _progress += 50 / params.video_count / 2
-        sm.state.update_task(task_id, progress=_progress)
+        sm.state.update_task(task_id, progress=_progress, current_stage="video")
         version.update(progress=50, combined_video=combined_video_path)
         sm.state.patch_task(task_id, video_versions=video_versions)
 
@@ -925,7 +951,7 @@ def generate_final_videos(
                 {"code": "batch_video_failed", "video_index": index, "error": error}
             )
             _progress += 50 / params.video_count / 2
-            sm.state.update_task(task_id, progress=_progress)
+            sm.state.update_task(task_id, progress=_progress, current_stage="video")
             sm.state.patch_task(task_id, video_versions=video_versions)
             continue
         if (
@@ -944,7 +970,7 @@ def generate_final_videos(
             )
 
         _progress += 50 / params.video_count / 2
-        sm.state.update_task(task_id, progress=_progress)
+        sm.state.update_task(task_id, progress=_progress, current_stage="video")
 
         final_video_paths.append(final_video_path)
         combined_video_paths.append(combined_video_path)
@@ -971,7 +997,12 @@ def _run_pipeline(
     voxcpm_prompt_text: str = "",
 ):
     logger.info(f"start task: {task_id}, stop_at: {stop_at}")
-    sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=5)
+    sm.state.update_task(
+        task_id,
+        state=const.TASK_STATE_PROCESSING,
+        progress=5,
+        current_stage="script",
+    )
 
     if (
         stop_at in {"materials", "video"}
@@ -1093,7 +1124,14 @@ def _run_pipeline(
         )
         return _mark_task_failed(task_id, "script", error)
 
-    sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=10)
+    video_script = polish_script(task_id, params, video_script)
+
+    sm.state.update_task(
+        task_id,
+        state=const.TASK_STATE_PROCESSING,
+        progress=10,
+        current_stage="terms",
+    )
 
     if stop_at == "script":
         sm.state.update_task(
@@ -1120,7 +1158,12 @@ def _run_pipeline(
         )
         return {"script": video_script, "terms": video_terms}
 
-    sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=20)
+    sm.state.update_task(
+        task_id,
+        state=const.TASK_STATE_PROCESSING,
+        progress=20,
+        current_stage="audio",
+    )
 
     # 3. Generate audio
     generate_audio_kwargs = {
@@ -1145,7 +1188,12 @@ def _run_pipeline(
             "failed to prepare narration audio",
         )
 
-    sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=30)
+    sm.state.update_task(
+        task_id,
+        state=const.TASK_STATE_PROCESSING,
+        progress=30,
+        current_stage="subtitle",
+    )
 
     if stop_at == "audio":
         sm.state.update_task(
@@ -1176,7 +1224,12 @@ def _run_pipeline(
         )
         return {"subtitle_path": subtitle_path}
 
-    sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=40)
+    sm.state.update_task(
+        task_id,
+        state=const.TASK_STATE_PROCESSING,
+        progress=40,
+        current_stage="materials",
+    )
 
     # 5. Get video materials
     downloaded_videos = get_video_materials(
@@ -1202,7 +1255,12 @@ def _run_pipeline(
         )
         return {"materials": downloaded_videos}
 
-    sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=50)
+    sm.state.update_task(
+        task_id,
+        state=const.TASK_STATE_PROCESSING,
+        progress=50,
+        current_stage="video",
+    )
 
     # 仅完整视频生成流程才需要处理视频拼接模式；
     # 这样可以避免 /subtitle 和 /audio 这类请求访问不存在的字段。

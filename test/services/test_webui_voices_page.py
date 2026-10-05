@@ -26,9 +26,9 @@ def _widget_by_key(elements, key):
     )
 
 
-def _new_voices_app(page="voices"):
+def _new_voices_app(page="voices", language="en"):
     app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
-    app.session_state["ui_language"] = "en"
+    app.session_state["ui_language"] = language
     app.session_state["current_page"] = page
     app.run()
     assert [str(item.value) for item in app.exception] == []
@@ -167,6 +167,40 @@ def test_voices_page_provider_change_syncs_create_flow():
 
         assert test_ui_config["tts_server"] == "voxcpm"
         assert app.session_state["tts_server_select_en"] == "voxcpm"
+
+
+def test_voices_page_uses_friendly_names_in_chinese():
+    """中文界面不出现 zh-CN、zh-CN-XiaoxiaoNeural-Female 这类技术标识。
+
+    语言筛选显示「中文（简体，中国）」，卡片显示「晓晓」+ 语言名，
+    标签与「当前默认音色」提示同样是中文。
+    """
+    test_ui_config = _voices_page_config(
+        {"language": "zh", "voice_name": "zh-CN-XiaoxiaoNeural-Female"}
+    )
+    with (
+        patch.object(config, "ui", test_ui_config),
+        patch.object(config, "try_save_config", return_value=True),
+        patch.object(
+            voice, "get_all_azure_voices", return_value=list(AZURE_TEST_VOICES)
+        ),
+    ):
+        app = _new_voices_app(language="zh")
+
+        assert _widget_by_key(
+            app.selectbox, "voices_page_locale_azure-tts-v1"
+        ).options == ["全部语言", "英语（美国）", "中文（简体，中国）"]
+
+        rendered = "\n".join(str(item.value) for item in app.markdown)
+        assert "晓晓" in rendered
+        assert "中文（简体，中国）" in rendered
+        assert "女声" in rendered
+        for marker in ("Neural", "zh-CN-", "-Female"):
+            assert marker not in rendered, marker
+
+        assert [
+            str(item.value) for item in app.success
+        ] == ["当前默认音色：晓晓 · 中文（简体，中国） · 女声"]
 
 
 def test_voices_page_search_filters_cards():

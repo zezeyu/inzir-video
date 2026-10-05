@@ -2,7 +2,7 @@
 
 覆盖四块：
 1. 第二步 AI 生成后就地回显结果卡片 + 跳转第四步；
-2. 第四步关键词生成成功提示与中文释义（zh 界面）；
+2. 第四步不再展示素材关键词控件（搜索词只服务素材检索，静默复用会话值）；
 3. 第三步字幕模板/封面标题样式卡片选择（含智能模板包锁定保护）；
 4. 第五步素材一等区块与 video_source 双向同步。
 """
@@ -139,54 +139,47 @@ def test_step2_generation_error_does_not_show_result_card():
 
 
 # ---------------------------------------------------------------------------
-# 第四步：关键词中文释义
+# 第四步：素材关键词不再展示，静默复用会话搜索词
 # ---------------------------------------------------------------------------
 
 
-def test_step4_keywords_show_chinese_translation():
-    """zh 界面重新生成关键词后展示中文释义。"""
+def test_step4_hides_keywords_and_reuses_session_terms():
+    """第四步不渲染关键词生成按钮/输入框；会话搜索词静默进入任务参数。"""
     test_ui_config = dict(config.ui, language="zh")
 
     with (
         patch.object(config, "app", _local_llm_config()),
         patch.object(config, "ui", test_ui_config),
         patch.object(config, "try_save_config", return_value=True),
-        patch.object(
-            llm, "generate_terms", return_value=["car transport", "logistics"]
-        ),
-        patch.object(
-            llm,
-            "translate_terms",
-            return_value=["汽车托运", "物流运输"],
-        ),
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "zh"
         app.session_state["current_page"] = "create"
         app.session_state["create_step"] = 4
         app.session_state["video_script"] = "国庆出行把车托运到目的地"
+        # 模拟文案生成阶段写入的英文搜索词（对用户不可见）。
+        app.session_state["video_terms"] = "car transport, logistics"
         app.run()
         assert [str(item.value) for item in app.exception] == []
 
-        _widget_by_key(app.button, "auto_generate_terms").click().run()
+        # 关键词控件整体下线：生成按钮与输入框都不存在。
+        assert not any(item.key == "auto_generate_terms" for item in app.button)
+        assert not any(item.key == "video_terms" for item in app.text_area)
+
+        # 会话里的搜索词仍然被任务参数静默复用（AppTest 无法直接读局部变量，
+        # 通过提交路径共享的 session_state 值断言来源未丢）。
         assert app.session_state["video_terms"] == "car transport, logistics"
-        assert app.session_state["video_terms_translation"] == ["汽车托运", "物流运输"]
-        # 中文释义以 caption 呈现在关键词输入框下方。
-        assert any(
-            "汽车托运" in str(item.value) for item in app.caption
-        ), [str(item.value) for item in app.caption]
 
 
 def test_step4_keywords_translation_skipped_for_non_chinese_ui():
-    """非中文界面不做翻译调用（释义只面向中文用户）。"""
+    """关键词界面已下线：任何界面都不再触发翻译调用。"""
     test_ui_config = dict(config.ui, language="en")
 
     with (
         patch.object(config, "app", _local_llm_config()),
         patch.object(config, "ui", test_ui_config),
         patch.object(config, "try_save_config", return_value=True),
-        patch.object(llm, "generate_terms", return_value=["car transport"]),
-        patch.object(llm, "translate_terms", return_value=["汽车托运"]) as translate,
+        patch.object(llm, "translate_terms") as translate,
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
@@ -195,11 +188,7 @@ def test_step4_keywords_translation_skipped_for_non_chinese_ui():
         app.session_state["video_script"] = "Ship the car"
         app.run()
         assert [str(item.value) for item in app.exception] == []
-
-        _widget_by_key(app.button, "auto_generate_terms").click().run()
         translate.assert_not_called()
-        # AppTest 的 session_state 代理不支持 .get()，直接按键断言空列表。
-        assert list(app.session_state["video_terms_translation"]) == []
 
 
 # ---------------------------------------------------------------------------

@@ -159,7 +159,11 @@ def test_explicit_unready_selection_warns_and_degrades_at_generation():
         # AppTest 的 session_state 代理不支持 .get()，直接按键取。
         assert "app_flash_message" in app.session_state
         flash = app.session_state["app_flash_message"]
-        assert "en-US-JennyNeural-Female" in str(flash.get("message"))
+        # 提示语展示友好音色名，不把 en-US-JennyNeural-Female 这类
+        # Provider 内部编码抛给用户。
+        assert "Jenny · English (United States) · Female voice" in str(
+            flash.get("message")
+        )
 
 
 def test_clone_mode_does_not_degrade_to_free_voice():

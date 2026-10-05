@@ -64,9 +64,8 @@ def test_reusable_generation_settings_survive_a_new_webui_session():
         _widget_by_key(first_session.text_area, "video_script").set_value(
             "One-off script"
         )
-        _widget_by_key(first_session.text_area, "video_terms").set_value(
-            "one-off, keywords"
-        )
+        # 关键词控件已下线：搜索词直接写入会话，供任务管线静默复用。
+        first_session.session_state["video_terms"] = "one-off, keywords"
         _widget_by_key(first_session.selectbox, "script_language_select").set_value(
             "en-US"
         )
