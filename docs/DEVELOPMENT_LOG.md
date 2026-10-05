@@ -1821,3 +1821,63 @@ Apache-2.0 开源，客户可自行部署完全免费。本软件不代收代付
   App 能跑但 TCC 权限已失效，症状（封面全部变纯色块）会延后爆发。
 - 交接前顺手核对工作区：上一会话遗留的「未同步 App」结论已过时（文件其实
   已拷入），核对方式是对关键文件 `cmp` + 查签名，而不是只读记忆。
+
+## 2026-10-05（第二十八批）：做视频页模式 Tab 收口 + 切换炸页修复
+
+### 需求
+
+1. 做视频页的「一键自动剪辑」与「精细模式」不再上下堆叠，改为顶部 Tab 切换，
+   默认选中「一键自动剪辑」，两种模式内部功能保持完整可用。
+2. 用户报「切到这个页面就整页炸开，几秒后恢复」——列被压成一条竖线、文字竖排。
+3. 上一批遗留：「调整」「换一批」点了没反应；页面多出一个冗余节点。
+
+### 根因与修改
+
+- **模式 Tab**（`webui/Main.py` + `webui/styles.css` + 13 个 i18n）
+  - 新增 `CREATE_MODE_QUICK/FINE`、`CREATE_MODE_TAB_KEY`，用 `stable_segmented_control`
+    做 Tab 条；默认 `quick`。「调整」把一句话带回精细模式时写
+    `create_mode_tabs_<lang> = fine`，服务端可控（`st.tabs` 做不到）。
+  - 两个面板都渲染（控件状态始终存活、切换零成本），未激活的用样式折叠。
+- **整页炸开（本批核心 BUG）**
+  - 根因：Streamlit 的列宽按容器**实测宽度**计算。原先用 `display:none` 隐藏未激活
+    面板，隐藏期间面板内所有 `stColumn` 都测成 0；切回该 Tab 时旧 DOM 先以 0 宽露出来
+    （`st.columns(2)` 被压成竖排文字），要等重测完成才恢复 = 用户看到的「几秒后恢复」。
+  - 改为「折叠但仍在布局里」：`flex:0 0 0 + height:0 + min-height:0 + overflow:hidden
+    + visibility:hidden + pointer-events:none + margin:-1rem`（末项抵消父级 1rem gap）。
+    隐藏期间宽度仍是真实值，列宽从一开始就对。
+  - 中途踩坑：只写 `height:0` 无效——Streamlit 纵向块子节点是 `flex:1 1 0%`，主尺寸由
+    flex 算法决定，会被 grow 撑回来；必须同时把 flex 归零。`overflow:hidden` 顺带把
+    `min-height:auto` 降为 0。
+- **同一任务进度被渲染两处 → 崩页**（回归抓到的真问题）
+  - 面板内渲染与页面级补渲染重叠，带 key 的按钮抛 `StreamlitDuplicateElementKey`
+    （`test_webui_task_retry` 两个用例失败）。新增 `_active_create_mode()`，让
+    「谁在前台谁渲染」，全页恒定只渲染一处。
+- **Tab 标签被截成「一键自动…」**
+  - Streamlit 给 radiogroup 设了 `max-width:fit-content`，只写 `width:100%` 会被夹回
+    内容宽度（实测整条 210px）。给容器 → `[data-testid="stButtonGroup"]` → 内层 div
+    → `[role="radiogroup"]` 整条链补 `width:100%; max-width:none` 后满宽（两枚各 457px）。
+- **「换一批」真轮换**：风格 / 音色 / 素材源各取下一位候选（用户显式选过音色则不动），
+  并清当前主题的风格精判缓存；空 rerun 已下线。
+- **决策行 HTML**：改为不产生「空行 + 缩进闭合标签」的写法，避免 Markdown 当代码块
+  把 `</div>` 当文本显示。
+
+### 验证
+
+- 全量回归（独占环境，App 已退出）：**1463 passed / 17 skipped / 15513 subtests**，4m06s。
+  比上批基线 1452 多 11 个用例（新增/改写：单处渲染不变量、折叠方式、模式判定、轮换）。
+- 打包 App：`webui/`（Main.py、styles.css、13 个 i18n）拷贝 + `codesign --force --deep
+  --sign -` + `codesign --verify --deep --strict` 通过；重启 8501 实测——
+  Tab 满宽不截断；隐藏面板列宽实测 393,393,383…（不再是 0）；切 Tab 后 240ms 内
+  列宽即正确，无 0 宽中间态；「换一批」把「简洁专业→轻快活力」「晓晓→晓伊」；
+  「调整」正确切到精细模式且无异常块（截图 `/tmp/app-tab-quick.png`、`/tmp/app-tab-fine.png`）。
+
+### 教训
+
+- **隐藏一个还要露出来的 Streamlit 面板，不能用 `display:none`**：会毁掉列宽测量。
+- **改 `webui/styles.css` 必须重启进程**：styles.css 是 Main.py 模块导入时读进
+  `<style>` 的，改 CSS 不触发重载（改 Main.py 才触发）——否则会误判「改了没用」。
+- **模式面板隐藏只是视觉隐藏，代码照样跑**：任何「按当前任务渲染」的 UI 都要显式判定
+  前台归属，否则带 key 的控件会重复注册直接崩页。
+- **布局类 BUG 用现场 DOM 探针定位**：装 `setInterval` 采样 `getBoundingClientRect()`
+  与 `getComputedStyle()`，点一下动作再读回采样，能直接看到「哪一帧、什么宽度、
+  何时恢复」，比读代码猜快得多。
