@@ -50,6 +50,8 @@ def test_ofox_settings_order_and_saved_values(language):
         app.session_state["current_page"] = "create"
         app.run()
         app.session_state["settings_dialog_open"] = True
+        # 懒渲染后只有当前标签页有内容；顺序断言的是素材来源页的输入框。
+        app.session_state["settings_dialog_target_tab"] = "material"
         app.run()
         assert not app.exception
         keys = [item.key for item in app.text_input]

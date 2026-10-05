@@ -701,6 +701,15 @@
     "Packaging Quote Desc": "Große Preis-Untertitel, hervorgehobene Zahlen.",
     "Packaging Story": "Storytelling",
     "Packaging Story Desc": "Langsames Tempo, zentrierte Untertitel, sanfte Musik.",
-    "Subtitle Template Tech Neon": "Technik-Neon"
+    "Subtitle Template Tech Neon": "Technik-Neon",
+    "Compliance Auto Adjusted": "{count} riskante Formulierungen automatisch angepasst",
+    "Compliance Change Caption": "Diese Formulierungen wurden automatisch entschärft: {changes}. Original bevorzugt? Text bearbeiten und neu erstellen.",
+    "Feedback Bar Caption": "Nicht ganz richtig? Einmal tippen für eine neue Version",
+    "Feedback Pace Fast": "Zu schnell",
+    "Feedback Pace Slow": "Zu langsam",
+    "Feedback Footage Mismatch": "Bilder passen nicht",
+    "Feedback Voice Not Good": "Stimme gefällt nicht",
+    "Feedback Redo Toast": "Neu erstellt mit deinem Feedback: {feedback}",
+    "Feedback Not Applicable": "Dieses Feedback kann noch nicht automatisch behoben werden"
   }
 }

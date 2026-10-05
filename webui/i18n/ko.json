@@ -701,6 +701,15 @@
     "Packaging Quote Desc": "큰 가격 자막, 숫자 강조.",
     "Packaging Story": "감성 스토리",
     "Packaging Story Desc": "느린 리듬, 중앙 자막, 따뜻한 음악.",
-    "Subtitle Template Tech Neon": "테크 네온"
+    "Subtitle Template Tech Neon": "테크 네온",
+    "Compliance Auto Adjusted": "위험한 표현 {count}곳을 자동으로 바꿨어요",
+    "Compliance Change Caption": "다음 표현을 자동으로 순화했어요: {changes}. 원문을 원하시면 대본을 수정하고 다시 만드세요.",
+    "Feedback Bar Caption": "마음에 안 드나요? 한 번 눌러서 새 버전으로",
+    "Feedback Pace Fast": "너무 빠름",
+    "Feedback Pace Slow": "너무 느림",
+    "Feedback Footage Mismatch": "영상이 안 어울림",
+    "Feedback Voice Not Good": "목소리 별로",
+    "Feedback Redo Toast": "피드백 반영해 다시 만드는 중: {feedback}",
+    "Feedback Not Applicable": "이 피드백은 아직 자동 수정이 어려워요"
   }
 }

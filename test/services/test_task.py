@@ -1665,3 +1665,161 @@ class TestSocialMetadataWiring(unittest.TestCase):
         self.assertEqual(state.get_task("meta-none-task")["state"],
                          tm.const.TASK_STATE_COMPLETE)
         self.assertIsNone(state.get_task("meta-none-task").get("social_metadata"))
+
+
+class TestMaterialRescueIntegration(unittest.TestCase):
+    """素材不足换词重搜（P3）：下载后评估 → 换词再搜一轮 → 合并去重。"""
+
+    def _params(self, **overrides):
+        base = dict(
+            video_subject="城市夜景宣传",
+            video_script="",
+            video_source="pexels",
+            video_clip_duration=5,
+        )
+        base.update(overrides)
+        return VideoParams(**base)
+
+    def _run_materials(self, params, terms, download_side_effect=None):
+        state = MemoryState()
+        state.update_task(
+            "rescue-task", state=tm.const.TASK_STATE_PROCESSING, progress=30
+        )
+        with (
+            patch.object(tm.sm, "state", state),
+            patch.object(
+                tm.material,
+                "download_videos",
+                side_effect=download_side_effect,
+            ) as download,
+        ):
+            result = tm.get_video_materials(
+                "rescue-task", params, terms, 30.0
+            )
+        return result, download, state
+
+    def test_insufficient_downloads_trigger_retry_and_merge(self):
+        """第一轮只有 1 条（需要 6 条）→ 换词重搜 → 合并去重。"""
+        params = self._params()
+        # 需要 ceil(30/5)=6 条，第一轮 1 条不足；救援轮补 3 条（含 1 条重复）。
+        result, download, _ = self._run_materials(
+            params,
+            ["超级 城市夜景"],
+            side_effect := [
+                ["first.mp4"],
+                ["first.mp4", "second.mp4", "third.mp4"],
+            ],
+        )
+        self.assertEqual(result, ["first.mp4", "second.mp4", "third.mp4"])
+        self.assertEqual(download.call_count, 2)
+        # 救援词与原词不同且非空。
+        retry_terms = download.call_args_list[1].kwargs["search_terms"]
+        self.assertTrue(retry_terms)
+        self.assertNotIn("超级 城市夜景", retry_terms)
+
+    def test_sufficient_downloads_skip_retry(self):
+        """素材够用时不再多搜一轮（免费源也要省着用配额）。"""
+        params = self._params()
+        result, download, _ = self._run_materials(
+            params, ["city night"], [["a.mp4", "b.mp4", "c.mp4"]]
+        )
+        self.assertEqual(result, ["a.mp4", "b.mp4", "c.mp4"])
+        self.assertEqual(download.call_count, 1)
+
+    def test_retry_failure_falls_back_to_first_round(self):
+        """救援轮抛异常不算任务失败：落回第一轮结果继续出片。"""
+        params = self._params()
+
+        def flaky(*args, **kwargs):
+            if flaky.calls == 0:
+                flaky.calls += 1
+                return ["only.mp4"]
+            flaky.calls += 1
+            raise RuntimeError("network hiccup")
+
+        flaky.calls = 0
+        result, download, state = self._run_materials(
+            params, ["城市夜景"], download_side_effect=flaky
+        )
+        self.assertEqual(result, ["only.mp4"])
+        self.assertEqual(download.call_count, 2)
+        self.assertEqual(
+            state.get_task("rescue-task")["state"], tm.const.TASK_STATE_PROCESSING
+        )
+
+    def test_empty_after_retry_fails_with_materials_stage(self):
+        """两轮全空才失败，且失败阶段是 materials。"""
+        params = self._params()
+        result, download, state = self._run_materials(
+            params, ["冷门词"], [[], []]
+        )
+        self.assertIsNone(result)
+        self.assertEqual(download.call_count, 2)
+        failed = state.get_task("rescue-task")
+        self.assertEqual(failed["state"], tm.const.TASK_STATE_FAILED)
+        self.assertEqual(failed["failed_stage"], "materials")
+
+    def test_sequential_match_skips_rescue(self):
+        """顺序匹配模式跳过救援：救援词没有顺序保证，合并会打乱对应关系。"""
+        params = self._params(match_materials_to_script=True)
+        result, download, _ = self._run_materials(
+            params, ["city"], [["one.mp4"]]
+        )
+        self.assertEqual(result, ["one.mp4"])
+        self.assertEqual(download.call_count, 1)
+
+
+class TestScriptCompliancePipeline(unittest.TestCase):
+    """管线合规 pass（P3）：自动生成的文案成片前过违禁词改写。"""
+
+    def test_generated_script_gets_rewritten(self):
+        """模型产出的文案含极限词 → 改写并把变更写进任务快照。"""
+        params = VideoParams(video_subject="红烧肉")
+        state = MemoryState()
+        state.update_task(
+            "compliance-task", state=tm.const.TASK_STATE_PROCESSING, progress=8
+        )
+        with (
+            patch.object(tm.sm, "state", state),
+            patch.object(
+                tm.script_compliance,
+                "auto_rewrite",
+                return_value=("这是好吃的红烧肉", [{"word": "最好吃", "level": "soft"}]),
+            ) as rewrite,
+        ):
+            result = tm.apply_script_compliance(
+                "compliance-task", params, "这是最好吃的红烧肉"
+            )
+        self.assertEqual(result, "这是好吃的红烧肉")
+        rewrite.assert_called_once()
+        snapshot = state.get_task("compliance-task")
+        self.assertEqual(
+            snapshot.get("compliance_changes"),
+            [{"word": "最好吃", "level": "soft"}],
+        )
+
+    def test_user_provided_script_skips_pipeline_pass(self):
+        """用户手填的文案跳过管线 pass（提交层已预检，再改写=强制拦截）。"""
+        params = VideoParams(video_subject="红烧肉", video_script="我坚持用最好吃")
+        with patch.object(tm.script_compliance, "auto_rewrite") as rewrite:
+            result = tm.apply_script_compliance(
+                "user-script-task", params, "我坚持用最好吃"
+            )
+        rewrite.assert_not_called()
+        self.assertEqual(result, "我坚持用最好吃")
+
+    def test_clean_generated_script_untouched(self):
+        """干净文案不改写、不写快照。"""
+        params = VideoParams(video_subject="红烧肉")
+        state = MemoryState()
+        state.update_task(
+            "clean-task", state=tm.const.TASK_STATE_PROCESSING, progress=8
+        )
+        with patch.object(tm.sm, "state", state):
+            result = tm.apply_script_compliance(
+                "clean-task", params, "招牌红烧肉，二十年老味道"
+            )
+        self.assertEqual(result, "招牌红烧肉，二十年老味道")
+        self.assertNotIn(
+            "compliance_changes", state.get_task("clean-task")
+        )

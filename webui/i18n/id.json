@@ -701,6 +701,15 @@
     "Packaging Quote Desc": "Subtitle harga besar, angka ditonjolkan.",
     "Packaging Story": "Cerita",
     "Packaging Story Desc": "Ritme lambat, subtitle di tengah, musik lembut.",
-    "Subtitle Template Tech Neon": "Neon teknologi"
+    "Subtitle Template Tech Neon": "Neon teknologi",
+    "Compliance Auto Adjusted": "{count} frasa berisiko telah disesuaikan otomatis",
+    "Compliance Change Caption": "Frasa berikut diperhalus secara otomatis: {changes}. Ingin yang asli? Edit naskah dan buat ulang.",
+    "Feedback Bar Caption": "Kurang pas? Ketuk sekali untuk versi baru",
+    "Feedback Pace Fast": "Terlalu cepat",
+    "Feedback Pace Slow": "Terlalu lambat",
+    "Feedback Footage Mismatch": "Visualnya kurang cocok",
+    "Feedback Voice Not Good": "Suaranya kurang sreg",
+    "Feedback Redo Toast": "Membuat ulang sesuai masukan: {feedback}",
+    "Feedback Not Applicable": "Masukan ini belum bisa diperbaiki otomatis"
   }
 }

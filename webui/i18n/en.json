@@ -658,7 +658,7 @@
     "Failure Guidance Script": "Script generation failed — the AI service may be unavailable or the key is invalid. Check the AI settings, then retry.",
     "Failure Guidance Terms": "Search keyword generation failed. Check the AI settings, then retry.",
     "Failure Guidance Audio": "Voiceover generation failed — the speech service may have timed out or the key is invalid. Check the voice settings or pick another voice, then retry.",
-    "Failure Guidance Materials": "Material download failed — check your network and footage source settings, or switch to local materials, then retry.",
+    "Failure Guidance Materials": "No usable footage found — check your network and footage source settings; or rephrase the visual description and add a few footage keywords, then retry.",
     "Failure Guidance Video": "Video composition or rendering failed. Click Retry to generate again; if it keeps failing, export the logs and contact us.",
     "Failure Guidance Pipeline": "An unexpected error occurred. Click Retry to try again; if it keeps failing, export the logs and contact us.",
     "Failure Guidance Worker": "The background generation worker stopped unexpectedly. Click Retry to try again; if it keeps failing, export the logs and contact us.",
@@ -1002,6 +1002,15 @@
     "Packaging Quote Desc": "Big price captions with highlighted numbers.",
     "Packaging Story": "Storytelling",
     "Packaging Story Desc": "Slow pace, centered captions, gentle music.",
-    "Subtitle Template Tech Neon": "Tech Neon"
+    "Subtitle Template Tech Neon": "Tech Neon",
+    "Compliance Auto Adjusted": "Auto-adjusted {count} risky phrases for safer posting",
+    "Compliance Change Caption": "Automatically softened these phrases: {changes}. Prefer the original? Edit the script and regenerate.",
+    "Feedback Bar Caption": "Not quite right? Tap once and get a new version",
+    "Feedback Pace Fast": "Too fast",
+    "Feedback Pace Slow": "Too slow",
+    "Feedback Footage Mismatch": "Visuals don't fit",
+    "Feedback Voice Not Good": "Don't like the voice",
+    "Feedback Redo Toast": "Regenerating with your feedback: {feedback}",
+    "Feedback Not Applicable": "This feedback can't be auto-fixed yet"
   }
 }

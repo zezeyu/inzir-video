@@ -701,6 +701,15 @@
     "Packaging Quote Desc": "Böyük qiymət altyazıları, vurğulanmış rəqəmlər.",
     "Packaging Story": "Hekayə",
     "Packaging Story Desc": "Yavaş ritm, mərkəzdə altyazılar, yumşaq musiqi.",
-    "Subtitle Template Tech Neon": "Texno neon"
+    "Subtitle Template Tech Neon": "Texno neon",
+    "Compliance Auto Adjusted": "{count} riskli ifadə avtomatik düzəldildi",
+    "Compliance Change Caption": "Bu ifadələr avtomatik yumşaldıldı: {changes}. Orijinalı istəyirsiniz? Mətni redaktə edib yenidən yaradın.",
+    "Feedback Bar Caption": "Tam olmadı? Bir dəfə toxunun, yeni versiya gəlsin",
+    "Feedback Pace Fast": "Çox sürətli",
+    "Feedback Pace Slow": "Çox yavaş",
+    "Feedback Footage Mismatch": "Görüntülər uyğun deyil",
+    "Feedback Voice Not Good": "Səs xoşuma getmədi",
+    "Feedback Redo Toast": "Rəyinizə görə yenidən hazırlanır: {feedback}",
+    "Feedback Not Applicable": "Bu rəy hələ avtomatik düzəldilə bilmir"
   }
 }

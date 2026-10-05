@@ -701,6 +701,15 @@
     "Packaging Quote Desc": "Крупные субтитры с ценами, выделенные цифры.",
     "Packaging Story": "История",
     "Packaging Story Desc": "Медленный темп, субтитры по центру, мягкая музыка.",
-    "Subtitle Template Tech Neon": "Техно-неон"
+    "Subtitle Template Tech Neon": "Техно-неон",
+    "Compliance Auto Adjusted": "Автоматически смягчено рискованных формулировок: {count}",
+    "Compliance Change Caption": "Эти формулировки были автоматически смягчены: {changes}. Предпочитаете оригинал? Отредактируйте текст и создайте заново.",
+    "Feedback Bar Caption": "Не то? Нажмите один раз — сделаем новую версию",
+    "Feedback Pace Fast": "Слишком быстро",
+    "Feedback Pace Slow": "Слишком медленно",
+    "Feedback Footage Mismatch": "Кадры не подходят",
+    "Feedback Voice Not Good": "Голос не нравится",
+    "Feedback Redo Toast": "Пересоздаём с учётом отзыва: {feedback}",
+    "Feedback Not Applicable": "Этот отзыв пока нельзя исправить автоматически"
   }
 }

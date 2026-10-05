@@ -68,6 +68,7 @@ from app.services import diagnostics as diagnostics_service
 from app.services import demo_content
 from app.services import output_templates
 from app.services import packaging_templates
+from app.services import script_compliance
 from app.services import text_templates
 from app.services import industry_inference
 from app.services import style_inference
@@ -3757,6 +3758,129 @@ def _render_completed_task_actions(task_id, task):
                 st.session_state["current_page"] = "works"
                 st.rerun(scope="app")
 
+        # P3 合规角标：本任务提交时（WebUI 层）或文案生成后（任务管线）
+        # 做过自动微调的，逐条列出改了什么。
+        compliance_changes = (
+            st.session_state.get(f"compliance_changes_{task_id}")
+            or (task or {}).get("compliance_changes")
+            or []
+        )
+        if compliance_changes:
+            change_text = "、".join(
+                f"「{c.get('word', '')}」→「{c.get('suggestion', '')}」"
+                for c in compliance_changes
+                if c.get("word")
+            )
+            if change_text:
+                st.caption(
+                    tr("Compliance Change Caption").format(changes=change_text)
+                )
+
+    _render_quick_feedback_bar(task_id, task, script)
+
+
+def _load_task_params_data(task_id: str) -> dict:
+    """读取任务落盘的完整生成参数（script.json），供反馈调整取基准值。"""
+    script_data = _safe_load_task_script(
+        os.path.join(utils.task_dir(), task_id)
+    )
+    params = script_data.get("params") if isinstance(script_data, dict) else {}
+    return params if isinstance(params, dict) else {}
+
+
+def _build_quick_feedback_overrides(task_id: str, decision: dict, feedback: str) -> dict:
+    """把一条轻反馈翻译成 params 字段覆盖；无法翻译时返回空。"""
+    params_data = _load_task_params_data(task_id)
+    # 免费库存源轮换顺序（画面不搭时换一家素材库）。
+    rotation = ("pexels", "pixabay", "coverr")
+    if feedback == "pace_fast":
+        base = int(params_data.get("video_clip_duration", 5) or 5)
+        return {"video_clip_duration": max(2, base - 1)}
+    if feedback == "pace_slow":
+        base = int(params_data.get("video_clip_duration", 5) or 5)
+        return {"video_clip_duration": min(8, base + 1)}
+    if feedback == "footage":
+        source = str(params_data.get("video_source") or "pexels").strip().lower()
+        if source not in rotation:
+            return {}
+        next_source = rotation[(rotation.index(source) + 1) % len(rotation)]
+        return {"video_source": next_source}
+    if feedback == "voice":
+        current = str(decision.get("voice_name") or "")
+        candidates = [
+            tmpl.voice_name for tmpl in output_templates.VOICE_TEMPLATES.values()
+        ]
+        if current in candidates:
+            index = candidates.index(current)
+            return {"voice_name": candidates[(index + 1) % len(candidates)]}
+        return {"voice_name": candidates[0]} if candidates else {}
+    return {}
+
+
+def _render_quick_feedback_bar(task_id, task, script):
+    """轻反馈条（P3）：点一下标签就带着单项调整重做，不重填表单。
+
+    反馈是「预设的纠偏动作」而不是自由文本：每个标签映射到一个 params
+    覆盖（节奏快慢调单镜时长、画面不搭换素材库、声音不好听换音色），
+    用户不用理解任何设置项。反馈选择写进日志供将来数据积累。
+    """
+    # 常量收在函数体内：WebUI 单测按名称抽函数执行，模块级常量跟不上。
+    specs = [
+        ("pace_fast", "Feedback Pace Fast", ":material/speed:"),
+        ("pace_slow", "Feedback Pace Slow", ":material/slow_motion_video:"),
+        ("footage", "Feedback Footage Mismatch", ":material/movie_filter:"),
+        ("voice", "Feedback Voice Not Good", ":material/graphic_eq:"),
+    ]
+    params_data = _load_task_params_data(task_id)
+    source = str(params_data.get("video_source") or "").strip().lower()
+    specs = [
+        (key, label, icon)
+        for key, label, icon in specs
+        # 本地素材任务没有"换一家素材库"的救济，不显示画面反馈。
+        if not (key == "footage" and source == "local")
+    ]
+    if not specs:
+        return
+
+    st.caption(tr("Feedback Bar Caption"))
+    feedback_cols = st.columns(len(specs))
+    for col, (feedback_key, label, icon) in zip(feedback_cols, specs):
+        if col.button(
+            tr(label),
+            key=f"quick_feedback_{feedback_key}_{task_id}",
+            use_container_width=True,
+            icon=icon,
+        ):
+            subject = str((task or {}).get("video_subject") or "").strip()
+            if not subject and script:
+                subject = script.strip().splitlines()[0][:60]
+            decision = _quick_mode_decision(
+                subject_override=subject, script_override=script
+            )
+            overrides = _build_quick_feedback_overrides(task_id, decision, feedback_key)
+            if not overrides:
+                st.toast(tr("Feedback Not Applicable"))
+                return
+            logger.info(
+                "quick feedback redo: "
+                f"task_id={task_id}, feedback={feedback_key}, overrides={overrides}"
+            )
+            st.session_state["last_quick_feedback"] = feedback_key
+            _, blockers = _submit_quick_generation(
+                subject, decision, script=script, overrides=overrides
+            )
+            if blockers:
+                for blocker in blockers:
+                    st.error(blocker)
+                return
+            st.session_state["last_generation_mode"] = "quick"
+            st.toast(
+                tr("Feedback Redo Toast").format(feedback=tr(label)),
+                icon=":material/replay:",
+            )
+            _toast_quick_submission_feedback()
+            st.rerun(scope="app")
+
 
 def _render_generation_task_snapshot(task_id, task):
     """根据状态存储中的快照渲染进度、失败原因或最终成片。
@@ -4920,6 +5044,19 @@ def _render_key_backup_settings(panel):
 # -----------------------------------------------------------------------------
 
 
+# 活动页签以普通会话键为准（懒渲染门控与 st.tabs 可见页签必须保持一致）。
+# st.tabs 的控件状态偶发被控件机制重置回第一个页签（如在弹窗内切换配音引擎后），
+# 因此每轮渲染前都用这个键把状态重申回 st.tabs，两边永远指向同一页签。
+SETTINGS_ACTIVE_TAB_LABEL_KEY = "_settings_active_tab_label"
+
+
+def _on_settings_tab_changed() -> None:
+    """st.tabs 被用户切换后记录新页签，供懒渲染门控与状态重申使用。"""
+    st.session_state[SETTINGS_ACTIVE_TAB_LABEL_KEY] = st.session_state.get(
+        localized_widget_key("settings_dialog_tabs")
+    )
+
+
 # 设置属于低频操作，使用中等尺寸 Dialog 避免长期占用主页面纵向空间，
 # 同时控制阅读行宽，避免弹窗在宽屏设备上显得过于松散。
 # Dialog 继承 fragment 行为，内部控件交互只重绘弹窗；函数末尾单独保存配置，
@@ -4952,15 +5089,38 @@ def _render_settings_dialog():
         if target_tab in settings_tab_targets:
             # st.tabs 使用显示 label 作为状态值。入口按钮只保存稳定业务 ID，
             # 到这里再写入当前语言的 label，即可精确定位且兼容语言切换。
-            st.session_state[settings_tabs_key] = settings_tab_targets[target_tab]
+            st.session_state[SETTINGS_ACTIVE_TAB_LABEL_KEY] = settings_tab_targets[
+                target_tab
+            ]
 
+        # 性能（2026-10-06）：七个页签全部渲染时，弹窗每次交互都要携带近千个
+        # DOM 元素（实测 950 个、90KB HTML），慢设备上每次点击都要秒级重绘。
+        # 现在只渲染当前标签页的内容；切换标签由 st.tabs 的 on_change 重绘新页。
+        # 活动页签以普通会话键为准，每轮渲染前重申回 st.tabs 的控件状态——
+        # 控件机制偶发把它重置回第一个页签（如切换配音引擎后），懒渲染门控与
+        # 可见页签一旦分家，用户就会看到一个空的标签页。
+        remembered_label = st.session_state.get(SETTINGS_ACTIVE_TAB_LABEL_KEY)
+        active_tab_label = (
+            remembered_label
+            if remembered_label in set(settings_tab_targets.values())
+            else st.session_state.get(settings_tabs_key)
+        )
+        active_tab_id = settings_tab_specs[0][0]
+        resolved_label = settings_tab_specs[0][1]
+        for tab_id, tab_label in settings_tab_specs:
+            if tab_label == active_tab_label:
+                active_tab_id = tab_id
+                resolved_label = tab_label
+                break
+        st.session_state[SETTINGS_ACTIVE_TAB_LABEL_KEY] = resolved_label
+        st.session_state[settings_tabs_key] = resolved_label
         tab_panels = dict(
             zip(
                 (tab_id for tab_id, _ in settings_tab_specs),
                 st.tabs(
                     [label for _, label in settings_tab_specs],
                     key=settings_tabs_key,
-                    on_change="rerun",
+                    on_change=_on_settings_tab_changed,
                 ),
             )
         )
@@ -4972,855 +5132,862 @@ def _render_settings_dialog():
         cache_config_panel = tab_panels["cache"]
         diagnostics_panel = tab_panels["diagnostics"]
 
-        with diagnostics_panel:
-            st.write(tr("Diagnostics Intro"))
-            task_summaries = _collect_task_summaries(limit=50)
-            failed_count = sum(
-                1
-                for task in task_summaries
-                if _task_state_filter_key(task) == "failed"
-            )
-            diagnostics = diagnostics_service.collect_diagnostics(
-                project_name=str(config.project_name),
-                project_version=str(config.project_version),
-                config_app=config.app,
-                config_system=getattr(config, "system", {}) or {},
-                ffmpeg_ready=utils.check_ffmpeg_ready(),
-                ffmpeg_binary=utils.get_ffmpeg_binary(),
-                task_summaries=task_summaries,
-            )
-            if diagnostics["ffmpeg"]["ready"]:
-                st.success(tr("Diagnostics FFmpeg Ready"))
-            else:
-                st.error(tr("Diagnostics FFmpeg Missing"))
-            disk = diagnostics["disk"]
-            if disk.get("free_gb") is not None:
+        if active_tab_id == "diagnostics":
+            with diagnostics_panel:
+                st.write(tr("Diagnostics Intro"))
+                task_summaries = _collect_task_summaries(limit=50)
+                failed_count = sum(
+                    1
+                    for task in task_summaries
+                    if _task_state_filter_key(task) == "failed"
+                )
+                diagnostics = diagnostics_service.collect_diagnostics(
+                    project_name=str(config.project_name),
+                    project_version=str(config.project_version),
+                    config_app=config.app,
+                    config_system=getattr(config, "system", {}) or {},
+                    ffmpeg_ready=utils.check_ffmpeg_ready(),
+                    ffmpeg_binary=utils.get_ffmpeg_binary(),
+                    task_summaries=task_summaries,
+                )
+                if diagnostics["ffmpeg"]["ready"]:
+                    st.success(tr("Diagnostics FFmpeg Ready"))
+                else:
+                    st.error(tr("Diagnostics FFmpeg Missing"))
+                disk = diagnostics["disk"]
+                if disk.get("free_gb") is not None:
+                    st.caption(
+                        tr("Diagnostics Disk Status").format(
+                            free_gb=disk["free_gb"], total_gb=disk["total_gb"]
+                        )
+                    )
+                    if disk["free_gb"] < 10:
+                        st.warning(tr("Diagnostics Disk Low Warning"))
+                key_status = diagnostics["provider_keys"]
                 st.caption(
-                    tr("Diagnostics Disk Status").format(
-                        free_gb=disk["free_gb"], total_gb=disk["total_gb"]
+                    tr("Diagnostics Key Status").format(
+                        configured=key_status["configured"], total=key_status["total"]
                     )
                 )
-                if disk["free_gb"] < 10:
-                    st.warning(tr("Diagnostics Disk Low Warning"))
-            key_status = diagnostics["provider_keys"]
-            st.caption(
-                tr("Diagnostics Key Status").format(
-                    configured=key_status["configured"], total=key_status["total"]
-                )
-            )
-            st.caption(
-                tr("Diagnostics Task Stats").format(
-                    total=len(task_summaries), failed=failed_count
-                )
-            )
-            if st.button(
-                tr("Diagnostics Export"),
-                key="diagnostics_export_button",
-                help=tr("Diagnostics Export Help"),
-                use_container_width=True,
-            ):
-                log_lines = diagnostics_service.read_log_tail(
-                    utils.storage_dir("logs", create=True)
-                )
-                st.session_state["diagnostics_package"] = (
-                    diagnostics_service.build_diagnostics_zip(
-                        diagnostics, log_lines
+                st.caption(
+                    tr("Diagnostics Task Stats").format(
+                        total=len(task_summaries), failed=failed_count
                     )
                 )
-                st.session_state["diagnostics_package_name"] = (
-                    f"inzir-diagnostics-"
-                    f"{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip"
-                )
-            diagnostics_package = st.session_state.get("diagnostics_package")
-            if diagnostics_package:
-                st.download_button(
-                    tr("Diagnostics Download"),
-                    data=diagnostics_package,
-                    file_name=st.session_state.get(
-                        "diagnostics_package_name", "inzir-diagnostics.zip"
-                    ),
-                    mime="application/zip",
-                    key="diagnostics_download_button",
+                if st.button(
+                    tr("Diagnostics Export"),
+                    key="diagnostics_export_button",
+                    help=tr("Diagnostics Export Help"),
                     use_container_width=True,
-                )
-            st.caption(tr("Diagnostics Privacy Note"))
+                ):
+                    log_lines = diagnostics_service.read_log_tail(
+                        utils.storage_dir("logs", create=True)
+                    )
+                    st.session_state["diagnostics_package"] = (
+                        diagnostics_service.build_diagnostics_zip(
+                            diagnostics, log_lines
+                        )
+                    )
+                    st.session_state["diagnostics_package_name"] = (
+                        f"inzir-diagnostics-"
+                        f"{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip"
+                    )
+                diagnostics_package = st.session_state.get("diagnostics_package")
+                if diagnostics_package:
+                    st.download_button(
+                        tr("Diagnostics Download"),
+                        data=diagnostics_package,
+                        file_name=st.session_state.get(
+                            "diagnostics_package_name", "inzir-diagnostics.zip"
+                        ),
+                        mime="application/zip",
+                        key="diagnostics_download_button",
+                        use_container_width=True,
+                    )
+                st.caption(tr("Diagnostics Privacy Note"))
 
         # 左侧面板 - 日志设置
-        with left_config_panel:
-            hide_log = st.checkbox(
-                tr("Hide Log"),
-                value=config.ui.get("hide_log", False),
-                key="hide_log_checkbox",
-            )
-            _set_runtime_config("ui", "hide_log", hide_log)
+        if active_tab_id == "interface":
+            with left_config_panel:
+                hide_log = st.checkbox(
+                    tr("Hide Log"),
+                    value=config.ui.get("hide_log", False),
+                    key="hide_log_checkbox",
+                )
+                _set_runtime_config("ui", "hide_log", hide_log)
 
-            st.markdown(f"**{tr('Content Store Section')}**")
-            st.caption(tr("Content Store Hint"))
-            if st.button(
-                tr("Content Store Check"),
-                key="content_store_check_button",
-                use_container_width=True,
-            ):
-                from app.services import content_store
+                st.markdown(f"**{tr('Content Store Section')}**")
+                st.caption(tr("Content Store Hint"))
+                if st.button(
+                    tr("Content Store Check"),
+                    key="content_store_check_button",
+                    use_container_width=True,
+                ):
+                    from app.services import content_store
 
-                result = content_store.check_for_updates(dict(config.app), force=True)
-                if result.get("installed"):
-                    _flash(
-                        tr("Content Store Result").format(count=result["installed"])
-                    )
-                elif result.get("error") == "no_api":
-                    _flash(tr("Content Store Offline"))
-                else:
-                    _flash(tr("Content Store UpToDate"))
-                st.rerun(scope="app")
+                    result = content_store.check_for_updates(dict(config.app), force=True)
+                    if result.get("installed"):
+                        _flash(
+                            tr("Content Store Result").format(count=result["installed"])
+                        )
+                    elif result.get("error") == "no_api":
+                        _flash(tr("Content Store Offline"))
+                    else:
+                        _flash(tr("Content Store UpToDate"))
+                    st.rerun(scope="app")
 
-        _render_cache_management_settings(cache_config_panel)
+        if active_tab_id == "cache":
+            _render_cache_management_settings(cache_config_panel)
         # 声音引擎分区承接创作流程迁出的配音凭证配置（R1 拆层）。
-        _render_voice_engine_settings(voice_engine_panel)
+        if active_tab_id == "voice_engine":
+            _render_voice_engine_settings(voice_engine_panel)
         # 密钥恢复会写回配置并清除密码控件状态，必须在下面渲染这些控件之前执行。
-        _render_key_backup_settings(key_backup_panel)
+        if active_tab_id == "key_backup":
+            _render_key_backup_settings(key_backup_panel)
 
         # 中间面板 - LLM 设置
 
-        with middle_config_panel:
-            # 下拉顺序、默认 label 和稳定 provider id 全部来自 Registry；locale
-            # 只覆盖展示文案，不再让 Main.py 维护第二份 Provider 列表。
-            llm_provider_ids = [
-                provider.provider_id for provider in LLM_PROVIDER_REGISTRY
-            ]
-            llm_provider_labels = {
-                provider.provider_id: get_llm_provider_label(provider)
-                for provider in LLM_PROVIDER_REGISTRY
-            }
-            saved_llm_provider = config.app.get(
-                "llm_provider", DEFAULT_LLM_PROVIDER_ID
-            ).lower()
-            if saved_llm_provider not in llm_provider_ids:
-                saved_llm_provider = DEFAULT_LLM_PROVIDER_ID
-
-            llm_provider = stable_selectbox(
-                tr("LLM Provider"),
-                options=llm_provider_ids,
-                default_value=saved_llm_provider,
-                key="llm_provider_select",
-                format_func=lambda provider_id: llm_provider_labels[provider_id],
-            )
-            # 配置表单和 Provider 说明并排展示，减少长说明在窄列中的换行，
-            # 同时充分利用基础设置面板的横向空间。
-            llm_form_panel, llm_help_panel = st.columns(
-                [0.9, 1.1],
-                gap="large",
-                vertical_alignment="top",
-            )
-            llm_helper = llm_help_panel.container()
-            _set_runtime_config("app", "llm_provider", llm_provider)
-            llm_provider_spec = get_llm_provider(llm_provider)
-            if llm_provider_spec is None:
-                # 正常情况下下拉选项全部来自 Registry，不会进入该分支；保留
-                # 明确错误用于诊断损坏的 session state 或后续接入遗漏。
-                raise RuntimeError(f"unsupported llm provider: {llm_provider}")
-
-            llm_api_key = config.app.get(llm_provider_spec.config_key("api_key"), "")
-            configured_llm_base_url = config.app.get(
-                llm_provider_spec.config_key("base_url"), ""
-            )
-            llm_default_base_url = llm_provider_spec.effective_default_base_url
-            llm_base_url = configured_llm_base_url or llm_default_base_url
-            llm_model_name = llm_provider_spec.resolve_model_name(
-                config.app.get(llm_provider_spec.config_key("model_name"), "")
-            )
-
-            provider_tip_context = {}
-            selected_service_endpoint = None
-            if llm_provider_spec.service_endpoints:
-                # Kimi 等 Provider 的中国站和国际站使用不同账号体系。只让用户
-                # 选择服务区域，再由 Registry 同步 API 申请入口和 Base URL，
-                # 避免手工组合错误。已有空 Base URL 配置继续沿用中国站，只有
-                # 尚未填写 Key 的全新配置才根据界面语言推荐对应入口。
-                selected_service_endpoint = (
-                    llm_provider_spec.select_service_endpoint(
-                        configured_llm_base_url,
-                        has_api_key=bool(str(llm_api_key).strip()),
-                        prefer_international=(
-                            st.session_state.get("ui_language", "en") != "zh"
-                        ),
-                    )
-                )
-                endpoint_options = [
-                    endpoint.endpoint_id
-                    for endpoint in llm_provider_spec.service_endpoints
-                ] + [CUSTOM_LLM_ENDPOINT_ID]
-                default_endpoint_id = (
-                    selected_service_endpoint.endpoint_id
-                    if selected_service_endpoint
-                    else CUSTOM_LLM_ENDPOINT_ID
-                )
-                endpoint_labels = {
-                    endpoint.endpoint_id: (
-                        tr_optional(
-                            llm_provider_spec.endpoint_label_key(endpoint.endpoint_id),
-                            fallback_language="en",
-                        )
-                        or endpoint.default_label
-                    )
-                    for endpoint in llm_provider_spec.service_endpoints
+        if active_tab_id == "llm":
+            with middle_config_panel:
+                # 下拉顺序、默认 label 和稳定 provider id 全部来自 Registry；locale
+                # 只覆盖展示文案，不再让 Main.py 维护第二份 Provider 列表。
+                llm_provider_ids = [
+                    provider.provider_id for provider in LLM_PROVIDER_REGISTRY
+                ]
+                llm_provider_labels = {
+                    provider.provider_id: get_llm_provider_label(provider)
+                    for provider in LLM_PROVIDER_REGISTRY
                 }
-                endpoint_labels[CUSTOM_LLM_ENDPOINT_ID] = (
-                    tr_optional("Custom API Endpoint", fallback_language="en")
-                    or "Custom API Endpoint"
+                saved_llm_provider = config.app.get(
+                    "llm_provider", DEFAULT_LLM_PROVIDER_ID
+                ).lower()
+                if saved_llm_provider not in llm_provider_ids:
+                    saved_llm_provider = DEFAULT_LLM_PROVIDER_ID
+
+                llm_provider = stable_selectbox(
+                    tr("LLM Provider"),
+                    options=llm_provider_ids,
+                    default_value=saved_llm_provider,
+                    key="llm_provider_select",
+                    format_func=lambda provider_id: llm_provider_labels[provider_id],
                 )
-                with llm_form_panel:
-                    selected_endpoint_id = stable_selectbox(
-                        tr_optional(
-                            llm_provider_spec.endpoint_selector_label_key,
-                            fallback_language="en",
+                # 配置表单和 Provider 说明并排展示，减少长说明在窄列中的换行，
+                # 同时充分利用基础设置面板的横向空间。
+                llm_form_panel, llm_help_panel = st.columns(
+                    [0.9, 1.1],
+                    gap="large",
+                    vertical_alignment="top",
+                )
+                llm_helper = llm_help_panel.container()
+                _set_runtime_config("app", "llm_provider", llm_provider)
+                llm_provider_spec = get_llm_provider(llm_provider)
+                if llm_provider_spec is None:
+                    # 正常情况下下拉选项全部来自 Registry，不会进入该分支；保留
+                    # 明确错误用于诊断损坏的 session state 或后续接入遗漏。
+                    raise RuntimeError(f"unsupported llm provider: {llm_provider}")
+
+                llm_api_key = config.app.get(llm_provider_spec.config_key("api_key"), "")
+                configured_llm_base_url = config.app.get(
+                    llm_provider_spec.config_key("base_url"), ""
+                )
+                llm_default_base_url = llm_provider_spec.effective_default_base_url
+                llm_base_url = configured_llm_base_url or llm_default_base_url
+                llm_model_name = llm_provider_spec.resolve_model_name(
+                    config.app.get(llm_provider_spec.config_key("model_name"), "")
+                )
+
+                provider_tip_context = {}
+                selected_service_endpoint = None
+                if llm_provider_spec.service_endpoints:
+                    # Kimi 等 Provider 的中国站和国际站使用不同账号体系。只让用户
+                    # 选择服务区域，再由 Registry 同步 API 申请入口和 Base URL，
+                    # 避免手工组合错误。已有空 Base URL 配置继续沿用中国站，只有
+                    # 尚未填写 Key 的全新配置才根据界面语言推荐对应入口。
+                    selected_service_endpoint = (
+                        llm_provider_spec.select_service_endpoint(
+                            configured_llm_base_url,
+                            has_api_key=bool(str(llm_api_key).strip()),
+                            prefer_international=(
+                                st.session_state.get("ui_language", "en") != "zh"
+                            ),
                         )
-                        or tr("API Platform"),
-                        options=endpoint_options,
-                        default_value=default_endpoint_id,
-                        key=f"{llm_provider}_service_endpoint_select",
-                        format_func=lambda endpoint_id: endpoint_labels[endpoint_id],
-                        help=(
+                    )
+                    endpoint_options = [
+                        endpoint.endpoint_id
+                        for endpoint in llm_provider_spec.service_endpoints
+                    ] + [CUSTOM_LLM_ENDPOINT_ID]
+                    default_endpoint_id = (
+                        selected_service_endpoint.endpoint_id
+                        if selected_service_endpoint
+                        else CUSTOM_LLM_ENDPOINT_ID
+                    )
+                    endpoint_labels = {
+                        endpoint.endpoint_id: (
                             tr_optional(
-                                llm_provider_spec.endpoint_selector_help_key,
+                                llm_provider_spec.endpoint_label_key(endpoint.endpoint_id),
                                 fallback_language="en",
                             )
-                            or None
-                        ),
-                    )
-                selected_service_endpoint = next(
-                    (
-                        endpoint
+                            or endpoint.default_label
+                        )
                         for endpoint in llm_provider_spec.service_endpoints
-                        if endpoint.endpoint_id == selected_endpoint_id
-                    ),
-                    None,
-                )
-                if selected_service_endpoint:
-                    llm_base_url = selected_service_endpoint.base_url
-                    provider_tip_context.update(
-                        {
-                            "api_key_url": selected_service_endpoint.api_key_url,
-                            "default_base_url": selected_service_endpoint.base_url,
-                            "model_docs_url": selected_service_endpoint.model_docs_url,
-                        }
+                    }
+                    endpoint_labels[CUSTOM_LLM_ENDPOINT_ID] = (
+                        tr_optional("Custom API Endpoint", fallback_language="en")
+                        or "Custom API Endpoint"
                     )
-                else:
-                    # 自定义模式只保留用户明确保存的地址，不将某个标准区域伪装
-                    # 成自定义值。输入为空时配置不会持久化，下一次仍回到兼容默认。
-                    llm_base_url = str(configured_llm_base_url or "").strip()
-
-            if llm_provider == "ollama":
-                llm_default_base_url = config.get_default_ollama_base_url()
-                if not llm_base_url:
-                    llm_base_url = llm_default_base_url
-                docker_hint = ""
-                if config.is_running_in_container():
-                    docker_hint = tr_optional(
-                        "llm_provider_tips.ollama.docker_hint",
-                        fallback_language="en",
+                    with llm_form_panel:
+                        selected_endpoint_id = stable_selectbox(
+                            tr_optional(
+                                llm_provider_spec.endpoint_selector_label_key,
+                                fallback_language="en",
+                            )
+                            or tr("API Platform"),
+                            options=endpoint_options,
+                            default_value=default_endpoint_id,
+                            key=f"{llm_provider}_service_endpoint_select",
+                            format_func=lambda endpoint_id: endpoint_labels[endpoint_id],
+                            help=(
+                                tr_optional(
+                                    llm_provider_spec.endpoint_selector_help_key,
+                                    fallback_language="en",
+                                )
+                                or None
+                            ),
+                        )
+                    selected_service_endpoint = next(
+                        (
+                            endpoint
+                            for endpoint in llm_provider_spec.service_endpoints
+                            if endpoint.endpoint_id == selected_endpoint_id
+                        ),
+                        None,
                     )
-                provider_tip_context["docker_hint"] = docker_hint
+                    if selected_service_endpoint:
+                        llm_base_url = selected_service_endpoint.base_url
+                        provider_tip_context.update(
+                            {
+                                "api_key_url": selected_service_endpoint.api_key_url,
+                                "default_base_url": selected_service_endpoint.base_url,
+                                "model_docs_url": selected_service_endpoint.model_docs_url,
+                            }
+                        )
+                    else:
+                        # 自定义模式只保留用户明确保存的地址，不将某个标准区域伪装
+                        # 成自定义值。输入为空时配置不会持久化，下一次仍回到兼容默认。
+                        llm_base_url = str(configured_llm_base_url or "").strip()
 
-            tips = get_llm_provider_tips(llm_provider, **provider_tip_context)
-            if tips:
-                with llm_helper:
-                    st.info(tips)
+                if llm_provider == "ollama":
+                    llm_default_base_url = config.get_default_ollama_base_url()
+                    if not llm_base_url:
+                        llm_base_url = llm_default_base_url
+                    docker_hint = ""
+                    if config.is_running_in_container():
+                        docker_hint = tr_optional(
+                            "llm_provider_tips.ollama.docker_hint",
+                            fallback_language="en",
+                        )
+                    provider_tip_context["docker_hint"] = docker_hint
 
-            st_llm_api_key = llm_api_key
-            if llm_provider_spec.show_api_key:
-                st_llm_api_key = llm_form_panel.text_input(
-                    tr("API Key"),
-                    value=llm_api_key,
-                    type="password",
-                    key=f"{llm_provider}_api_key_input",
-                )
+                tips = get_llm_provider_tips(llm_provider, **provider_tip_context)
+                if tips:
+                    with llm_helper:
+                        st.info(tips)
 
-            st_llm_base_url = llm_base_url
-            if llm_provider_spec.show_base_url:
-                st_llm_base_url = llm_form_panel.text_input(
-                    tr("Base Url"),
-                    value=llm_base_url,
-                    key=(
-                        f"{llm_provider}_base_url_"
-                        f"{selected_service_endpoint.endpoint_id}_input"
-                        if selected_service_endpoint
-                        else f"{llm_provider}_base_url_custom_input"
-                    ),
-                    disabled=selected_service_endpoint is not None,
-                )
-            st_llm_model_name = ""
-            if llm_provider == "groq":
-                effective_api_key = st_llm_api_key or llm_api_key
-                effective_base_url = st_llm_base_url or llm_base_url
-                groq_models = get_groq_model_ids(
-                    api_key=effective_api_key,
-                    base_url=effective_base_url,
-                )
-
-                if groq_models:
-                    selected_index = 0
-                    if llm_model_name in groq_models:
-                        selected_index = groq_models.index(llm_model_name)
-
-                    st_llm_model_name = llm_form_panel.selectbox(
-                        tr("Model Name"),
-                        options=groq_models,
-                        index=selected_index,
-                        key="groq_model_name_select",
+                st_llm_api_key = llm_api_key
+                if llm_provider_spec.show_api_key:
+                    st_llm_api_key = llm_form_panel.text_input(
+                        tr("API Key"),
+                        value=llm_api_key,
+                        type="password",
+                        key=f"{llm_provider}_api_key_input",
                     )
+
+                st_llm_base_url = llm_base_url
+                if llm_provider_spec.show_base_url:
+                    st_llm_base_url = llm_form_panel.text_input(
+                        tr("Base Url"),
+                        value=llm_base_url,
+                        key=(
+                            f"{llm_provider}_base_url_"
+                            f"{selected_service_endpoint.endpoint_id}_input"
+                            if selected_service_endpoint
+                            else f"{llm_provider}_base_url_custom_input"
+                        ),
+                        disabled=selected_service_endpoint is not None,
+                    )
+                st_llm_model_name = ""
+                if llm_provider == "groq":
+                    effective_api_key = st_llm_api_key or llm_api_key
+                    effective_base_url = st_llm_base_url or llm_base_url
+                    groq_models = get_groq_model_ids(
+                        api_key=effective_api_key,
+                        base_url=effective_base_url,
+                    )
+
+                    if groq_models:
+                        selected_index = 0
+                        if llm_model_name in groq_models:
+                            selected_index = groq_models.index(llm_model_name)
+
+                        st_llm_model_name = llm_form_panel.selectbox(
+                            tr("Model Name"),
+                            options=groq_models,
+                            index=selected_index,
+                            key="groq_model_name_select",
+                        )
+                    else:
+                        st_llm_model_name = llm_form_panel.text_input(
+                            tr("Model Name"),
+                            value=llm_model_name,
+                            key="groq_model_name_input",
+                        )
+                        if effective_api_key:
+                            llm_form_panel.caption(tr("Groq Model List Load Failed"))
+                        else:
+                            llm_form_panel.caption(
+                                tr("Groq API Key Required for Model List")
+                            )
                 else:
                     st_llm_model_name = llm_form_panel.text_input(
                         tr("Model Name"),
                         value=llm_model_name,
-                        key="groq_model_name_input",
+                        key=f"{llm_provider}_model_name_input",
                     )
-                    if effective_api_key:
-                        llm_form_panel.caption(tr("Groq Model List Load Failed"))
-                    else:
-                        llm_form_panel.caption(
-                            tr("Groq API Key Required for Model List")
-                        )
-            else:
-                st_llm_model_name = llm_form_panel.text_input(
-                    tr("Model Name"),
-                    value=llm_model_name,
-                    key=f"{llm_provider}_model_name_input",
-                )
-            # 输入框展示 Registry 默认值，但配置只保存真实的用户覆盖值。
-            # 这样默认模型、Base URL 更新后，未自定义的用户能够自动跟随。
-            _set_runtime_config(
-                "app",
-                llm_provider_spec.config_key("api_key"),
-                st_llm_api_key,
-            )
-            _set_runtime_config(
-                "app",
-                llm_provider_spec.config_key("base_url"),
-                normalize_provider_override(
-                    st_llm_base_url,
-                    llm_default_base_url,
-                ),
-            )
-            _set_runtime_config(
-                "app",
-                llm_provider_spec.config_key("model_name"),
-                normalize_provider_override(
-                    st_llm_model_name,
-                    llm_provider_spec.default_model,
-                ),
-            )
-
-            # Provider 专用字段也由 Registry 声明。例如 Cloudflare AI Gateway
-            # 需要 Account ID；以后新增类似字段时无需再在 Main.py 增加判断。
-            for field in llm_provider_spec.extra_fields:
-                field_config_key = llm_provider_spec.config_key(field.config_suffix)
-                field_value = llm_form_panel.text_input(
-                    tr(field.label_key),
-                    value=(config.app.get(field_config_key, "") or field.default_value),
-                    type="password" if field.secret else "default",
-                    key=f"{llm_provider}_{field.config_suffix}_input",
+                # 输入框展示 Registry 默认值，但配置只保存真实的用户覆盖值。
+                # 这样默认模型、Base URL 更新后，未自定义的用户能够自动跟随。
+                _set_runtime_config(
+                    "app",
+                    llm_provider_spec.config_key("api_key"),
+                    st_llm_api_key,
                 )
                 _set_runtime_config(
                     "app",
-                    field_config_key,
+                    llm_provider_spec.config_key("base_url"),
                     normalize_provider_override(
-                        field_value,
-                        field.default_value,
-                    ),
-                )
-
-            if llm_form_panel.button(
-                tr("Test LLM Connection"),
-                key="test_llm_connection_button",
-                use_container_width=True,
-                type="secondary",
-                icon=":material/network_check:",
-            ):
-                with config.try_runtime_config_lock() as lock_acquired:
-                    if not lock_acquired:
-                        llm_form_panel.warning(tr("Runtime Configuration Busy"))
-                    else:
-                        with llm_form_panel.spinner(tr("Testing LLM Connection")):
-                            connection_ok, connection_error, connection_elapsed = (
-                                llm.test_connection()
-                            )
-
-                if not lock_acquired:
-                    connection_ok = None
-                elif connection_ok:
-                    llm_form_panel.success(
-                        tr("LLM Connection Test Succeeded").format(
-                            provider=llm_provider_labels[llm_provider],
-                            model=st_llm_model_name or "-",
-                            elapsed=f"{connection_elapsed:.2f}",
-                        )
-                    )
-                else:
-                    connection_error = format_llm_connection_error(
-                        llm_provider,
                         st_llm_base_url,
-                        connection_error,
-                    )
-                    llm_form_panel.error(
-                        tr("LLM Connection Test Failed").format(error=connection_error)
-                    )
-
-        # 右侧面板 - API 密钥设置
-        with right_config_panel:
-            # 素材 Provider 按「搜索库存素材 / AI 生成视频 / AI 生成图片」
-            # 分组，避免随着 Provider 增多后所有字段在一个长列表中混排。
-            # 分组只调整展示层级，不改动已有配置键，旧用户升级后
-            # 会继续读取原有 config.toml 值。
-            with st.container(border=True):
-                st.markdown(f"#### {tr('Stock Video APIs')}")
-                st.caption(tr("Stock Video APIs Help"))
-
-                pexels_api_key = _get_material_api_keys("pexels_api_keys")
-                pixabay_api_key = _get_material_api_keys("pixabay_api_keys")
-                coverr_api_key = _get_material_api_keys("coverr_api_keys")
-                pexels_api_key = st.text_input(
-                    tr("Pexels API Key"),
-                    value=pexels_api_key,
-                    type="password",
-                    key="pexels_api_keys_input",
-                )
-                _save_material_api_keys("pexels_api_keys", pexels_api_key)
-
-                pixabay_api_key = st.text_input(
-                    tr("Pixabay API Key"),
-                    value=pixabay_api_key,
-                    type="password",
-                    key="pixabay_api_keys_input",
-                )
-                _save_material_api_keys("pixabay_api_keys", pixabay_api_key)
-
-                coverr_api_key = st.text_input(
-                    tr("Coverr API Key"),
-                    value=coverr_api_key,
-                    type="password",
-                    key="coverr_api_keys_input",
-                )
-                _save_material_api_keys("coverr_api_keys", coverr_api_key)
-
-            with st.container(border=True):
-                st.markdown(f"#### {tr('AI Video Generation APIs')}")
-                st.caption(tr("AI Video Generation APIs Help"))
-
-                # 视频生成 Provider 按赞助商优先展示，赞助商内部顺序
-                # 与 VIDEO_SOURCE_GROUPS 一致：秘塔、OFox、胜算云、火山引擎。
-                st.markdown(f"**{tr('Metaso MiniMax H3')}**")
-                metaso_api_key = st.text_input(
-                    tr("Metaso MiniMax API Key"),
-                    value=str(
-                        config.app.get("metaso_minimax_api_key", "") or ""
-                    ).strip(),
-                    type="password",
-                    help=tr("Metaso MiniMax API Key Help"),
-                    key="metaso_minimax_api_key_input",
-                )
-                _set_runtime_config(
-                    "app", "metaso_minimax_api_key", metaso_api_key.strip()
-                )
-                configured_metaso_base_url = str(
-                    config.app.get(
-                        "metaso_minimax_base_url",
-                        metaso_minimax.DEFAULT_BASE_URL,
-                    )
-                    or metaso_minimax.DEFAULT_BASE_URL
-                ).strip()
-                metaso_base_url = st.text_input(
-                    tr("Metaso MiniMax Base URL"),
-                    value=(
-                        ""
-                        if configured_metaso_base_url == metaso_minimax.DEFAULT_BASE_URL
-                        else configured_metaso_base_url
+                        llm_default_base_url,
                     ),
-                    placeholder=metaso_minimax.DEFAULT_BASE_URL,
-                    key="metaso_minimax_base_url_input",
                 )
                 _set_runtime_config(
                     "app",
-                    "metaso_minimax_base_url",
-                    metaso_base_url.strip() or metaso_minimax.DEFAULT_BASE_URL,
-                )
-                configured_metaso_resolution = (
-                    str(
-                        config.app.get(
-                            "metaso_minimax_resolution",
-                            metaso_minimax.DEFAULT_RESOLUTION,
-                        )
-                    )
-                    .strip()
-                    .upper()
-                )
-                metaso_resolution_options = sorted(
-                    metaso_minimax.SUPPORTED_RESOLUTIONS,
-                    key=lambda value: value != metaso_minimax.DEFAULT_RESOLUTION,
-                )
-                resolution_is_valid = (
-                    configured_metaso_resolution
-                    in metaso_minimax.SUPPORTED_RESOLUTIONS
-                )
-                if not resolution_is_valid:
-                    # 分辨率直接影响计费。手工配置错误时保留原值并要求用户
-                    # 主动选择，不能在打开设置弹窗时静默改成价格更高的 2K。
-                    st.error(
-                        tr("Metaso MiniMax Invalid Resolution").format(
-                            value=configured_metaso_resolution,
-                            supported=", ".join(metaso_resolution_options),
-                        )
-                    )
-                metaso_resolution = st.selectbox(
-                    tr("Metaso MiniMax Resolution"),
-                    options=metaso_resolution_options,
-                    index=(
-                        metaso_resolution_options.index(configured_metaso_resolution)
-                        if resolution_is_valid
-                        else None
+                    llm_provider_spec.config_key("model_name"),
+                    normalize_provider_override(
+                        st_llm_model_name,
+                        llm_provider_spec.default_model,
                     ),
-                    key="metaso_minimax_resolution_input",
-                    help=tr("Metaso MiniMax Resolution Help"),
-                    placeholder=tr("Select Metaso MiniMax Resolution"),
-                )
-                if metaso_resolution is not None:
-                    _set_runtime_config(
-                        "app", "metaso_minimax_resolution", metaso_resolution
-                    )
-
-                st.divider()
-                st.markdown("**OfoxAI**")
-                st.caption(f"[OfoxAI]({OFOX_API_KEY_URL}) · {tr('OFox AI Video Help')}")
-                ofox_api_key = st.text_input(
-                    tr("OFox API Key"),
-                    value=str(config.app.get("ofox_api_key", "") or ""),
-                    type="password",
-                    key="ofox_api_key_input",
-                )
-                _set_runtime_config("app", "ofox_api_key", ofox_api_key.strip())
-                ofox_model = st.text_input(
-                    tr("OFox Text-to-Video Model"),
-                    value=str(
-                        config.app.get(
-                            "ofox_text_to_video_model",
-                            ofox.DEFAULT_MODEL_ID,
-                        )
-                        or ofox.DEFAULT_MODEL_ID
-                    ),
-                    key="ofox_text_to_video_model_input",
-                )
-                _set_runtime_config(
-                    "app", "ofox_text_to_video_model", ofox_model.strip()
-                )
-                configured_ofox_base_url = str(
-                    config.app.get("ofox_base_url", ofox.DEFAULT_BASE_URL)
-                    or ofox.DEFAULT_BASE_URL
-                ).strip()
-                ofox_base_url = st.text_input(
-                    tr("OFox Base URL"),
-                    value=(
-                        ""
-                        if configured_ofox_base_url == ofox.DEFAULT_BASE_URL
-                        else configured_ofox_base_url
-                    ),
-                    placeholder=ofox.DEFAULT_BASE_URL,
-                    key="ofox_base_url_input",
-                )
-                _set_runtime_config(
-                    "app",
-                    "ofox_base_url",
-                    ofox_base_url.strip() or ofox.DEFAULT_BASE_URL,
-                )
-                ofox_vendor_options = [
-                    (tr("OFox Vendor BytePlus"), "byteplus"),
-                    (tr("OFox Vendor Volcengine"), "volcengine"),
-                    (tr("OFox Vendor Auto"), ""),
-                ]
-                configured_ofox_vendor = str(
-                    config.app.get("ofox_provider", ofox.DEFAULT_PROVIDER_TYPE)
-                    or ""
-                ).strip()
-                if configured_ofox_vendor not in {
-                    value for _, value in ofox_vendor_options
-                }:
-                    # 用户在 config.toml 手工钉定了其它厂商名时保留该选择，
-                    # 避免打开设置页就被下拉框覆盖回默认值。
-                    ofox_vendor_options.append(
-                        (configured_ofox_vendor, configured_ofox_vendor)
-                    )
-                selected_ofox_vendor = stable_selectbox(
-                    tr("OFox Upstream Vendor"),
-                    options=[value for _, value in ofox_vendor_options],
-                    default_value=configured_ofox_vendor,
-                    key="ofox_provider_select",
-                    format_func=lambda value: dict(
-                        (v, label) for label, v in ofox_vendor_options
-                    )[value],
-                    help=tr("OFox Upstream Vendor Help"),
-                )
-                _set_runtime_config("app", "ofox_provider", selected_ofox_vendor)
-
-                st.divider()
-                st.markdown(f"**{tr('Shengsuan Cloud AI Video')}**")
-                app_config_snapshot = config.snapshot_config_with_pending(config.app)
-                if (
-                    str(app_config_snapshot.get("llm_provider", "") or "").lower()
-                    == "shengsuanyun"
-                ):
-                    # 大模型 Provider 已选胜算云时，视频生成直接复用
-                    # 同一密钥，不再展示一个容易引起歧义的独立输入框。
-                    st.caption(tr("Shengsuan Cloud API Key Reused"))
-                else:
-                    configured_loomloom_token = str(
-                        app_config_snapshot.get("loomloom_api_token", "") or ""
-                    ).strip()
-                    loomloom_api_token = st.text_input(
-                        tr("Shengsuan Cloud API Key"),
-                        value=configured_loomloom_token,
-                        type="password",
-                        key="loomloom_api_token_input",
-                        help=tr("Shengsuan Cloud API Key Help"),
-                        placeholder=tr("Shengsuan Cloud API Key Placeholder"),
-                    ).strip()
-                    _set_runtime_config(
-                        "app", "loomloom_api_token", loomloom_api_token
-                    )
-
-                st.divider()
-                seedance_api_key_value = str(
-                    config.app.get("volcengine_seedance_api_key", "") or ""
-                ).strip()
-                shared_ark_api_key = str(
-                    config.app.get("volcengine_api_key", "") or ""
-                ).strip()
-                environment_ark_api_key = os.getenv(
-                    "VOLCENGINE_ARK_API_KEY", ""
-                ).strip()
-                seedance_reuses_llm_key = bool(
-                    not seedance_api_key_value
-                    and not environment_ark_api_key
-                    and shared_ark_api_key
-                )
-                seedance_title = f"**{tr('Volcano Engine Seedance')}**"
-                if seedance_reuses_llm_key:
-                    # 只有复用大模型密钥无法从当前输入框直接看出，保留该提示
-                    # 可以避免用户误以为必须重复填写；普通配置状态不再赘述。
-                    seedance_title += f" :blue[{tr('Reusing LLM API Key')}]"
-                st.markdown(seedance_title)
-                seedance_api_key = st.text_input(
-                    tr("Volcano Engine Ark API Key"),
-                    value=seedance_api_key_value,
-                    type="password",
-                    help=tr("Volcano Engine Ark API Key Help"),
-                    key="volcengine_seedance_api_key_input",
-                )
-                _set_runtime_config(
-                    "app", "volcengine_seedance_api_key", seedance_api_key.strip()
-                )
-                configured_seedance_model = str(
-                    config.app.get(
-                        "volcengine_seedance_model",
-                        volcengine_seedance.DEFAULT_MODEL_ID,
-                    )
-                    or volcengine_seedance.DEFAULT_MODEL_ID
-                ).strip()
-                seedance_model = st.text_input(
-                    tr("Volcano Engine Seedance Model"),
-                    # 内置默认值通过 placeholder 展示，用户自定义的
-                    # 模型或接入点 ID 仍作为真实值展示和保存。
-                    value=(
-                        ""
-                        if configured_seedance_model
-                        == volcengine_seedance.DEFAULT_MODEL_ID
-                        else configured_seedance_model
-                    ),
-                    placeholder=volcengine_seedance.DEFAULT_MODEL_ID,
-                    key="volcengine_seedance_model_input",
-                )
-                _set_runtime_config(
-                    "app",
-                    "volcengine_seedance_model",
-                    seedance_model.strip() or volcengine_seedance.DEFAULT_MODEL_ID,
-                )
-                configured_seedance_base_url = str(
-                    config.app.get(
-                        "volcengine_seedance_base_url",
-                        volcengine_seedance.DEFAULT_BASE_URL,
-                    )
-                    or volcengine_seedance.DEFAULT_BASE_URL
-                ).strip()
-                seedance_base_url = st.text_input(
-                    tr("Volcano Engine Ark Base URL"),
-                    value=(
-                        ""
-                        if configured_seedance_base_url
-                        == volcengine_seedance.DEFAULT_BASE_URL
-                        else configured_seedance_base_url
-                    ),
-                    placeholder=volcengine_seedance.DEFAULT_BASE_URL,
-                    key="volcengine_seedance_base_url_input",
-                )
-                _set_runtime_config(
-                    "app",
-                    "volcengine_seedance_base_url",
-                    seedance_base_url.strip() or volcengine_seedance.DEFAULT_BASE_URL,
                 )
 
-                st.divider()
-                wavespeed_api_key = _get_material_api_keys("wavespeed_api_keys")
-                st.markdown("**WaveSpeed**")
-                wavespeed_api_key = st.text_input(
-                    tr("WaveSpeed API Key"),
-                    value=wavespeed_api_key,
-                    type="password",
-                    key="wavespeed_api_keys_input",
-                )
-                _save_material_api_keys("wavespeed_api_keys", wavespeed_api_key)
-
-                st.divider()
-                st.markdown(f"**{tr('MuAPI AI Video')}**")
-                st.caption(tr("MuAPI AI Video Help"))
-                muapi_api_key = st.text_input(
-                    tr("MuAPI API Key"),
-                    value=str(config.app.get("muapi_api_key", "") or ""),
-                    type="password",
-                    help=tr("MuAPI API Key Help"),
-                    key="muapi_api_key_input",
-                )
-                _set_runtime_config("app", "muapi_api_key", muapi_api_key.strip())
-                configured_muapi_base_url = str(
-                    config.app.get("muapi_base_url", muapi.DEFAULT_BASE_URL)
-                    or muapi.DEFAULT_BASE_URL
-                ).strip()
-                muapi_base_url = st.text_input(
-                    tr("MuAPI Base URL"),
-                    value=(
-                        ""
-                        if configured_muapi_base_url == muapi.DEFAULT_BASE_URL
-                        else configured_muapi_base_url
-                    ),
-                    placeholder=muapi.DEFAULT_BASE_URL,
-                    key="muapi_base_url_input",
-                    help=tr("MuAPI Base URL Help"),
-                )
-                _set_runtime_config(
-                    "app",
-                    "muapi_base_url",
-                    muapi_base_url.strip() or muapi.DEFAULT_BASE_URL,
-                )
-                configured_muapi_endpoint = str(
-                    config.app.get("muapi_video_endpoint", muapi.DEFAULT_ENDPOINT)
-                    or muapi.DEFAULT_ENDPOINT
-                ).strip()
-                muapi_endpoint = st.text_input(
-                    tr("MuAPI Video Endpoint"),
-                    value=(
-                        ""
-                        if configured_muapi_endpoint == muapi.DEFAULT_ENDPOINT
-                        else configured_muapi_endpoint
-                    ),
-                    placeholder=muapi.DEFAULT_ENDPOINT,
-                    key="muapi_video_endpoint_input",
-                    help=tr("MuAPI Video Endpoint Help"),
-                )
-                _set_runtime_config(
-                    "app",
-                    "muapi_video_endpoint",
-                    muapi_endpoint.strip() or muapi.DEFAULT_ENDPOINT,
-                )
-                configured_muapi_resolution = str(
-                    config.app.get("muapi_resolution", muapi.DEFAULT_RESOLUTION)
-                    or muapi.DEFAULT_RESOLUTION
-                ).strip()
-                muapi_resolution = st.text_input(
-                    tr("MuAPI Resolution"),
-                    value=(
-                        ""
-                        if configured_muapi_resolution == muapi.DEFAULT_RESOLUTION
-                        else configured_muapi_resolution
-                    ),
-                    placeholder=muapi.DEFAULT_RESOLUTION,
-                    key="muapi_resolution_input",
-                    help=tr("MuAPI Resolution Help"),
-                )
-                _set_runtime_config(
-                    "app",
-                    "muapi_resolution",
-                    muapi_resolution.strip() or muapi.DEFAULT_RESOLUTION,
-                )
-
-
-            with st.container(border=True):
-                st.markdown(f"#### {tr('AI Image Generation APIs')}")
-                st.caption(tr("AI Image Generation APIs Help"))
-                st.markdown(f"**{tr('OpenAI Compatible Text-to-Image')}**")
-
-                openai_image_base_url = st.text_input(
-                    tr("OpenAI Image Base URL"),
-                    value=str(config.app.get("openai_image_base_url", "") or ""),
-                    placeholder="https://api.openai.com/v1",
-                    key="openai_image_base_url_input",
-                )
-                _set_runtime_config(
-                    "app", "openai_image_base_url", openai_image_base_url.strip()
-                )
-
-                openai_image_api_key = _get_material_api_keys(
-                    "openai_image_api_keys"
-                )
-                openai_image_api_key = st.text_input(
-                    tr("OpenAI Image API Key"),
-                    value=openai_image_api_key,
-                    type="password",
-                    help=tr("OpenAI Image API Key Help"),
-                    key="openai_image_api_keys_input",
-                )
-                _save_material_api_keys(
-                    "openai_image_api_keys", openai_image_api_key
-                )
-
-                openai_image_model = st.text_input(
-                    tr("OpenAI Image Model"),
-                    value=str(config.app.get("openai_image_model", "") or ""),
-                    placeholder="gpt-image-2",
-                    key="openai_image_model_input",
-                )
-                _set_runtime_config(
-                    "app", "openai_image_model", openai_image_model.strip()
-                )
-                # 只展示参考值，不将 OpenAI 官方端点写成默认配置。
-                # 兼容服务的 Base URL 和模型 ID 没有统一值；留空不会让
-                # 用户在未知情时误连官方付费接口，也不会覆盖旧配置。
-                st.caption(tr("OpenAI Image Configuration Example"))
-
-                with st.expander(
-                    tr("OpenAI Image Advanced Settings"), expanded=False
-                ):
-                    openai_image_size = st.text_input(
-                        tr("OpenAI Image Size"),
-                        value=str(config.app.get("openai_image_size", "") or ""),
-                        placeholder="1024x1536",
-                        help=tr("OpenAI Image Size Help"),
-                        key="openai_image_size_input",
-                    )
-                    _set_runtime_config(
-                        "app", "openai_image_size", openai_image_size.strip()
-                    )
-
-                    openai_image_prompt_template = st.text_input(
-                        tr("OpenAI Image Prompt Template"),
-                        value=str(
-                            config.app.get("openai_image_prompt_template", "") or ""
-                        ),
-                        placeholder="cinematic photo of {term}, photorealistic",
-                        help=tr("OpenAI Image Prompt Template Help"),
-                        key="openai_image_prompt_template_input",
+                # Provider 专用字段也由 Registry 声明。例如 Cloudflare AI Gateway
+                # 需要 Account ID；以后新增类似字段时无需再在 Main.py 增加判断。
+                for field in llm_provider_spec.extra_fields:
+                    field_config_key = llm_provider_spec.config_key(field.config_suffix)
+                    field_value = llm_form_panel.text_input(
+                        tr(field.label_key),
+                        value=(config.app.get(field_config_key, "") or field.default_value),
+                        type="password" if field.secret else "default",
+                        key=f"{llm_provider}_{field.config_suffix}_input",
                     )
                     _set_runtime_config(
                         "app",
-                        "openai_image_prompt_template",
-                        openai_image_prompt_template.strip(),
+                        field_config_key,
+                        normalize_provider_override(
+                            field_value,
+                            field.default_value,
+                        ),
                     )
+
+                if llm_form_panel.button(
+                    tr("Test LLM Connection"),
+                    key="test_llm_connection_button",
+                    use_container_width=True,
+                    type="secondary",
+                    icon=":material/network_check:",
+                ):
+                    with config.try_runtime_config_lock() as lock_acquired:
+                        if not lock_acquired:
+                            llm_form_panel.warning(tr("Runtime Configuration Busy"))
+                        else:
+                            with llm_form_panel.spinner(tr("Testing LLM Connection")):
+                                connection_ok, connection_error, connection_elapsed = (
+                                    llm.test_connection()
+                                )
+
+                    if not lock_acquired:
+                        connection_ok = None
+                    elif connection_ok:
+                        llm_form_panel.success(
+                            tr("LLM Connection Test Succeeded").format(
+                                provider=llm_provider_labels[llm_provider],
+                                model=st_llm_model_name or "-",
+                                elapsed=f"{connection_elapsed:.2f}",
+                            )
+                        )
+                    else:
+                        connection_error = format_llm_connection_error(
+                            llm_provider,
+                            st_llm_base_url,
+                            connection_error,
+                        )
+                        llm_form_panel.error(
+                            tr("LLM Connection Test Failed").format(error=connection_error)
+                        )
+
+        # 右侧面板 - API 密钥设置
+        if active_tab_id == "material":
+            with right_config_panel:
+                # 素材 Provider 按「搜索库存素材 / AI 生成视频 / AI 生成图片」
+                # 分组，避免随着 Provider 增多后所有字段在一个长列表中混排。
+                # 分组只调整展示层级，不改动已有配置键，旧用户升级后
+                # 会继续读取原有 config.toml 值。
+                with st.container(border=True):
+                    st.markdown(f"#### {tr('Stock Video APIs')}")
+                    st.caption(tr("Stock Video APIs Help"))
+
+                    pexels_api_key = _get_material_api_keys("pexels_api_keys")
+                    pixabay_api_key = _get_material_api_keys("pixabay_api_keys")
+                    coverr_api_key = _get_material_api_keys("coverr_api_keys")
+                    pexels_api_key = st.text_input(
+                        tr("Pexels API Key"),
+                        value=pexels_api_key,
+                        type="password",
+                        key="pexels_api_keys_input",
+                    )
+                    _save_material_api_keys("pexels_api_keys", pexels_api_key)
+
+                    pixabay_api_key = st.text_input(
+                        tr("Pixabay API Key"),
+                        value=pixabay_api_key,
+                        type="password",
+                        key="pixabay_api_keys_input",
+                    )
+                    _save_material_api_keys("pixabay_api_keys", pixabay_api_key)
+
+                    coverr_api_key = st.text_input(
+                        tr("Coverr API Key"),
+                        value=coverr_api_key,
+                        type="password",
+                        key="coverr_api_keys_input",
+                    )
+                    _save_material_api_keys("coverr_api_keys", coverr_api_key)
+
+                with st.container(border=True):
+                    st.markdown(f"#### {tr('AI Video Generation APIs')}")
+                    st.caption(tr("AI Video Generation APIs Help"))
+
+                    # 视频生成 Provider 按赞助商优先展示，赞助商内部顺序
+                    # 与 VIDEO_SOURCE_GROUPS 一致：秘塔、OFox、胜算云、火山引擎。
+                    st.markdown(f"**{tr('Metaso MiniMax H3')}**")
+                    metaso_api_key = st.text_input(
+                        tr("Metaso MiniMax API Key"),
+                        value=str(
+                            config.app.get("metaso_minimax_api_key", "") or ""
+                        ).strip(),
+                        type="password",
+                        help=tr("Metaso MiniMax API Key Help"),
+                        key="metaso_minimax_api_key_input",
+                    )
+                    _set_runtime_config(
+                        "app", "metaso_minimax_api_key", metaso_api_key.strip()
+                    )
+                    configured_metaso_base_url = str(
+                        config.app.get(
+                            "metaso_minimax_base_url",
+                            metaso_minimax.DEFAULT_BASE_URL,
+                        )
+                        or metaso_minimax.DEFAULT_BASE_URL
+                    ).strip()
+                    metaso_base_url = st.text_input(
+                        tr("Metaso MiniMax Base URL"),
+                        value=(
+                            ""
+                            if configured_metaso_base_url == metaso_minimax.DEFAULT_BASE_URL
+                            else configured_metaso_base_url
+                        ),
+                        placeholder=metaso_minimax.DEFAULT_BASE_URL,
+                        key="metaso_minimax_base_url_input",
+                    )
+                    _set_runtime_config(
+                        "app",
+                        "metaso_minimax_base_url",
+                        metaso_base_url.strip() or metaso_minimax.DEFAULT_BASE_URL,
+                    )
+                    configured_metaso_resolution = (
+                        str(
+                            config.app.get(
+                                "metaso_minimax_resolution",
+                                metaso_minimax.DEFAULT_RESOLUTION,
+                            )
+                        )
+                        .strip()
+                        .upper()
+                    )
+                    metaso_resolution_options = sorted(
+                        metaso_minimax.SUPPORTED_RESOLUTIONS,
+                        key=lambda value: value != metaso_minimax.DEFAULT_RESOLUTION,
+                    )
+                    resolution_is_valid = (
+                        configured_metaso_resolution
+                        in metaso_minimax.SUPPORTED_RESOLUTIONS
+                    )
+                    if not resolution_is_valid:
+                        # 分辨率直接影响计费。手工配置错误时保留原值并要求用户
+                        # 主动选择，不能在打开设置弹窗时静默改成价格更高的 2K。
+                        st.error(
+                            tr("Metaso MiniMax Invalid Resolution").format(
+                                value=configured_metaso_resolution,
+                                supported=", ".join(metaso_resolution_options),
+                            )
+                        )
+                    metaso_resolution = st.selectbox(
+                        tr("Metaso MiniMax Resolution"),
+                        options=metaso_resolution_options,
+                        index=(
+                            metaso_resolution_options.index(configured_metaso_resolution)
+                            if resolution_is_valid
+                            else None
+                        ),
+                        key="metaso_minimax_resolution_input",
+                        help=tr("Metaso MiniMax Resolution Help"),
+                        placeholder=tr("Select Metaso MiniMax Resolution"),
+                    )
+                    if metaso_resolution is not None:
+                        _set_runtime_config(
+                            "app", "metaso_minimax_resolution", metaso_resolution
+                        )
+
+                    st.divider()
+                    st.markdown("**OfoxAI**")
+                    st.caption(f"[OfoxAI]({OFOX_API_KEY_URL}) · {tr('OFox AI Video Help')}")
+                    ofox_api_key = st.text_input(
+                        tr("OFox API Key"),
+                        value=str(config.app.get("ofox_api_key", "") or ""),
+                        type="password",
+                        key="ofox_api_key_input",
+                    )
+                    _set_runtime_config("app", "ofox_api_key", ofox_api_key.strip())
+                    ofox_model = st.text_input(
+                        tr("OFox Text-to-Video Model"),
+                        value=str(
+                            config.app.get(
+                                "ofox_text_to_video_model",
+                                ofox.DEFAULT_MODEL_ID,
+                            )
+                            or ofox.DEFAULT_MODEL_ID
+                        ),
+                        key="ofox_text_to_video_model_input",
+                    )
+                    _set_runtime_config(
+                        "app", "ofox_text_to_video_model", ofox_model.strip()
+                    )
+                    configured_ofox_base_url = str(
+                        config.app.get("ofox_base_url", ofox.DEFAULT_BASE_URL)
+                        or ofox.DEFAULT_BASE_URL
+                    ).strip()
+                    ofox_base_url = st.text_input(
+                        tr("OFox Base URL"),
+                        value=(
+                            ""
+                            if configured_ofox_base_url == ofox.DEFAULT_BASE_URL
+                            else configured_ofox_base_url
+                        ),
+                        placeholder=ofox.DEFAULT_BASE_URL,
+                        key="ofox_base_url_input",
+                    )
+                    _set_runtime_config(
+                        "app",
+                        "ofox_base_url",
+                        ofox_base_url.strip() or ofox.DEFAULT_BASE_URL,
+                    )
+                    ofox_vendor_options = [
+                        (tr("OFox Vendor BytePlus"), "byteplus"),
+                        (tr("OFox Vendor Volcengine"), "volcengine"),
+                        (tr("OFox Vendor Auto"), ""),
+                    ]
+                    configured_ofox_vendor = str(
+                        config.app.get("ofox_provider", ofox.DEFAULT_PROVIDER_TYPE)
+                        or ""
+                    ).strip()
+                    if configured_ofox_vendor not in {
+                        value for _, value in ofox_vendor_options
+                    }:
+                        # 用户在 config.toml 手工钉定了其它厂商名时保留该选择，
+                        # 避免打开设置页就被下拉框覆盖回默认值。
+                        ofox_vendor_options.append(
+                            (configured_ofox_vendor, configured_ofox_vendor)
+                        )
+                    selected_ofox_vendor = stable_selectbox(
+                        tr("OFox Upstream Vendor"),
+                        options=[value for _, value in ofox_vendor_options],
+                        default_value=configured_ofox_vendor,
+                        key="ofox_provider_select",
+                        format_func=lambda value: dict(
+                            (v, label) for label, v in ofox_vendor_options
+                        )[value],
+                        help=tr("OFox Upstream Vendor Help"),
+                    )
+                    _set_runtime_config("app", "ofox_provider", selected_ofox_vendor)
+
+                    st.divider()
+                    st.markdown(f"**{tr('Shengsuan Cloud AI Video')}**")
+                    app_config_snapshot = config.snapshot_config_with_pending(config.app)
+                    if (
+                        str(app_config_snapshot.get("llm_provider", "") or "").lower()
+                        == "shengsuanyun"
+                    ):
+                        # 大模型 Provider 已选胜算云时，视频生成直接复用
+                        # 同一密钥，不再展示一个容易引起歧义的独立输入框。
+                        st.caption(tr("Shengsuan Cloud API Key Reused"))
+                    else:
+                        configured_loomloom_token = str(
+                            app_config_snapshot.get("loomloom_api_token", "") or ""
+                        ).strip()
+                        loomloom_api_token = st.text_input(
+                            tr("Shengsuan Cloud API Key"),
+                            value=configured_loomloom_token,
+                            type="password",
+                            key="loomloom_api_token_input",
+                            help=tr("Shengsuan Cloud API Key Help"),
+                            placeholder=tr("Shengsuan Cloud API Key Placeholder"),
+                        ).strip()
+                        _set_runtime_config(
+                            "app", "loomloom_api_token", loomloom_api_token
+                        )
+
+                    st.divider()
+                    seedance_api_key_value = str(
+                        config.app.get("volcengine_seedance_api_key", "") or ""
+                    ).strip()
+                    shared_ark_api_key = str(
+                        config.app.get("volcengine_api_key", "") or ""
+                    ).strip()
+                    environment_ark_api_key = os.getenv(
+                        "VOLCENGINE_ARK_API_KEY", ""
+                    ).strip()
+                    seedance_reuses_llm_key = bool(
+                        not seedance_api_key_value
+                        and not environment_ark_api_key
+                        and shared_ark_api_key
+                    )
+                    seedance_title = f"**{tr('Volcano Engine Seedance')}**"
+                    if seedance_reuses_llm_key:
+                        # 只有复用大模型密钥无法从当前输入框直接看出，保留该提示
+                        # 可以避免用户误以为必须重复填写；普通配置状态不再赘述。
+                        seedance_title += f" :blue[{tr('Reusing LLM API Key')}]"
+                    st.markdown(seedance_title)
+                    seedance_api_key = st.text_input(
+                        tr("Volcano Engine Ark API Key"),
+                        value=seedance_api_key_value,
+                        type="password",
+                        help=tr("Volcano Engine Ark API Key Help"),
+                        key="volcengine_seedance_api_key_input",
+                    )
+                    _set_runtime_config(
+                        "app", "volcengine_seedance_api_key", seedance_api_key.strip()
+                    )
+                    configured_seedance_model = str(
+                        config.app.get(
+                            "volcengine_seedance_model",
+                            volcengine_seedance.DEFAULT_MODEL_ID,
+                        )
+                        or volcengine_seedance.DEFAULT_MODEL_ID
+                    ).strip()
+                    seedance_model = st.text_input(
+                        tr("Volcano Engine Seedance Model"),
+                        # 内置默认值通过 placeholder 展示，用户自定义的
+                        # 模型或接入点 ID 仍作为真实值展示和保存。
+                        value=(
+                            ""
+                            if configured_seedance_model
+                            == volcengine_seedance.DEFAULT_MODEL_ID
+                            else configured_seedance_model
+                        ),
+                        placeholder=volcengine_seedance.DEFAULT_MODEL_ID,
+                        key="volcengine_seedance_model_input",
+                    )
+                    _set_runtime_config(
+                        "app",
+                        "volcengine_seedance_model",
+                        seedance_model.strip() or volcengine_seedance.DEFAULT_MODEL_ID,
+                    )
+                    configured_seedance_base_url = str(
+                        config.app.get(
+                            "volcengine_seedance_base_url",
+                            volcengine_seedance.DEFAULT_BASE_URL,
+                        )
+                        or volcengine_seedance.DEFAULT_BASE_URL
+                    ).strip()
+                    seedance_base_url = st.text_input(
+                        tr("Volcano Engine Ark Base URL"),
+                        value=(
+                            ""
+                            if configured_seedance_base_url
+                            == volcengine_seedance.DEFAULT_BASE_URL
+                            else configured_seedance_base_url
+                        ),
+                        placeholder=volcengine_seedance.DEFAULT_BASE_URL,
+                        key="volcengine_seedance_base_url_input",
+                    )
+                    _set_runtime_config(
+                        "app",
+                        "volcengine_seedance_base_url",
+                        seedance_base_url.strip() or volcengine_seedance.DEFAULT_BASE_URL,
+                    )
+
+                    st.divider()
+                    wavespeed_api_key = _get_material_api_keys("wavespeed_api_keys")
+                    st.markdown("**WaveSpeed**")
+                    wavespeed_api_key = st.text_input(
+                        tr("WaveSpeed API Key"),
+                        value=wavespeed_api_key,
+                        type="password",
+                        key="wavespeed_api_keys_input",
+                    )
+                    _save_material_api_keys("wavespeed_api_keys", wavespeed_api_key)
+
+                    st.divider()
+                    st.markdown(f"**{tr('MuAPI AI Video')}**")
+                    st.caption(tr("MuAPI AI Video Help"))
+                    muapi_api_key = st.text_input(
+                        tr("MuAPI API Key"),
+                        value=str(config.app.get("muapi_api_key", "") or ""),
+                        type="password",
+                        help=tr("MuAPI API Key Help"),
+                        key="muapi_api_key_input",
+                    )
+                    _set_runtime_config("app", "muapi_api_key", muapi_api_key.strip())
+                    configured_muapi_base_url = str(
+                        config.app.get("muapi_base_url", muapi.DEFAULT_BASE_URL)
+                        or muapi.DEFAULT_BASE_URL
+                    ).strip()
+                    muapi_base_url = st.text_input(
+                        tr("MuAPI Base URL"),
+                        value=(
+                            ""
+                            if configured_muapi_base_url == muapi.DEFAULT_BASE_URL
+                            else configured_muapi_base_url
+                        ),
+                        placeholder=muapi.DEFAULT_BASE_URL,
+                        key="muapi_base_url_input",
+                        help=tr("MuAPI Base URL Help"),
+                    )
+                    _set_runtime_config(
+                        "app",
+                        "muapi_base_url",
+                        muapi_base_url.strip() or muapi.DEFAULT_BASE_URL,
+                    )
+                    configured_muapi_endpoint = str(
+                        config.app.get("muapi_video_endpoint", muapi.DEFAULT_ENDPOINT)
+                        or muapi.DEFAULT_ENDPOINT
+                    ).strip()
+                    muapi_endpoint = st.text_input(
+                        tr("MuAPI Video Endpoint"),
+                        value=(
+                            ""
+                            if configured_muapi_endpoint == muapi.DEFAULT_ENDPOINT
+                            else configured_muapi_endpoint
+                        ),
+                        placeholder=muapi.DEFAULT_ENDPOINT,
+                        key="muapi_video_endpoint_input",
+                        help=tr("MuAPI Video Endpoint Help"),
+                    )
+                    _set_runtime_config(
+                        "app",
+                        "muapi_video_endpoint",
+                        muapi_endpoint.strip() or muapi.DEFAULT_ENDPOINT,
+                    )
+                    configured_muapi_resolution = str(
+                        config.app.get("muapi_resolution", muapi.DEFAULT_RESOLUTION)
+                        or muapi.DEFAULT_RESOLUTION
+                    ).strip()
+                    muapi_resolution = st.text_input(
+                        tr("MuAPI Resolution"),
+                        value=(
+                            ""
+                            if configured_muapi_resolution == muapi.DEFAULT_RESOLUTION
+                            else configured_muapi_resolution
+                        ),
+                        placeholder=muapi.DEFAULT_RESOLUTION,
+                        key="muapi_resolution_input",
+                        help=tr("MuAPI Resolution Help"),
+                    )
+                    _set_runtime_config(
+                        "app",
+                        "muapi_resolution",
+                        muapi_resolution.strip() or muapi.DEFAULT_RESOLUTION,
+                    )
+
+
+                with st.container(border=True):
+                    st.markdown(f"#### {tr('AI Image Generation APIs')}")
+                    st.caption(tr("AI Image Generation APIs Help"))
+                    st.markdown(f"**{tr('OpenAI Compatible Text-to-Image')}**")
+
+                    openai_image_base_url = st.text_input(
+                        tr("OpenAI Image Base URL"),
+                        value=str(config.app.get("openai_image_base_url", "") or ""),
+                        placeholder="https://api.openai.com/v1",
+                        key="openai_image_base_url_input",
+                    )
+                    _set_runtime_config(
+                        "app", "openai_image_base_url", openai_image_base_url.strip()
+                    )
+
+                    openai_image_api_key = _get_material_api_keys(
+                        "openai_image_api_keys"
+                    )
+                    openai_image_api_key = st.text_input(
+                        tr("OpenAI Image API Key"),
+                        value=openai_image_api_key,
+                        type="password",
+                        help=tr("OpenAI Image API Key Help"),
+                        key="openai_image_api_keys_input",
+                    )
+                    _save_material_api_keys(
+                        "openai_image_api_keys", openai_image_api_key
+                    )
+
+                    openai_image_model = st.text_input(
+                        tr("OpenAI Image Model"),
+                        value=str(config.app.get("openai_image_model", "") or ""),
+                        placeholder="gpt-image-2",
+                        key="openai_image_model_input",
+                    )
+                    _set_runtime_config(
+                        "app", "openai_image_model", openai_image_model.strip()
+                    )
+                    # 只展示参考值，不将 OpenAI 官方端点写成默认配置。
+                    # 兼容服务的 Base URL 和模型 ID 没有统一值；留空不会让
+                    # 用户在未知情时误连官方付费接口，也不会覆盖旧配置。
+                    st.caption(tr("OpenAI Image Configuration Example"))
+
+                    with st.expander(
+                        tr("OpenAI Image Advanced Settings"), expanded=False
+                    ):
+                        openai_image_size = st.text_input(
+                            tr("OpenAI Image Size"),
+                            value=str(config.app.get("openai_image_size", "") or ""),
+                            placeholder="1024x1536",
+                            help=tr("OpenAI Image Size Help"),
+                            key="openai_image_size_input",
+                        )
+                        _set_runtime_config(
+                            "app", "openai_image_size", openai_image_size.strip()
+                        )
+
+                        openai_image_prompt_template = st.text_input(
+                            tr("OpenAI Image Prompt Template"),
+                            value=str(
+                                config.app.get("openai_image_prompt_template", "") or ""
+                            ),
+                            placeholder="cinematic photo of {term}, photorealistic",
+                            help=tr("OpenAI Image Prompt Template Help"),
+                            key="openai_image_prompt_template_input",
+                        )
+                        _set_runtime_config(
+                            "app",
+                            "openai_image_prompt_template",
+                            openai_image_prompt_template.strip(),
+                        )
 
     _save_runtime_config()
 
@@ -8118,15 +8285,22 @@ def _degrade_quick_local_source(params, local_materials) -> str:
     return fallback_source
 
 
-def _submit_quick_generation(subject, decision, script=""):
+def _submit_quick_generation(subject, decision, script="", overrides=None):
     """提交快速通道任务：返回 (task_id, blockers)。
 
     video_script 留空时由任务管线自动生成，并执行精写第二遍（去 AI 化
     逐字稿）。所有默认值在这里一次配齐，用户侧零确认。
+    ``overrides``（轻反馈重做用）在全部自动决策落定后按字段覆盖 params，
+    单项调整优先于整套自动决策。
     """
     params = VideoParams(video_subject=subject)
-    params.video_script = script
     params.polish_script = not script.strip()
+    # P3 合规微调：提交前对文案做违禁词预检（用户编辑过/重做的文案才会
+    # 走到这里）；默认自动改写保持口播节奏，改写详情进会话供结果区展示。
+    compliance_changes: list[dict] = []
+    if script.strip():
+        script, compliance_changes = script_compliance.auto_rewrite(script)
+    params.video_script = script
     params.video_language = str(st.session_state.get("video_language") or "")
     params.video_count = 1
     params.video_aspect = decision.get("video_aspect") or VideoAspect.portrait.value
@@ -8161,6 +8335,12 @@ def _submit_quick_generation(subject, decision, script=""):
     # 封面标题默认交给智能模板包。
     params.cover_title_locked = False
 
+    # 轻反馈 overrides：全部自动决策落定后按字段覆盖（单项调整优先）。
+    if overrides:
+        for field, value in overrides.items():
+            if hasattr(params, field) and value is not None:
+                setattr(params, field, value)
+
     local_materials = []
     if params.video_source == "local":
         for asset in _available_creation_assets()[:QUICK_CREATE_MAX_LOCAL_MATERIALS]:
@@ -8186,6 +8366,9 @@ def _submit_quick_generation(subject, decision, script=""):
         return "", blockers
 
     task_id = str(uuid4())
+    # 合规微调详情挂到本任务：结果区文案框下角标展示，可还原原文重做。
+    if compliance_changes:
+        st.session_state[f"compliance_changes_{task_id}"] = compliance_changes
     _add_active_generation_task(task_id, subject=subject or task_id)
     try:
         webui_task.submit_generation(
@@ -8199,6 +8382,8 @@ def _submit_quick_generation(subject, decision, script=""):
         return "", [tr("Video Generation Failed")]
 
     st.session_state["current_generation_task_id"] = task_id
+    if compliance_changes:
+        st.session_state["pending_compliance_toast_count"] = len(compliance_changes)
     logger.info(f"quick create task submitted: task_id={task_id}, subject={subject}")
     return task_id, []
 
@@ -8207,7 +8392,15 @@ _QUICK_DEGRADED_SOURCE_LABELS = ("pexels", "pixabay", "coverr")
 
 
 def _toast_quick_submission_feedback():
-    """快速通道提交成功后的补充提示（当前只有素材源降级说明）。"""
+    """快速通道提交成功后的补充提示（素材源降级 / 合规微调说明）。"""
+    compliance_count = int(
+        st.session_state.pop("pending_compliance_toast_count", 0) or 0
+    )
+    if compliance_count > 0:
+        st.toast(
+            tr("Compliance Auto Adjusted").format(count=compliance_count),
+            icon=":material/verified:",
+        )
     degraded_source = str(
         st.session_state.pop("quick_create_source_degraded", "") or ""
     )

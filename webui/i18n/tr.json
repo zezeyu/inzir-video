@@ -701,6 +701,15 @@
     "Packaging Quote Desc": "Büyük fiyat altyazıları, vurgulu rakamlar.",
     "Packaging Story": "Hikâye",
     "Packaging Story Desc": "Yavaş tempo, ortalanmış altyazılar, yumuşak müzik.",
-    "Subtitle Template Tech Neon": "Teknoloji neonu"
+    "Subtitle Template Tech Neon": "Teknoloji neonu",
+    "Compliance Auto Adjusted": "{count} riskli ifade otomatik olarak düzeltildi",
+    "Compliance Change Caption": "Şu ifadeler otomatik olarak yumuşatıldı: {changes}. Orijinali mi istersen? Metni düzenleyip yeniden oluştur.",
+    "Feedback Bar Caption": "Tam olmadı mı? Bir kez dokun, yeni bir versiyon gelsin",
+    "Feedback Pace Fast": "Çok hızlı",
+    "Feedback Pace Slow": "Çok yavaş",
+    "Feedback Footage Mismatch": "Görüntüler uymuyor",
+    "Feedback Voice Not Good": "Ses beğenilmedi",
+    "Feedback Redo Toast": "Geri bildirimle yeniden oluşturuluyor: {feedback}",
+    "Feedback Not Applicable": "Bu geri bildirim henüz otomatik düzeltilemiyor"
   }
 }

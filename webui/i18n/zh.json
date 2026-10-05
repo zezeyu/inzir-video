@@ -683,7 +683,7 @@
     "Diagnostics Tab": "环境体检",
     "Diagnostics Task Stats": "任务情况：共 {total} 条，其中 {failed} 条没做好",
     "Failure Guidance Audio": "配音这一步没成功——可能是语音服务超时或口令不对。检查一下声音设置，换个声音再试。",
-    "Failure Guidance Materials": "素材没下载成功——检查网络和素材来源设置，或改用本地素材后再试。",
+    "Failure Guidance Materials": "没找到合适的画面素材——检查网络和素材来源设置；或把画面描述换个说法、补充几个素材关键词再试一次。",
     "Failure Guidance Pipeline": "出了点小问题。点「重新做」再试一次；还不行就导出日志联系我们。",
     "Failure Guidance Scheduling": "本地服务正忙，任务没能开始。稍后点「重新做」。",
     "Failure Guidance Script": "写文案这一步没成功——可能是 AI 服务不可用或口令不对。检查一下 AI 设置再试。",
@@ -1002,6 +1002,15 @@
     "Packaging Quote Desc": "大字报价、数字自动高亮。",
     "Packaging Story": "情感口播",
     "Packaging Story Desc": "慢节奏、居中字幕、温润配乐。",
-    "Subtitle Template Tech Neon": "科技霓虹"
+    "Subtitle Template Tech Neon": "科技霓虹",
+    "Compliance Auto Adjusted": "已自动调整 {count} 处说法，发布更稳妥",
+    "Compliance Change Caption": "已自动微调以下说法：{changes}。想用原文，改文案重做即可。",
+    "Feedback Bar Caption": "哪里不满意？点一下，直接换个版本",
+    "Feedback Pace Fast": "节奏太快",
+    "Feedback Pace Slow": "节奏太慢",
+    "Feedback Footage Mismatch": "画面不搭",
+    "Feedback Voice Not Good": "声音不好听",
+    "Feedback Redo Toast": "已按「{feedback}」重新生成",
+    "Feedback Not Applicable": "这条反馈暂时没法自动处理"
   }
 }

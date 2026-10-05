@@ -440,43 +440,59 @@ def test_settings_tabs_host_their_own_controls():
     """
     translations = _load_translation("zh")
 
-    with (
-        patch.object(config, "ui", dict(config.ui, voice_mode="tts")),
-        patch.object(config, "save_config"),
-    ):
-        app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
-        app.session_state["ui_language"] = "zh"
-        app.session_state["current_page"] = "create"
-        app.session_state["settings_dialog_open"] = True
-        app.session_state["settings_dialog_target_tab"] = "voice_engine"
-        app.run()
+    def _render_settings_tab(target_tab):
+        # 懒渲染后同一时刻只有当前标签页有内容，因此每次只激活一个标签，
+        # 再校验控件归属在正确的标签容器里。
+        with (
+            patch.object(config, "ui", dict(config.ui, voice_mode="tts")),
+            patch.object(config, "save_config"),
+        ):
+            app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
+            app.session_state["ui_language"] = "zh"
+            app.session_state["current_page"] = "create"
+            app.session_state["settings_dialog_open"] = True
+            app.session_state["settings_dialog_target_tab"] = target_tab
+            app.run()
+        return app
 
-        voice_tab = next(
-            tab
-            for tab in app.tabs
-            if tab.label == translations["Voice Engine Tab"]
-        )
-        interface_tab = next(
-            tab
-            for tab in app.tabs
-            if tab.label == translations["Interface Settings Tab"]
-        )
+    app = _render_settings_tab("voice_engine")
+    voice_tab = next(
+        tab
+        for tab in app.tabs
+        if tab.label == translations["Voice Engine Tab"]
+    )
+    interface_tab = next(
+        tab
+        for tab in app.tabs
+        if tab.label == translations["Interface Settings Tab"]
+    )
+    # 声音引擎分区：承载配音凭证与引擎选择。
+    assert any(
+        widget.key.startswith("voice_engine_provider_select")
+        for widget in voice_tab.selectbox
+    )
+    assert not any(
+        widget.key.startswith("voice_engine_provider_select")
+        for widget in interface_tab.selectbox
+    )
+    assert [str(item.value) for item in app.exception] == []
 
-        # 声音引擎分区：承载配音凭证与引擎选择。
-        assert any(
-            widget.key.startswith("voice_engine_provider_select")
-            for widget in voice_tab.selectbox
-        )
-        assert not any(
-            widget.key.startswith("voice_engine_provider_select")
-            for widget in interface_tab.selectbox
-        )
-        # 界面设置分区：仍归属原有控件，确认没有被反向挤到别处。
-        assert any(
-            widget.key == "hide_log_checkbox" for widget in interface_tab.checkbox
-        )
-        assert not any(
-            widget.key == "hide_log_checkbox" for widget in voice_tab.checkbox
-        )
-
+    app = _render_settings_tab("interface")
+    voice_tab = next(
+        tab
+        for tab in app.tabs
+        if tab.label == translations["Voice Engine Tab"]
+    )
+    interface_tab = next(
+        tab
+        for tab in app.tabs
+        if tab.label == translations["Interface Settings Tab"]
+    )
+    # 界面设置分区：仍归属原有控件，确认没有被反向挤到别处。
+    assert any(
+        widget.key == "hide_log_checkbox" for widget in interface_tab.checkbox
+    )
+    assert not any(
+        widget.key == "hide_log_checkbox" for widget in voice_tab.checkbox
+    )
     assert [str(item.value) for item in app.exception] == []

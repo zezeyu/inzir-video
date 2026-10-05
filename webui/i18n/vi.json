@@ -701,6 +701,15 @@
     "Packaging Quote Desc": "Phụ đề giá lớn, số nổi bật.",
     "Packaging Story": "Kể chuyện",
     "Packaging Story Desc": "Nhịp chậm, phụ đề giữa khung, nhạc êm.",
-    "Subtitle Template Tech Neon": "Neon công nghệ"
+    "Subtitle Template Tech Neon": "Neon công nghệ",
+    "Compliance Auto Adjusted": "Đã tự động điều chỉnh {count} cách nói rủi ro",
+    "Compliance Change Caption": "Những cách nói sau đã được làm mềm tự động: {changes}. Muốn dùng bản gốc? Sửa kịch bản và tạo lại.",
+    "Feedback Bar Caption": "Chưa ưng? Chạm một lần để có phiên bản mới",
+    "Feedback Pace Fast": "Quá nhanh",
+    "Feedback Pace Slow": "Quá chậm",
+    "Feedback Footage Mismatch": "Hình ảnh không hợp",
+    "Feedback Voice Not Good": "Không thích giọng đọc",
+    "Feedback Redo Toast": "Đang tạo lại theo ý kiến của bạn: {feedback}",
+    "Feedback Not Applicable": "Ý kiến này tạm thời chưa thể tự sửa"
   }
 }

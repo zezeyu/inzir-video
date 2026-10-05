@@ -16,9 +16,11 @@ from app.services import (
     llm,
     loomloom,
     material,
+    material_rescue,
     metaso_minimax,
     muapi,
     ofox,
+    script_compliance,
     sonilo,
     subtitle,
     task_artifacts,
@@ -221,6 +223,30 @@ def polish_script(task_id, params, video_script):
         return polished
     logger.warning("script polish returned empty, keeping the draft as-is")
     return video_script
+
+
+def apply_script_compliance(task_id, params, video_script):
+    """P3 合规 pass：自动生成的文案在成片前过一遍违禁词改写。
+
+    只处理「自动生成的文案」（``params.video_script`` 为空时由模型产出的
+    那份）：用户手填的文案已在提交层预检过（WebUI auto_rewrite），这里
+    再改写会变成强制拦截，违背"最终决定权在用户"。
+    改写详情写进任务快照（compliance_changes），结果区角标据此展示。
+    """
+    if not video_script or str(params.video_script or "").strip():
+        return video_script
+    new_script, changes = script_compliance.auto_rewrite(video_script)
+    if not changes or new_script == video_script:
+        return video_script
+    logger.info(
+        f"script compliance: auto-rewritten {len(changes)} phrase(s), "
+        f"task_id={task_id}"
+    )
+    try:
+        sm.state.patch_task(task_id, compliance_changes=changes)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"failed to record compliance changes: {exc}")
+    return new_script
 
 
 def generate_terms(task_id, params, video_script):
@@ -752,11 +778,56 @@ def get_video_materials(
                 details=details,
             )
             return None
+        # P3 素材救援：数量不足时换一批关键词再搜一轮（最多一轮），合并去重。
+        # 顺序匹配模式（match_materials_to_script）跳过：救援词没有顺序保证，
+        # 合并会打乱已对齐的画面-文案对应关系，宁可维持原状。
+        if not params.match_materials_to_script and material_rescue.is_material_insufficient(
+            downloaded_videos,
+            audio_duration=audio_duration * params.video_count,
+            clip_duration=params.video_clip_duration,
+        ):
+            retry_terms = material_rescue.build_retry_terms(
+                video_terms,
+                subject=params.video_subject or "",
+                script=params.video_script or "",
+            )
+            rescued: list[str] = []
+            if retry_terms:
+                logger.info(
+                    f"material rescue: retrying with {len(retry_terms)} new terms"
+                )
+                try:
+                    rescued = material.download_videos(
+                        task_id=task_id,
+                        search_terms=retry_terms,
+                        source=params.video_source,
+                        video_aspect=params.video_aspect,
+                        video_concat_mode=params.video_concat_mode,
+                        audio_duration=audio_duration * params.video_count,
+                        max_clip_duration=params.video_clip_duration,
+                        match_script_order=False,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    # 救援是尽力而为：失败不算任务失败，落回第一轮结果。
+                    logger.warning(f"material rescue download failed: {exc}")
+                    rescued = []
+            merged = material_rescue.merge_material_lists(downloaded_videos, rescued)
+            logger.info(
+                "material rescue result: "
+                f"orig={len(downloaded_videos or [])}, "
+                f"retry_terms={retry_terms}, rescued={len(rescued or [])}, "
+                f"merged={len(merged)}"
+            )
+            downloaded_videos = merged
         if not downloaded_videos:
+            logger.error(
+                "no video materials downloaded: "
+                f"source={params.video_source}, terms={video_terms}"
+            )
             _mark_task_failed(
                 task_id,
                 "materials",
-                f"failed to download video materials from {params.video_source}",
+                "no usable footage found for the search terms",
             )
             return None
         return downloaded_videos
@@ -1197,6 +1268,8 @@ def _run_pipeline(
         return _mark_task_failed(task_id, "script", error)
 
     video_script = polish_script(task_id, params, video_script)
+    # P3 合规 pass：自动生成的文案（用户没手填过）成片前过一遍违禁词改写。
+    video_script = apply_script_compliance(task_id, params, video_script)
 
     sm.state.update_task(
         task_id,

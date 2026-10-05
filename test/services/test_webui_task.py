@@ -13,8 +13,13 @@ import pytest
 from loguru import logger
 
 from app.models import const
-from app.models.schema import VideoParams
-from app.services import webui_task
+from app.models.schema import MaterialInfo, VideoParams
+from app.services import (
+    output_templates,
+    packaging_templates,
+    script_compliance,
+    webui_task,
+)
 from app.utils import logging_utils, utils
 
 
@@ -656,6 +661,8 @@ def test_completed_task_actions_render_script_and_redo_loop():
         "_quick_mode_decision": lambda: {"video_source": "local"},
         "_submit_quick_generation": fake_submit,
         "_toast_quick_submission_feedback": lambda: None,
+        # 反馈条有自己的测试；文案闭环用例里 stub 掉。
+        "_render_quick_feedback_bar": lambda *args, **kwargs: None,
     }
     _exec_webui_function("_render_completed_task_actions", namespace)
 
@@ -715,6 +722,7 @@ def test_completed_task_actions_redo_resubmits_with_edited_script():
         "_quick_mode_decision": fake_decision,
         "_submit_quick_generation": fake_submit,
         "_toast_quick_submission_feedback": lambda: None,
+        "_render_quick_feedback_bar": lambda *args, **kwargs: None,
     }
     _exec_webui_function("_render_completed_task_actions", namespace)
 
@@ -729,3 +737,194 @@ def test_completed_task_actions_redo_resubmits_with_edited_script():
     # R3 决策源贯通：重做决策随本任务的主题与修改后文案走
     assert decision_calls["subject"] == "拖车救援宣传"
     assert decision_calls["script"] == "改过的逐字稿"
+
+
+def test_quick_feedback_bar_pace_feedback_adjusts_clip_duration():
+    """轻反馈条（P3）：点「节奏太快」用本任务基准时长 -1s 重新提交。"""
+    fake_st = MagicMock()
+    fake_st.session_state = {}
+    # MagicMock 的 __iter__ 返回空迭代器，zip 后循环体不执行——必须给真列。
+    # 列返回 fake_st 本身：按钮真值由 fake_st.button.side_effect 统一控制。
+    fake_st.columns.side_effect = lambda n, **k: [fake_st] * n
+    # 4 个反馈按钮：第一个（节奏太快）返回 True。
+    fake_st.button.side_effect = [True, False, False, False]
+
+    submitted = {}
+
+    def fake_submit(subject, decision, script="", overrides=None):
+        submitted["overrides"] = overrides
+        submitted["script"] = script
+        return "feedback-redo-task", []
+
+    namespace = {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "utils": utils,
+        "os": os,
+        "output_templates": output_templates,
+        "logger": MagicMock(),
+        "_quick_mode_decision": lambda subject_override=None, script_override="": {
+            "voice_name": "v1"
+        },
+        "_submit_quick_generation": fake_submit,
+        "_toast_quick_submission_feedback": lambda: None,
+        "_safe_load_task_script": lambda path: {
+            "params": {"video_clip_duration": 5, "video_source": "pexels"}
+        },
+    }
+    _exec_webui_function("_load_task_params_data", namespace)
+    _exec_webui_function("_build_quick_feedback_overrides", namespace)
+    _exec_webui_function("_render_quick_feedback_bar", namespace)
+
+    task = {"script": "原稿", "video_subject": "拖车救援宣传"}
+    namespace["_render_quick_feedback_bar"]("quick-done", task, "原稿")
+
+    # 节奏太快：5s 基准 → 4s。
+    assert submitted["overrides"] == {"video_clip_duration": 4}
+    assert submitted["script"] == "原稿"
+    assert fake_st.session_state.get("last_quick_feedback") == "pace_fast"
+    # 引导文案 + 4 个反馈按钮都渲染了。
+    labels = [call.args[0] for call in fake_st.button.call_args_list]
+    assert labels == [
+        "Feedback Pace Fast",
+        "Feedback Pace Slow",
+        "Feedback Footage Mismatch",
+        "Feedback Voice Not Good",
+    ]
+
+
+def test_quick_feedback_bar_local_source_hides_footage_option():
+    """本地素材任务没有"换素材库"救济：画面反馈不渲染，其余照常。"""
+    fake_st = MagicMock()
+    fake_st.session_state = {}
+    # 列返回 fake_st 本身：按钮真值由 fake_st.button.side_effect 统一控制。
+    fake_st.columns.side_effect = lambda n, **k: [fake_st] * n
+    fake_st.button.return_value = False
+
+    namespace = {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "utils": utils,
+        "os": os,
+        "output_templates": output_templates,
+        "logger": MagicMock(),
+        "_quick_mode_decision": lambda subject_override=None, script_override="": {},
+        "_submit_quick_generation": lambda *a, **k: ("t", []),
+        "_toast_quick_submission_feedback": lambda: None,
+        "_safe_load_task_script": lambda path: {
+            "params": {"video_clip_duration": 5, "video_source": "local"}
+        },
+    }
+    _exec_webui_function("_load_task_params_data", namespace)
+    _exec_webui_function("_build_quick_feedback_overrides", namespace)
+    _exec_webui_function("_render_quick_feedback_bar", namespace)
+
+    namespace["_render_quick_feedback_bar"]("local-done", {"script": "s"}, "s")
+
+    labels = [call.args[0] for call in fake_st.button.call_args_list]
+    assert "Feedback Footage Mismatch" not in labels
+    assert "Feedback Pace Fast" in labels
+    assert "Feedback Voice Not Good" in labels
+
+
+def test_quick_feedback_bar_footage_feedback_rotates_stock_source():
+    """「画面不搭」轮换到下一家免费素材库。"""
+    fake_st = MagicMock()
+    fake_st.session_state = {}
+    # 列返回 fake_st 本身：按钮真值由 fake_st.button.side_effect 统一控制。
+    fake_st.columns.side_effect = lambda n, **k: [fake_st] * n
+    # 第三个按钮是「画面不搭」。
+    fake_st.button.side_effect = [False, False, True, False]
+
+    submitted = {}
+
+    def fake_submit(subject, decision, script="", overrides=None):
+        submitted["overrides"] = overrides
+        return "footage-redo-task", []
+
+    namespace = {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "utils": utils,
+        "os": os,
+        "output_templates": output_templates,
+        "logger": MagicMock(),
+        "_quick_mode_decision": lambda subject_override=None, script_override="": {},
+        "_submit_quick_generation": fake_submit,
+        "_toast_quick_submission_feedback": lambda: None,
+        "_safe_load_task_script": lambda path: {
+            "params": {"video_clip_duration": 5, "video_source": "pexels"}
+        },
+    }
+    _exec_webui_function("_load_task_params_data", namespace)
+    _exec_webui_function("_build_quick_feedback_overrides", namespace)
+    _exec_webui_function("_render_quick_feedback_bar", namespace)
+
+    namespace["_render_quick_feedback_bar"]("quick-done", {"script": "s"}, "s")
+    assert submitted["overrides"] == {"video_source": "pixabay"}
+
+
+def test_submit_quick_generation_applies_compliance_and_overrides():
+    """一键提交（P3）：极限词自动改写 + 轻反馈 overrides 优先于自动决策。"""
+    fake_st = MagicMock()
+    fake_st.session_state = {}
+
+    captured = {}
+
+    def fake_submit_generation(*, task_id, params, capture_logs=True):
+        captured["params"] = params
+        captured["task_id"] = task_id
+
+    namespace = {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "utils": utils,
+        "logger": MagicMock(),
+        "config": SimpleNamespace(ui={}, project_name="t", config_file="t"),
+        "uuid4": lambda: "fixed-uuid",
+        "VideoParams": VideoParams,
+        "MaterialInfo": MaterialInfo,
+        "packaging_templates": packaging_templates,
+        "output_templates": output_templates,
+        "script_compliance": script_compliance,
+        "video_aspect_hint": None,
+        "_collect_generation_blockers": lambda *a, **k: [],
+        "_add_active_generation_task": lambda *a, **k: None,
+        "_remove_active_generation_task": lambda *a, **k: None,
+        "_selected_merchant_profile": lambda: None,
+        "_degrade_quick_local_source": lambda *a, **k: "",
+        "localized_widget_key": lambda key: key,
+        "webui_task": SimpleNamespace(
+            submit_generation=fake_submit_generation
+        ),
+        "_available_creation_assets": lambda: [],
+    }
+    _exec_webui_function("_submit_quick_generation", namespace)
+
+    decision = {
+        "video_aspect": "9:16",
+        "voice_name": "zh-CN-XiaoxiaoNeural-Female",
+        "video_source": "pexels",
+        "packaging_template": "auto",
+        "creation_style": "professional",
+        "industry_template": "general",
+    }
+    task_id, blockers = namespace["_submit_quick_generation"](
+        "最好吃的红烧肉",
+        decision,
+        script="这是最好吃的红烧肉，加微信聊",
+        overrides={"video_clip_duration": 4},
+    )
+
+    assert blockers == []
+    assert task_id
+    params = captured["params"]
+    # 极限词自动改写：文案里的「最好吃」和「加微信」都不能再出现。
+    assert "最好吃" not in params.video_script
+    assert "加微信" not in params.video_script
+    # 改写详情挂在本任务的会话键上，供结果区角标展示。
+    changes = fake_st.session_state.get(f"compliance_changes_{task_id}") or []
+    assert any(c["word"] == "最好吃" for c in changes)
+    # 轻反馈 overrides 优先于自动决策。
+    assert params.video_clip_duration == 4
+    assert params.video_subject == "最好吃的红烧肉"
