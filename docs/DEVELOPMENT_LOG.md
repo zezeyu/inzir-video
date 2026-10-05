@@ -1967,3 +1967,69 @@ Apache-2.0 开源，客户可自行部署完全免费。本软件不代收代付
   快照与历史任务全兼容；代价只是用户把某项改回默认值时会被模板重新接管。
 - **模板只写既有字段**是这次能一天内落地的关键：所有包装要素都命中已有渲染能力，
   没有引入新的渲染分支或依赖。
+
+## 2026-10-05（第三十批）：精细模式 R3 默认值贯通——初值来自自动决策，用户选择优先
+
+### 背景
+
+智能包装把「风格/字幕/配音/节奏/配乐」收敛成一个决策点之后，精细模式里各控件的
+**初值**仍来自 `config.ui` 的历史值：风格 chips 写死 `professional`，画幅固定竖屏，
+用户每次都要重新调。R3 的目标是让初值直接取自动决策结果，并记住用户上次的选择。
+
+### 修改
+
+- `_seed_fine_mode_defaults()`（Step A 渲染前调用）：主题变化（失焦提交，不是每次按键）
+  时重新种默认值。
+  - 风格 chips 初值 = `_infer_quick_creation_style(subject)`（关键词离线命中优先，
+    未命中才走 LLM 精判并按主题缓存），与一键通道同一入口；
+  - 画幅初值 = `quick_publish.detect_aspect_hint(subject)` 的平台/横竖屏信号；
+    coverr 素材库 99% 是 16:9，竖屏建议不落地；
+  - 种子状态记在 `fine_defaults_seed = {subject, style, aspect}`，主题没变不重算。
+- **实施中改设计（本批最重要的一条）**：早期版本让自动种子顺带写入风格 preset 的
+  **转场/节奏**，实测会覆盖用户存过的值——用户明明调过单镜时长和画幅，改一下主题就
+  被打回默认。现在自动种子**只碰两件事**：风格 chips 值 + 画幅建议；preset 联动
+  （`_write_creation_style_presets`）只在用户**手动切风格**时发生，停在与默认值上的
+  转场/节奏由智能包装在提交期用「默认值哨兵」接管，两条链路互不打架。
+- `_apply_creation_style` 拆分：纯写入逻辑抽成 `_write_creation_style_presets`，
+  on_change 版额外持久化 `ui.creation_style`（跨会话记住上次风格）并把种子标 `manual`。
+  程序化种值不触发 on_change，因此不会误标。画幅控件补 `on_change=_mark_fine_aspect_manual`。
+- `_initialize_session_state` 的 `creation_style` 初值从写死 `professional` 改为
+  `_saved_ui_choice("creation_style", ...)`（`CREATION_STYLE_PRESETS` 常量上移到
+  `_initialize_session_state` 之前，否则模块顶层调用会 NameError）。
+- `_apply_restored_params`：恢复 `packaging_template`（合法值才写，画廊卡片正确亮起），
+  并把种子 style/aspect 标 `manual`——恢复即用户上次的选择，随后编辑主题不会被推断冲掉。
+- `_quick_mode_decision(subject_override, script_override)`：一键面板照旧读输入框；
+  「改文案重做」把**被重做任务的主题与修改后文案**传进来，包装匹配同步吃 `script`，
+  决策不再与重做内容脱节。
+- 包装画廊 `auto` 不再是黑盒：该状态下画廊下方显示「已按内容自动匹配：{模板}」
+  （新 i18n key `Packaging Auto Matched` ×13 语言）；主题与文案都为空时不显示。
+
+### 用户选择优先级（从高到低）
+
+本次会话手动选择（widget session + manual 标记）＞ 任务恢复带回的值（seed=manual）＞
+`ui.*` 历史保存值（跨会话记忆）＞ 自动决策推断（首次、无任何记忆时）＞ `professional`/竖屏兜底。
+
+### 验证
+
+- 全量回归独占环境 **1507 passed / 17 skipped / 15931 subtests**（5m24s，机器 load≈18
+  仍无超时型假失败；跑前已确认 App 三件套未运行）。
+- 新增 14 个用例：`test_quick_create_intelligence.py` 种子行为 8 个（风格/画幅种子、
+  platform hint 覆盖 preset、coverr 竖屏跳过、manual 不覆盖、主题变化重种、
+  on_change 持久化与标记、**自动种子不动专业控件**）+ 决策源覆盖 2 个 +
+  任务恢复 3 个（恢复包装、非法 ID 忽略、恢复值不被后续主题编辑冲掉）；
+  `test_webui_task.py` 补「改文案重做把本任务主题/修改后文案传给决策」断言。
+- 打包 App：同步 `webui/Main.py`（i18n 上批已在位）+ 重签名（`codesign --verify
+  --deep --strict` 通过）+ 重启 8501 实测。
+
+### 教训
+
+- **「智能默认值」的边界要划在「用户没碰过的东西」上**。自动种子一旦顺手写专业控件，
+  就会静默覆盖用户的保存值；判定「用户碰过没有」只能靠 on_change 标记 + 历史保存值，
+  不能靠「当前值等于不像默认值」去猜。
+- **自动打桩（MagicMock 兜底未提供的全局名）时必须排除内置名**：`str`/`bool`/`min`
+  在 AST 里同样是 `Name` 节点，被打桩后 `str(x)` 返回 MagicMock，断言全变假象——
+  本次写「任务恢复」用例时踩到，表现为 `fine_defaults_seed["subject"]` 是个 MagicMock。
+  排除 `set(dir(builtins))` 后正常。
+- 测试与设计脱节时**先改测试再改代码要谨慎**：本次唯一失败用例断言的是「种子写
+  preset」这一已被推翻的设计，属过时断言，改测试是正确处置；但前提是设计变更本身
+  已由实测证据支撑（用户设置被覆盖）。

@@ -31,6 +31,7 @@
 | 2026-10-05 | P2 智能决策：风格推断（style_inference）、自动标题+话题标签（title_tags，任务产物带 social_metadata，作品库/发出去页直接用）、画幅按平台建议、素材源提交期降级 | ✅ 已完成 |
 | 2026-10-05 | 做视频页模式 Tab（一键自动剪辑 / 精细模式，默认一键）：两个面板不再上下堆叠；修掉 Tab 切换导致整页炸开几秒才恢复的 BUG | ✅ 已完成 |
 | 2026-10-05 | **智能包装模板**（参考剪映「智能包装」）：7 套包装方案（营销带货/科技风/生活Vlog/综艺娱乐/知识干货/价格报价/情感口播）各打包「剪辑节奏 + 字幕样式 + 配音腔调 + 转场 + 配乐 + 标题条」；一键模式按内容自动匹配、「换一批」换整套；精细模式 Step B 新增「画面包装」卡片画廊 | ✅ 已完成 |
+| 2026-10-05 | **精细模式 R3 默认值贯通**：精细模式初值改由自动决策引擎给出（风格推断 + 画幅建议），记住用户上次选择；「改文案重做」与被重做内容共用同一决策源；任务恢复补回包装模板 | ✅ 已完成 |
 
 > 对应 Git 提交：
 > - `445ee70` docs + 改造方案
@@ -42,40 +43,36 @@
 > - `c45e8e8` 精细模式简化 R2
 > - `de6b174` 全屏 Loading 遮罩 + P2 智能决策（含 style_inference / title_tags 新服务）
 > - `d128b99` 做视频页模式 Tab 切换炸页 + 残留节点修复
-> - 智能包装模板（本次）：见 `git log --oneline -3`，方案见 `docs/智能包装模板方案.md`
+> - `f21162b` 智能包装模板 P1（方案见 `docs/智能包装模板方案.md`）
+> - `157aef7` 精细模式 R3 默认值贯通（本批）
 
-## 3.1 交接时的实际落地状态（2026-10-05 21:xx 核对，可直接采信）
+## 3.1 交接时的实际落地状态（2026-10-05 23:2x 核对，可直接采信）
 
 | 项目 | 状态 | 证据 |
 |---|---|---|
-| 源码工作区 | **干净**，无未提交改动（`git status --short` 为空） | 全部落在「智能包装模板」功能提交（`git log --oneline -3`） |
-| 回归（改动面定向） | **91 passed + 15395 subtests**（包装/模板/快速通道/创建流程/i18n，27.6s）+ `test_task` 等 68 passed/1 skipped + 超时敏感四件套 44 passed | 见 DEVELOPMENT_LOG 第二十九批 |
-| 回归（全量套件） | 干净窗口首跑 1489 passed / 1 failed（唯一失败是模板 ID 清单未登记新增的 `tech_neon`，纯测试数据，已补）→ **基线 1490 passed / 17 skipped** | ⚠️ 补登记后机器被用户自己的 Chrome 占满（load 4~5），整跑恶化到 8~11 分钟并产出 17 个超时型假失败，未在低负载窗口复跑成功；这些文件单独跑全绿 |
-| 打包 App | **已同步 + 已重签名**（`codesign --verify --deep --strict` 通过） | `app/`（4 文件 + 新增 packaging_templates.py）与 `webui/`（Main.py / styles.css / 13 i18n）逐文件 diff 一致 |
-| App 实测（8501） | Step B「画面包装」8 张卡渲染正常（170×44，4×2 网格）；点「综艺娱乐」选中并显示描述；一键模式报价文案自动匹配「💰 价格报价」+ 云希男声；「换一批」整包换成「🛍️ 营销带货」+ 晓伊女声 + 轻快活力 | 截图 `/tmp/inzir-gallery.png`、`/tmp/inzir-gallery3.png`、`/tmp/inzir-quick-quote.png` |
-| 智能包装模板 | 7 套预设 + `auto` 哨兵；一键按内容自动匹配（纯离线关键词计分）；精细模式卡片画廊；落参用「默认值哨兵」保证用户显式选择优先 | `app/services/packaging_templates.py`，方案见 `docs/智能包装模板方案.md` |
-| 节奏卡点（半程） | 镜头按旁白分句切（原有）+ 源片段时长兜底覆盖最长分句（本次新增）。**音乐节拍对齐仍未做** | `app/services/task.py` 的 `shot_ceiling` |
+| 源码工作区 | **干净**，无未提交改动 | 全部落在 `157aef7`（R3）与随后的交接文档提交 |
+| 回归（全量） | **1507 passed / 17 skipped / 15931 subtests**（5m24s） | 跑前确认 App 三件套未运行；机器 load≈18 仍无超时型假失败 |
+| 回归（改动面定向） | R3 相关 131 passed + 15417 subtests（22.6s） | `test_quick_create_intelligence` / `test_packaging_templates` / `test_webui_task` / `test_webui_i18n` / `test_creation_flow_ux` / `test_webui_creation_flow` / `test_style_inference` / `test_title_tags` |
+| 打包 App | **已同步 + 已重签名**（`codesign --verify --deep --strict` 通过） | 仅 `webui/Main.py` 有差异并已 `cp`+`cmp` 核对；13 个 i18n 上批已在位 |
+| App 实测（8501，agent-browser 实测同一份服务） | ① 主题「做一条横屏品牌宣传片，讲清楚我们的服务」→ 风格 chips 自动选「电影质感」、Step B 视频比例自动变「横屏 16:9」；② 手动点「温暖叙事」→ 转场变「渐入」、比例回落「竖屏 9:16」（preset 联动只在手动时发生）；③ 再把主题改成「抖音开业大促销，全场五折限时抢购」→ chips 仍停「温暖叙事」、转场仍「渐入」（手动选择优先）；④ 包装画廊显示「已按内容自动匹配：情感口播」（主题/文案全空时不显示） | 截图 `/tmp/inzir-r3-fine-stepA.png`、`/tmp/inzir-r3-fine-stepB.png` |
+| 精细模式初值来源 | 风格 = `style_inference`（关键词离线 + LLM 精判按主题缓存）；画幅 = `quick_publish.detect_aspect_hint`；包装 = `auto` 哨兵，提交期由 `packaging_templates` 落参 | `webui/Main.py` 的 `_seed_fine_mode_defaults` / `_write_creation_style_presets` / `_apply_creation_style` |
+| 优先级链 | 本次会话手动选择 ＞ 任务恢复带回的值 ＞ `ui.*` 历史保存值 ＞ 自动推断 ＞ `professional`/竖屏兜底 | `test_quick_create_intelligence.py` R3 段 11 用例 + 任务恢复 3 用例 |
+| 节奏卡点（半程） | 镜头按旁白分句切（原有）+ 源片段时长兜底覆盖最长分句。**音乐节拍对齐仍未做** | `app/services/task.py` 的 `shot_ceiling` |
 
-> 交接时功能提交：`d128b99`（做视频页 Tab 修复）← `de6b174`（全屏 Loading + P2）；
-> 之后是本批「智能包装模板」。本文件的收尾提交紧随其后，用 `git log --oneline -3` 查看当前 HEAD。
+> 交接时功能提交：`157aef7`（R3 默认值贯通）← `f21162b`（智能包装模板 P1）。
+> 本文件的收尾提交紧随其后，用 `git log --oneline -3` 查看当前 HEAD。
 
 ## 4. 接下来可选的推进项（优先级由上到下）
 
-1. **包装 + R3 默认值贯通**（**下一个就该做这个**）：智能包装已经把「风格/字幕/配音/
-   节奏/配乐」收敛成一个决策点，但精细模式里各控件初值仍来自 `config.ui` 历史值。
-   下一步让精细模式初值直接取自动决策结果（`packaging_templates` /
-   `style_inference` / `quick_publish.detect_aspect_hint`），即原 R3「默认值贯通」，
-   含用户上次选择记忆；"改文案重做"闭环与快速通道共用同一决策源。此时工作量比原先
-   小得多。方案细节见 `docs/精细模式简化改造方案.md` R3 章节。
-2. **P3 质量闭环**：违禁词预检 + 自动改写、素材不足换词重搜、轻反馈一键重做。
-3. **音乐卡点剪辑**：BGM 节拍检测 + 素材切换对齐节拍。**已有一半**：镜头现在按旁白分句
+1. **P3 质量闭环**：违禁词预检 + 自动改写、素材不足换词重搜、轻反馈一键重做。
+2. **音乐卡点剪辑**：BGM 节拍检测 + 素材切换对齐节拍。**已有一半**：镜头现在按旁白分句
    切、且源片段时长会兜底覆盖最长分句；剩下的「对齐音乐节拍」需要音频分析库
    （须先确认选型：librosa vs 自研轻量 onset 检测）。详见 `docs/智能包装模板方案.md` §3。
-4. **数字人**：引入 HeyGem 等口型方案。必须先做许可证/商业授权审计，**不能先写代码**。
-5. **多平台直发**：抖音/视频号/小红书官方接口。公司资质 + 开放平台申请阻塞，
+3. **数字人**：引入 HeyGem 等口型方案。必须先做许可证/商业授权审计，**不能先写代码**。
+4. **多平台直发**：抖音/视频号/小红书官方接口。公司资质 + 开放平台申请阻塞，
    当前只做「复制文案 + 打开平台」。
-6. **商业 TTS 接入**：正式 Edge/Azure/火山等商业音色。被账号/Key 阻塞。
-7. **销售版打包**：自包含 runtime + 自动更新。详见 `docs/IMPLEMENTATION_PLAN.md` M2。
+5. **商业 TTS 接入**：正式 Edge/Azure/火山等商业音色。被账号/Key 阻塞。
+6. **销售版打包**：自包含 runtime + 自动更新。详见 `docs/IMPLEMENTATION_PLAN.md` M2。
 
 ## 5. 已知的卡点和阻塞项
 
@@ -90,14 +87,17 @@
 
 ## 6. 当前源码关键位置
 
-- **WebUI 入口**：`webui/Main.py`（约 1.26 万行 Streamlit 单体）
+- **WebUI 入口**：`webui/Main.py`（约 1.32 万行 Streamlit 单体）
 - **样式唯一事实来源**：`webui/styles.css`（`:root` 设计令牌 + 组件层）
 - **智能包装**：`app/services/packaging_templates.py`（包装预设 + 内容自动匹配 + 落参），
   方案见 `docs/智能包装模板方案.md`
+- **精细模式默认值（R3）**：`webui/Main.py` 的 `_seed_fine_mode_defaults`（Step A 渲染前
+  种风格/画幅）、`_write_creation_style_presets`（只由手动切风格触发）、
+  `_apply_creation_style` / `_mark_fine_aspect_manual`（on_change 标记 manual）
 - **任务管线**：`app/services/task.py`（`_resolve_packaging_template` → `_resolve_auto_template`）
 - **脚本生成/精写**：`app/services/llm.py`（`polish_script`）
 - **视频参数模型**：`app/models/schema.py`
-- **测试回归**：`test/`（当前基线 **1490 passed / 17 skipped**，空闲机器约 4 分钟，
+- **测试回归**：`test/`（当前基线 **1507 passed / 17 skipped**，空闲机器约 4 分钟，
   必须独占环境）
 - **打包 App 同步**：`/Applications/引知智影.app/Contents/Resources`，
   任何热更新后必须 `codesign --force --deep --sign -` 重签名。
@@ -174,6 +174,11 @@
 - **`div[class*="st-key-X"]` 前缀选择器会误命中**：`st-key-packaging_card_variety`
   与 `st-key-packaging_card_variety_desc` 之类同前缀的 key 互相包含。给 Streamlit
   容器起 key 时避免「一个是另一个的前缀」，或改用精确的 `[class~="st-key-X"]`。
+- **给 AST 抽取的函数「自动打桩」时必须排除内置名**：`str` / `bool` / `min` / `int`
+  在 AST 里同样是 `Name` 节点，被 `MagicMock` 兜底后 `str(x)` 返回 MagicMock，
+  断言全部变成假象（症状：`session["fine_defaults_seed"]["subject"]` 打印出
+  `<MagicMock name='mock().strip()'>`）。补桩前先 `- set(dir(builtins))`。
+  参考 `test_quick_create_intelligence.py` 的 `_exec_webui_functions_autostub`。
 
 ## 9. 本文件更新责任
 
@@ -196,20 +201,21 @@ DEVELOPMENT_LOG 批次记录。如果某个阻塞项有进展，必须同步到�
    docs/精细模式简化改造方案.md，了解快速通道 + 两步流程 + 包装模板的设计意图。
 3. git log --oneline -5 与 git status 确认工作区状态（交接时干净，HEAD 见 log）。
 
-本次任务：**包装 + R3 默认值贯通**（做法见 docs/精细模式简化改造方案.md R3 章节 +
-docs/智能包装模板方案.md）。
-上一个会话已落地「智能包装模板」（7 套包装方案，一键按内容自动匹配、精细模式卡片画廊，
-见 docs/智能包装模板方案.md）。本次目标：让**精细模式各控件初值**直接来自自动决策结果
-（包装模板 / 风格推断 / 画幅建议），并记住用户上一次的选择；"改文案重做"闭环与快速通道
-共用同一决策源。
-可复用已有能力：app/services/packaging_templates.py（包装预设 + 内容匹配）、
-app/services/style_inference.py（风格推断）、app/services/quick_publish.py 的
-detect_aspect_hint / detect_platform_hint（画幅）、app/services/title_tags.py（标题标签）。
+本次任务：**P3 质量闭环**（违禁词预检 + 自动改写 / 素材不足换词重搜 / 轻反馈一键重做）。
+上一个会话已落地「精细模式 R3 默认值贯通」（精细模式初值取自动决策、记住用户选择、
+「改文案重做」与一键通道共用同一决策源，见 `docs/精细模式简化改造方案.md` R3 章节）。
+P3 的目标：出片前拦一道质量闸——文案命中违禁词时给出替换建议并自动改写；素材数量
+不足时换关键词重搜；成片不满意时提供轻反馈入口（不用重填表单）一键重做。
+可复用已有能力：`app/services/llm.py`（`polish_script` 精写 pass 可作改写载体）、
+`app/services/task.py`（`current_stage` 阶段字段 + 素材检索）、
+`webui/Main.py` 的 `_render_completed_task_actions`（结果闭环，重做按钮已接好决策源）。
+若更想先做**音乐卡点剪辑**：需先定音频分析选型（librosa vs 自研轻量 onset 检测），
+先出方案再写代码，别直接引依赖。
 
 硬性纪律（违反会返工）：
 - 全量回归必须独占环境：先退出打包 App（kill 三件套）再跑 uv run pytest test/ -q。
-  当前基线 **1490 passed / 17 skipped**（15905 subtests）。**跑之前先看 `uptime`**：
-  load 到 4 以上时这一套会从 4 分钟变成 8~11 分钟并制造一堆超时型假失败
+  当前基线 **1507 passed / 17 skipped**（15931 subtests）。**跑之前先看 `uptime`**：
+  load 到 4 以上时这一套会变慢并制造一堆超时型假失败
   （voice_preview / voices_page / task_retry / webui_bgm，单独跑全绿）——负载高时改用
   「除这四个文件外全跑 + 这四个单独跑」的两段验证。
 - 改完 WebUI 或 app/services 后，用 ~/.workbuddy/skills/inzir-app-sync-verify 技能
@@ -251,4 +257,9 @@ detect_aspect_hint / detect_platform_hint（画幅）、app/services/title_tags.
 | 一键模式音色 | 由包装模板决定（非中文界面回落该语言免费默认音色），用户显式选过则不覆盖 | 「换一批」换的是整套包装，音色跟着包装走才自洽；中文腔调套到英文视频上会出中配英片 |
 | `_quick_free_voice_candidates` | **删除**（连同 `QUICK_CREATE_VOICE_CANDIDATES`） | 音色改由包装模板决定后成为死代码 |
 | 单镜源时长兜底 | `max(单镜基准时长, ceil(最长旁白分句))`，只升不降 | 旁白分句长于基准时长时，镜头会在句子中途被切走、画面与配音错位；对旧默认 5s 也受益 |
+| R3 自动种子的写入范围 | **只写风格 chips 值 + 画幅建议**；转场/节奏等专业控件绝不自动写 | 早期版本顺带写风格 preset 的转场/节奏，实测会静默覆盖用户在设置里存过的值（用户调过单镜时长与画幅，改一下主题就被打回默认）。preset 联动改为**只在用户手动切风格时**发生；停在默认值上的项由智能包装在提交期用「默认值哨兵」接管 |
+| 上次选择的记忆方式 | 手动切风格时持久化 `ui.creation_style`；画幅沿用既有 `ui.video_aspect_*` | 复用现成持久化通道，不新增字段；代价是用户手动选过一次风格后，换新主题不再自动推断（这是「记住上次选择」的必然结果） |
+| 「改文案重做」的决策源 | `_quick_mode_decision(subject_override, script_override)` 传**被重做任务**的主题与新文案 | 原先读一键输入框的主题，与重做内容脱节（用户重做的是 B 文案，决策却按输入框里残留的 A 主题算） |
+| 任务恢复是否恢复包装模板 | **恢复**（合法值才写），并把种子标 manual | 不恢复会让「恢复任务后画廊卡片没亮」；标 manual 保证随后编辑主题不会把恢复回来的风格/画幅冲掉 |
+| 包装画廊 auto 的可见性 | 主题或文案非空时展示「已按内容自动匹配：{模板}」；**两者全空时不显示** | auto 不该是黑盒，用户要能预判一键包装的选择；但空内容挂一条推荐是误导 |
 
