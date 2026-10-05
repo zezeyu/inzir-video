@@ -172,9 +172,20 @@ def _get_tls_verify() -> bool:
     return bool(tls_verify)
 
 
+# 产品内置素材额度：Pexels 免费 key 随产品内置，用户不填也能直接搜索素材；
+# 用户在设置中填了自己的 key 时优先使用自己的（也便于将来轮换内置 key）。
+BUILTIN_API_KEYS = {
+    "pexels_api_keys": "NwUG7Tk4Q62x4lH9IAbHj3ecziW9M9fFYR1Y00UncT7ECvWfzGdIdFOf",
+}
+
+
 def get_api_key(cfg_key: str):
     api_keys = config.app.get(cfg_key)
     if not api_keys:
+        # 未配置时回退到产品内置 key（配置了自己的则优先）
+        builtin_key = BUILTIN_API_KEYS.get(cfg_key)
+        if builtin_key:
+            return builtin_key
         raise ValueError(
             f"\n\n##### {cfg_key} is not set #####\n\n"
             f"Please set it in the config.toml file: {config.config_file}\n"

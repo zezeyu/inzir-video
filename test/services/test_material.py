@@ -1658,3 +1658,60 @@ class TestWaveSpeedProvider(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBuiltinApiKeys(unittest.TestCase):
+    """内置素材 key：用户没配置时直接可用，配置了自己的优先。"""
+
+    def setUp(self):
+        self.original_app_config = dict(config.app)
+
+    def tearDown(self):
+        config.app.clear()
+        config.app.update(self.original_app_config)
+
+    def _search_and_get_auth_header(self):
+        fake_response = SimpleNamespace(json=lambda: {"videos": []})
+        with patch(
+            "app.services.material.requests.get", return_value=fake_response
+        ) as get:
+            material.search_videos_pexels("cat", minimum_duration=1)
+        return get.call_args.kwargs["headers"]["Authorization"]
+
+    def test_pexels_search_falls_back_to_builtin_key_when_not_configured(self):
+        """没填 Pexels key 也应直接用产品内置 key 搜索，用户零配置可用。"""
+        config.app.pop("pexels_api_keys", None)
+        self.assertEqual(
+            self._search_and_get_auth_header(),
+            material.BUILTIN_API_KEYS["pexels_api_keys"],
+        )
+
+    def test_blank_key_list_falls_back_to_builtin_key(self):
+        """配置里只有空白条目时同样回退内置 key。"""
+        config.app["pexels_api_keys"] = []
+        self.assertEqual(
+            self._search_and_get_auth_header(),
+            material.BUILTIN_API_KEYS["pexels_api_keys"],
+        )
+
+    def test_configured_key_wins_over_builtin_key(self):
+        """用户自己的 key 必须优先于内置 key。"""
+        config.app["pexels_api_keys"] = ["my-own-key"]
+        self.assertEqual(self._search_and_get_auth_header(), "my-own-key")
+
+
+class TestBuiltinApiKeysShipInExampleConfig(unittest.TestCase):
+    def test_example_config_ships_builtin_pexels_key(self):
+        """config.example.toml 必须内置 Pexels key：新装用户零注册即可搜素材。
+
+        这是打包不变量：样例配置为空会让新装客户回到「必须自己注册」的老路，
+        快速模式的素材阶梯（只认已配置 Key 的源）也会跳过 Pexels。
+        """
+        import tomllib
+
+        example = Path(__file__).parent.parent.parent / "config.example.toml"
+        data = tomllib.loads(example.read_text(encoding="utf-8"))
+        keys = data.get("app", {}).get("pexels_api_keys") or []
+        self.assertTrue(keys, "config.example.toml 的 pexels_api_keys 不应为空")
+        self.assertGreater(len(keys[0]), 20)
+        self.assertEqual(keys[0], material.BUILTIN_API_KEYS["pexels_api_keys"])

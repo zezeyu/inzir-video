@@ -2096,3 +2096,56 @@ Dock 图标下方、菜单栏应用菜单、窗口归属全部显示「引知智
 
 - 本条开发日志；skill `inzir-video-development` 的
   `references/macos-packaging.md` 增补「进程名即产品名」构建铁律与坑位记录。
+
+---
+
+## 2026-10-06（第三十二批）：内置 Pexels 素材 Key——用户零注册开箱可用
+
+### 需求
+
+产品素材来源设置里的 Pexels API Key 是免费注册的。产品负责人决定：把自己的
+免费 key 作为产品默认 key 内置，最终用户不必自己注册/生成 key。
+
+### 修改的主要模块
+
+- `app/services/material.py`：新增 `BUILTIN_API_KEYS`（内置默认 Pexels key），
+  `get_api_key` 在用户未配置（含空列表）时回退内置 key；用户配置了自己的
+  key 时优先用用户的（轮换逻辑不变）。搜索/下载全链路自动受益。
+- `config.example.toml`：`pexels_api_keys` 内置默认 key（新装用户的
+  config.toml 由样例迁移而来，快速模式素材阶梯「只认已配置 key」的闸门
+  因此天然放行，无需改 UI 代码）。
+- `test/services/test_material.py`：新增 4 个用例（未配置回退内置、空列表
+  回退内置、用户 key 优先、样例配置必须内置 key 的打包不变量）。
+
+### 用户可见结果
+
+新装用户不填任何素材 key 即可直接搜索 Pexels 库存视频；设置中的 Pexels 输入
+框变成选填（填自己的 key 可覆盖内置默认）。密钥备份/迁移不含内置 key 的特殊
+处理需求（样例即配置）。
+
+### 验证
+
+- `test_material.py` + `test_webui_settings_transfer.py`：65 项通过、5 项
+  子测试，ruff 全过。
+- 真实 API 冒烟（内置 key）：`https://api.pexels.com/v1/videos/search` 返回
+  HTTP 200 且含视频结果；对照组去掉 key 返回 401，证明 key 真实生效。
+  （注意：请求必须带 User-Agent，裸请求会被 403 拦截——App 请求自带 UA。）
+
+### 已知限制及下一步
+
+- **共享配额**：Pexels 默认限额 200 次/小时、2 万次/月，是账号级的——内置
+  key 被全体用户共享，放量前应邮件 api@pexels.com 申请提额/无限额度（免费，
+  需用途说明+演示；官方要求分发型应用报备）。
+- **key 可被提取**：随包分发的 key 无法保密，恶意滥用可能导致 key 被封；
+  缓解：内置 key 集中一处便于轮换，用户可在设置中改用自己的 key 兜底。
+- **旧安装不受影响也不会自动获得内置 key**（其 config.toml 已存在不迁移）：
+  这些用户搜索走服务层回退（可用），但快速模式素材阶梯仍跳过 Pexels——
+  待 webui/Main.py 空闲后把 `_quick_mode_stock_sources` 的「已配置」判断
+  放宽为「已配置或有内置默认」，并把设置页 Pexels 文案改为「不填也能用」
+  （另一并行批次正在写 Main.py，本批刻意不碰）。
+- 大陆客户网络对 api.pexels.com 的可达性取决于客户网络，与本改动无关。
+
+### 文档同步
+
+- 本条开发日志；skill `inzir-video-development` 打包清单「扫密钥」条目改为
+  「除 pexels_api_keys 内置默认外必须全空」，避免下次出包误报。
