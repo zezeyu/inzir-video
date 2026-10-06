@@ -1055,6 +1055,142 @@ div[class*="st-key-cover_preview_"] button:hover {
     margin: 0 4px 10px !important;
 }
 
+/* —— 素材点选卡片（做视频页·素材库）：封面点选 + 选中高亮 + 悬停反馈 —— */
+div[class*="st-key-material_pick_"] {
+    position: relative;
+    border-radius: 16px;
+    transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+}
+div[class*="st-key-material_pick_"]:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, .10);
+}
+/* 选中整卡高亮：容器内存在 .inzir-pick-on 标记即亮绿色描边
+   （:has 选择器，旧壳不支持时只是没有高亮，不影响功能） */
+div[class*="st-key-material_pick_"]:has(.inzir-pick-on) {
+    border-color: #2E9E5B !important;
+    box-shadow: inset 0 0 0 2px #2E9E5B, 0 8px 20px rgba(46, 158, 91, .12);
+}
+/* 透明按钮盖住封面：点封面任意位置即切换选中（键名定位，同作品卡片手法） */
+div[class*="st-key-material_pick_hit_"] {
+    position: absolute !important;
+    top: 12px !important;
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    height: 150px;
+    z-index: 6;
+}
+div[class*="st-key-material_pick_hit_"] button {
+    width: 100% !important;
+    height: 150px;
+    min-height: 150px;
+    opacity: 0 !important;
+}
+div[class*="st-key-material_pick_hit_"] button:hover {
+    opacity: .10 !important;
+}
+.inzir-pick-state {
+    position: relative;
+    display: block;
+}
+.inzir-pick-check {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 7;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #2E9E5B;
+    color: #FFFFFF;
+    font-size: 15px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, .25);
+}
+.inzir-pick-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #1E2430;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin: 0 4px 2px !important;
+}
+
+/* —— 素材库空状态 —— */
+.inzir-empty {
+    border: 1.5px dashed #D3D9E0;
+    border-radius: 16px;
+    padding: 36px 20px;
+    text-align: center;
+    background: #FAFBFC;
+    margin: 4px 0 12px;
+}
+.inzir-empty-icon { font-size: 34px; margin-bottom: 8px; }
+.inzir-empty-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #1E2430;
+    margin-bottom: 4px;
+}
+.inzir-empty-hint {
+    font-size: 13px;
+    color: #6B7280;
+    max-width: 430px;
+    margin: 0 auto;
+    line-height: 1.6;
+}
+
+/* —— 字体选择卡片：真实字体渲染的预览图 + 悬停提升 —— */
+.inzir-font-preview {
+    border-radius: 10px;
+    overflow: hidden;
+    background: #FFFFFF;
+    border: 1.5px solid #E5E8EC;
+}
+.inzir-font-preview--on {
+    border-color: #2E9E5B;
+    box-shadow: inset 0 0 0 1px #2E9E5B;
+}
+.inzir-font-img {
+    width: 100%;
+    display: block;
+}
+.inzir-font-fallback {
+    padding: 18px 10px;
+    font-size: 20px;
+    color: #1E2430;
+    text-align: center;
+}
+div[class*="st-key-font_card_"] {
+    border-radius: 12px;
+    transition: transform .15s ease, box-shadow .15s ease;
+}
+div[class*="st-key-font_card_"]:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, .10);
+}
+
+/* —— 样式模板卡片（字幕预设 / 画面包装 / 封面标题）：悬停提升 —— */
+div[class*="st-key-subtitle_preset_card_"],
+div[class*="st-key-packaging_card_"],
+div[class*="st-key-quick_packaging_card_"],
+div[class*="st-key-cover_card_"] {
+    border-radius: 12px;
+    transition: transform .15s ease, box-shadow .15s ease;
+}
+div[class*="st-key-subtitle_preset_card_"]:hover,
+div[class*="st-key-packaging_card_"]:hover,
+div[class*="st-key-quick_packaging_card_"]:hover,
+div[class*="st-key-cover_card_"]:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, .10);
+}
+
 /* 拖拽上传区：大虚线框 */
 div[class*="st-key-inzir_drop"],
 [data-testid="stFileUploadDropzone"] {

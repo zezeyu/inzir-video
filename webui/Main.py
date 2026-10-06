@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import html
+import io
 import json
 import math
 import mimetypes
@@ -3390,19 +3391,127 @@ def _is_chinese_ui() -> bool:
     return ui_language.startswith("zh")
 
 
-def _make_font_display_format_func():
-    """构建字体显示名 format_func：中文界面显示中文名，其它语言显示文件名。
-
-    语言判断在渲染期完成并捕获进闭包，回调本身不触碰 session_state。
-    """
-    is_chinese = _is_chinese_ui()
-
-    def _format(font_file: str) -> str:
-        if not is_chinese:
-            return font_file
+def _font_display_name(font_file: str) -> str:
+    """字体卡片的名称行：中文界面用友好名，其它语言用文件名。"""
+    if _is_chinese_ui():
         return FONT_DISPLAY_NAMES.get(font_file, font_file)
+    return font_file
 
-    return _format
+
+def _font_sample_text(font_file: str) -> str:
+    """字体预览样字：优先用友好名当样字（看名字即看效果）。
+
+    纯英文字体（名称里标了「英文」「越南文」或文件名本身是纯 ASCII 且
+    不在中文映射里）用拉丁样字，避免用缺字形的中文样字渲染出一排豆腐块。
+    """
+    display = FONT_DISPLAY_NAMES.get(font_file, "")
+    if display and not any(marker in display for marker in ("（英文）", "（越南文）")):
+        return display
+    if display:
+        return "AaBbYy 123"
+    stem = os.path.splitext(font_file)[0]
+    return stem if stem.isascii() else f"{stem} AaBb 123"
+
+
+def _font_preview_data_uri_cached(
+    font_file: str, sample_text: str
+) -> str:
+    """（缓存）用真实字体文件把样字渲染成预览图 → data URI。
+
+    剪映式字体选择的关键：用户看到的每个选项就是该字体的真实效果，
+    而不是字体文件名。PIL 直接读 resource/fonts 里的字体文件渲染，
+    打包 App 里同样可用，不依赖浏览器端加载字体。
+    """
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+
+        font_path = os.path.join(font_dir, font_file)
+        font = ImageFont.truetype(font_path, 72)
+        scale = 2
+        width, height = 480, 88
+        image = Image.new("RGB", (width * scale, height * scale), "#FFFFFF")
+        draw = ImageDraw.Draw(image)
+        draw.text(
+            (12 * scale, height * scale // 2),
+            sample_text,
+            font=font,
+            fill="#1E2430",
+            anchor="lm",
+        )
+        image = image.resize((width, height), Image.LANCZOS)
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", quality=82)
+    except Exception:
+        return ""
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+_font_preview_data_uri_cached = st.cache_data(
+    show_spinner=False, max_entries=128
+)(_font_preview_data_uri_cached)
+
+
+def _select_font_card(font_file: str) -> None:
+    """字体卡片回调：写会话（沿用 font_name_select 稳定键）+ 配置。"""
+    st.session_state[localized_widget_key("font_name_select")] = font_file
+    _set_runtime_config("ui", "font_name", font_file)
+
+
+def _current_font_choice() -> str:
+    """当前字体：会话稳定键 → 运行配置 → 默认值。"""
+    font_names = get_all_fonts()
+    chosen = str(
+        st.session_state.get(localized_widget_key("font_name_select"))
+        or config.ui.get("font_name")
+        or DEFAULT_SUBTITLE_SETTINGS["font_name"]
+        or ""
+    )
+    if chosen in font_names:
+        return chosen
+    return font_names[0] if font_names else ""
+
+
+def _render_font_picker(disabled: bool) -> str:
+    """字体选择卡片：每行用该字体真实渲染样字，所见即所得。
+
+    剪映式竖排列表：固定高度容器内滚动，行宽等于栏宽，预览字保持
+    清晰可读。沿用 ``font_name_select`` 稳定键：智能包装/模板同步仍在
+    用 ``_set_stable_widget_value("font_name_select", ...)`` 写这个键，
+    卡片化之后同步链路不用改。
+    """
+    font_names = get_all_fonts()
+    if not font_names:
+        return ""
+    current = _current_font_choice()
+    with st.container(height=320, border=False):
+        for font_file in font_names:
+            selected = font_file == current
+            preview = _font_preview_data_uri_cached(
+                font_file, _font_sample_text(font_file)
+            )
+            preview_html = (
+                f'<div class="inzir-font-preview{" inzir-font-preview--on" if selected else ""}">'
+                + (
+                    f'<img class="inzir-font-img" src="{preview}" alt="">'
+                    if preview
+                    else f'<div class="inzir-font-fallback">{_font_sample_text(font_file)}</div>'
+                )
+                + "</div>"
+            )
+            with st.container(border=True, key=f"font_card_{font_file}"):
+                st.markdown(preview_html, unsafe_allow_html=True)
+                st.button(
+                    f'{tr("Style Card Selected")} · {_font_display_name(font_file)}'
+                    if selected
+                    else _font_display_name(font_file),
+                    key=f"font_card_use_{font_file}",
+                    type="primary" if selected else "secondary",
+                    on_click=_select_font_card,
+                    args=(font_file,),
+                    disabled=disabled,
+                    use_container_width=True,
+                )
+    return current
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -4576,11 +4685,10 @@ def reset_subtitle_settings():
         if key in defaults:
             _set_runtime_config("ui", key, defaults[key])
 
-    # 恢复默认值等价于「简洁」预设（与 classic 模板一致）：同步模板状态并
-    # 让 Step B 预设位在下一轮按新配置初始化。
+    # 恢复默认值等价于「简洁」预设（与 classic 模板一致）：同步模板状态。
+    # 预设卡片每轮直接读配置，无需额外的控件重建。
     _set_runtime_config("ui", "subtitle_template", "classic")
     st.session_state[localized_widget_key("subtitle_template")] = "classic"
-    st.session_state.pop(localized_widget_key("subtitle_preset_select"), None)
 
 
 @st.dialog(tr("Final Prompt Preview"), width="large")
@@ -7730,7 +7838,7 @@ def _current_packaging_template() -> str:
 
 
 def _packaging_option_label(template_id: str) -> str:
-    """包装下拉的选项文案：智能推荐 + 七套预设（带图标）。"""
+    """包装选项文案：智能推荐 + 七套预设（带图标）。"""
     if template_id == packaging_templates.PACKAGING_ID_AUTO:
         return tr("Packaging Auto")
     preset = packaging_templates.PACKAGING_TEMPLATES.get(template_id)
@@ -7739,44 +7847,41 @@ def _packaging_option_label(template_id: str) -> str:
     return f"{preset.icon} {tr(preset.name_key)}"
 
 
-def _apply_quick_packaging_choice() -> None:
-    """一键模式的包装下拉变化时落参；与精细模式共用同一份选择。"""
-    chosen = str(st.session_state.get("quick_packaging_select") or "").strip().lower()
-    if chosen:
-        _select_packaging_template(chosen)
-
-
 def _render_quick_packaging_picker() -> None:
-    """一键模式的「画面包装」选择行。
+    """一键模式的「画面包装」选择区。
 
     一键模式默认按内容智能匹配（用户零选择也能出片），但"能不能自己挑"
     是另一回事：这里把同一份包装选择开放出来，选了就覆盖自动匹配；选回
-    「智能推荐」则重新交还给内容分析。
-
-    精细模式用卡片画廊，但它的 widget key（``packaging_card_*``）是固定的，
-    两个面板同屏渲染会撞 key 直接崩页，所以这里用独立的下拉控件。
+    「智能推荐」则重新交还给内容分析。卡片呈现（与精细模式同一套预览），
+    但用独立的 widget key 前缀——两种模式面板同屏渲染，共用 key 会撞。
     """
     options = packaging_templates.packaging_option_ids()
     current = _current_packaging_template()
     if current not in options:
         current = packaging_templates.PACKAGING_ID_AUTO
-    # 保底同步：在精细模式画廊里换过包装后，这行下拉也要跟着走。
-    st.session_state["quick_packaging_select"] = current
-    # 展示文案必须在渲染期一次取好：format_func 回调会在脚本上下文之外被
-    # 测试框架/前端回放调用，回调里访问会话（tr）会抛异常退化成原始值。
-    labels = {
-        template_id: _packaging_option_label(template_id)
-        for template_id in options
-    }
-    st.selectbox(
-        tr("Packaging Section"),
-        options,
-        index=options.index(current),
-        format_func=labels.get,
-        key="quick_packaging_select",
-        on_change=_apply_quick_packaging_choice,
-        help=tr("Packaging Section Help"),
-    )
+    columns = st.columns(4, gap="small")
+    for index, template_id in enumerate(options):
+        with columns[index % 4]:
+            if template_id == packaging_templates.PACKAGING_ID_AUTO:
+                preview = _special_card_preview_html("✨", tr("Packaging Auto"))
+                name = tr("Packaging Auto")
+            else:
+                preset = packaging_templates.PACKAGING_TEMPLATES[template_id]
+                preview = _packaging_preview_html(preset)
+                name = tr(preset.name_key)
+            with st.container(border=True, key=f"quick_packaging_card_{template_id}"):
+                st.markdown(preview, unsafe_allow_html=True)
+                st.caption(("✅ " if template_id == current else "") + name)
+                st.button(
+                    tr("Style Card Selected")
+                    if template_id == current
+                    else tr("Style Card Use"),
+                    key=f"quick_packaging_use_{template_id}",
+                    type="primary" if template_id == current else "secondary",
+                    on_click=_select_packaging_template,
+                    args=(template_id,),
+                    use_container_width=True,
+                )
     if current != packaging_templates.PACKAGING_ID_AUTO:
         preset = packaging_templates.PACKAGING_TEMPLATES[current]
         st.caption(tr(preset.desc_key))
@@ -7843,6 +7948,96 @@ def _render_packaging_gallery():
             )
 
 
+def _subtitle_preview_html(template) -> str:
+    """字幕模板卡片预览：按模板真实参数渲染一条字幕示意（颜色/描边/底框/强调）。"""
+    params = template.params
+    fore = str(params.get("text_fore_color") or "#FFFFFF")
+    raw_background = params.get("text_background_color", False)
+    if isinstance(raw_background, str) and raw_background:
+        background = raw_background
+    elif raw_background:
+        background = "rgba(255,255,255,.92)"
+    else:
+        background = "transparent"
+    stroke_width = float(params.get("stroke_width") or 0)
+    stroke = str(params.get("stroke_color") or "#000000")
+    border = (
+        f"1.5px solid {stroke}"
+        if stroke_width > 0 and background == "transparent"
+        else "none"
+    )
+    radius = "999px" if params.get("rounded_subtitle_background") else "6px"
+    font_size = 14
+    highlight_color = str(params.get("subtitle_highlight_color") or "")
+    highlight_style = str(params.get("subtitle_highlight_style") or "")
+    # 窄卡片（半宽栏里三列）放不下长句，样字固定五个字，关键词「画面」带强调。
+    if highlight_color and highlight_style == "block":
+        sample = (
+            f'<span style="background:{highlight_color};color:'
+            f'{params.get("subtitle_keyword_color") or fore};padding:0 3px;'
+            f'border-radius:3px;">画面</span>会说话'
+        )
+    elif highlight_color and highlight_style == "marker":
+        sample = (
+            f'<span style="background:linear-gradient(transparent 55%,'
+            f"{highlight_color} 55%,{highlight_color} 90%,transparent 90%);"
+            f'">画面</span>会说话'
+        )
+    else:
+        sample = "画面会说话"
+    return (
+        f'<div style="background:linear-gradient(135deg,#3b4654,#1d2530);'
+        f"border-radius:10px;min-height:{_PREVIEW_FRAME_MIN_HEIGHT}px;"
+        f'display:flex;align-items:center;justify-content:center;padding:0 8px;">'
+        f'<span style="display:inline-flex;align-items:center;white-space:nowrap;'
+        f"font-size:{font_size}px;font-weight:700;color:{fore};"
+        f"background:{background};border:{border};border-radius:{radius};"
+        f'padding:3px 9px;">{sample}</span></div>'
+    )
+
+
+def _select_subtitle_preset_card(preset_id: str) -> None:
+    """字幕预设卡片回调：与旧预设下拉同一套落地逻辑。"""
+    if preset_id == "custom":
+        _set_runtime_config("ui", "subtitle_template", "custom")
+        st.session_state[localized_widget_key("subtitle_template")] = "custom"
+        return
+    if preset_id == "auto" or preset_id in output_templates.SUBTITLE_TEMPLATES:
+        _select_subtitle_template(preset_id)
+
+
+def _render_subtitle_preset_cards(disabled: bool) -> None:
+    """字幕样式预设卡片：每张卡用模板真实参数渲染字幕条，所见即所得。"""
+    current = _current_subtitle_preset()
+    columns = st.columns(3, gap="small")
+    for index, preset_id in enumerate(SUBTITLE_PRESET_OPTIONS):
+        with columns[index % 3]:
+            if preset_id == "auto":
+                preview = _special_card_preview_html("✨", tr("Subtitle Template Auto"))
+                name = tr("Subtitle Template Auto")
+            elif preset_id == "custom":
+                preview = _special_card_preview_html("🎛️", tr("Subtitle Preset Custom"))
+                name = tr("Subtitle Preset Custom")
+            else:
+                template = output_templates.get_subtitle_template(preset_id)
+                preview = _subtitle_preview_html(template)
+                name = tr(template.name_key)
+            with st.container(border=True, key=f"subtitle_preset_card_{preset_id}"):
+                st.markdown(preview, unsafe_allow_html=True)
+                st.caption(("✅ " if preset_id == current else "") + name)
+                st.button(
+                    tr("Style Card Selected")
+                    if preset_id == current
+                    else tr("Style Card Use"),
+                    key=f"subtitle_preset_use_{preset_id}",
+                    type="primary" if preset_id == current else "secondary",
+                    on_click=_select_subtitle_preset_card,
+                    args=(preset_id,),
+                    disabled=disabled,
+                    use_container_width=True,
+                )
+
+
 def _select_subtitle_template(template_id: str):
     """应用字幕模板：写会话/配置并立即同步字幕控件。"""
     widget_key = localized_widget_key("subtitle_template")
@@ -7850,9 +8045,7 @@ def _select_subtitle_template(template_id: str):
     _set_runtime_config("ui", "subtitle_template", template_id)
     if template_id != "auto":
         _apply_subtitle_template()
-    # 预设下拉与模板状态共享同一份 ui.subtitle_template；切换后让预设位
-    # 重新按配置初始化，避免显示上一轮的旧选项。
-    st.session_state.pop(localized_widget_key("subtitle_preset_select"), None)
+    # 预设卡片每轮直接读 ui.subtitle_template 配置，切换后立即正确高亮。
 
 
 def _select_cover_title_style(style_id: str):
@@ -8975,39 +9168,179 @@ def _render_script_settings(panel, params):
             _render_step_nav(1)
 
 
-def _render_local_material_selectors():
-    """本地素材选择器：素材库多选 + 上传。Step B 内部共用，key 只渲染一次。"""
-    indexed_assets = _available_creation_assets()
-    labels_by_id = {
-        asset.id: " · ".join(
-            item
-            for item in (
-                asset.name,
-                "/".join(asset.tags[:3]),
-                asset.id[:6],
-            )
-            if item
+def _toggle_local_asset_selection(asset_id: str) -> None:
+    """点素材卡片回调：切换该素材的选中状态。"""
+    selected = list(st.session_state.get("selected_local_asset_ids", []))
+    if asset_id in selected:
+        selected.remove(asset_id)
+    else:
+        selected.append(asset_id)
+    st.session_state["selected_local_asset_ids"] = selected
+
+
+def _clear_selected_local_assets() -> None:
+    """「清空已选」回调：一次撤掉全部选中素材。"""
+    st.session_state["selected_local_asset_ids"] = []
+
+
+def _open_material_preview_dialog(asset_id: str) -> None:
+    st.session_state["material_preview_target_id"] = asset_id
+    st.session_state["material_preview_dialog_open"] = True
+
+
+def _dismiss_material_preview_dialog() -> None:
+    st.session_state["material_preview_dialog_open"] = False
+    st.session_state["material_preview_target_id"] = ""
+
+
+def _material_pick_cover_html(
+    asset, image_data_uri: str, selected: bool
+) -> str:
+    """素材点选卡封面：真实画面优先 + 类型胶囊 + 选中角标。"""
+    kind_word = tr("Scope Video") if asset.kind == "video" else tr("Scope Image")
+    has_picture = bool(image_data_uri) and asset.is_available
+    cover = _media_cover_html(
+        color_index=_cover_color_index(asset.id),
+        image_data_uri=image_data_uri if has_picture else "",
+        word=kind_word,
+        chip=kind_word if has_picture else "",
+        play_overlay=asset.kind == "video" and has_picture,
+    )
+    check = '<span class="inzir-pick-check">✓</span>' if selected else ""
+    state_class = "inzir-pick-on" if selected else "inzir-pick-off"
+    return f'<div class="inzir-pick-state {state_class}">{check}{cover}</div>'
+
+
+def _render_material_pick_card(asset) -> None:
+    """素材点选卡：封面点任意位置即选中/取消，选中态整卡高亮。"""
+    selected_ids = st.session_state.get("selected_local_asset_ids", [])
+    selected = asset.id in selected_ids
+    with st.container(border=True, key=f"material_pick_{asset.id}"):
+        st.markdown(
+            _material_pick_cover_html(
+                asset,
+                _media_cover_data_uri(asset.file_path, asset.id),
+                selected,
+            ),
+            unsafe_allow_html=True,
         )
-        for asset in indexed_assets
-    }
-    ids_by_label = {label: asset_id for asset_id, label in labels_by_id.items()}
+        # 透明按钮盖在封面上（同作品卡片的 CSS 定位手法）：点封面即切换选中。
+        st.button(
+            " ",
+            key=f"material_pick_hit_{asset.id}",
+            on_click=_toggle_local_asset_selection,
+            args=(asset.id,),
+            disabled=not asset.is_available,
+        )
+        st.markdown(
+            f'<div class="inzir-pick-name">{asset.name}</div>',
+            unsafe_allow_html=True,
+        )
+        meta_bits = [str(tag) for tag in asset.tags[:3] if tag]
+        if meta_bits:
+            st.caption(" · ".join(meta_bits))
+        action_cols = st.columns([1.6, 1])
+        with action_cols[0]:
+            st.button(
+                tr("Style Card Selected") if selected else tr("Style Card Use"),
+                key=f"material_pick_toggle_{asset.id}",
+                type="primary" if selected else "secondary",
+                on_click=_toggle_local_asset_selection,
+                args=(asset.id,),
+                disabled=not asset.is_available,
+                use_container_width=True,
+            )
+        with action_cols[1]:
+            if st.button(
+                tr("Material Preview"),
+                key=f"material_preview_open_{asset.id}",
+                disabled=not asset.is_available,
+                help=tr("Material Preview Help"),
+                use_container_width=True,
+            ):
+                _open_material_preview_dialog(asset.id)
+                st.rerun(scope="app")
+
+
+def _render_material_empty_state() -> None:
+    """素材库空状态：告诉用户素材从哪来、选中后会发生什么。"""
+    st.markdown(
+        f'<div class="inzir-empty">'
+        f'<div class="inzir-empty-icon">🎞️</div>'
+        f'<div class="inzir-empty-title">{tr("Materials Library Empty")}</div>'
+        f'<div class="inzir-empty-hint">{tr("Materials Library Empty Hint")}</div>'
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _render_local_material_selectors():
+    """本地素材选择器：封面卡片网格点选 + 上传。Step B 内部共用。
+
+    旧版是纯文件名 multiselect，用户凭名字猜画面；这里改成封面卡片，
+    真实首帧/缩略图一眼识别，点卡片即选中，选中整卡高亮。
+    """
+    indexed_assets = _available_creation_assets()
+    # 会话里可能残留已删除/已下架的素材 ID，先过滤一遍再回写。
     valid_selected_ids = [
         asset_id
         for asset_id in st.session_state.get("selected_local_asset_ids", [])
-        if asset_id in labels_by_id
+        if asset_id in {asset.id for asset in indexed_assets}
     ]
-    selected_asset_labels = st.multiselect(
-        tr("Select Saved Materials"),
-        options=list(ids_by_label),
-        default=[labels_by_id[asset_id] for asset_id in valid_selected_ids],
-        help=tr("Select Saved Materials Help"),
-        key="local_library_asset_selector",
-    )
-    st.session_state["selected_local_asset_ids"] = [
-        ids_by_label[label] for label in selected_asset_labels
-    ]
+    st.session_state["selected_local_asset_ids"] = valid_selected_ids
+
     if not indexed_assets:
-        st.caption(tr("No Saved Materials"))
+        _render_material_empty_state()
+    else:
+        # 类型筛选：素材多起来之后，按视频/图片收窄点选范围。
+        filter_labels = {
+            "all": tr("All Material Types"),
+            "video": tr("Video Materials"),
+            "image": tr("Image Materials"),
+        }
+        pick_filter = st.radio(
+            tr("Material Type"),
+            options=list(filter_labels),
+            format_func=filter_labels.get,
+            key="material_pick_filter",
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+        filtered_assets = [
+            asset
+            for asset in indexed_assets
+            if pick_filter == "all" or asset.kind == pick_filter
+        ]
+        selected_count = len(valid_selected_ids)
+        count_row = st.columns([3, 1])
+        with count_row[0]:
+            st.caption(
+                tr("Selected Materials Count").format(count=selected_count)
+                if selected_count
+                else tr("Select Saved Materials Help")
+            )
+        with count_row[1]:
+            if selected_count:
+                st.button(
+                    tr("Clear Selected Materials"),
+                    key="material_pick_clear",
+                    on_click=_clear_selected_local_assets,
+                )
+        if not filtered_assets:
+            st.caption(tr("No Matching Materials"))
+        else:
+            # 首次渲染会逐个生成封面缩略图（ffmpeg 取首帧），给个加载反馈。
+            with st.spinner(tr("Materials Preparing")):
+                card_rows = [
+                    filtered_assets[index : index + 4]
+                    for index in range(0, len(filtered_assets), 4)
+                ]
+                for row in card_rows:
+                    columns = st.columns(4, gap="small")
+                    for column, asset in zip(columns, row):
+                        with column:
+                            _render_material_pick_card(asset)
+
     # Streamlit 的文件类型校验对扩展名大小写敏感，这里同时放行大小写两种形式。
     local_file_types = sorted(
         extension.removeprefix(".") for extension in LOCAL_MATERIAL_EXTENSIONS
@@ -9018,6 +9351,35 @@ def _render_local_material_selectors():
         accept_multiple_files=True,
         key="local_video_materials_uploader",
     )
+
+
+@st.dialog(tr("Preview Work"), width="large", on_dismiss=_dismiss_material_preview_dialog)
+def _render_material_preview_dialog():
+    """素材预览弹窗：点素材卡片的「预览」打开，视频/图片原比例播放。"""
+    asset_id = str(st.session_state.get("material_preview_target_id") or "")
+    asset = next(
+        (item for item in _available_creation_assets() if item.id == asset_id),
+        None,
+    )
+    if asset is None:
+        st.warning(tr("Material File Missing"))
+        return
+    status = _media_file_status(asset.file_path)
+    if status == "missing":
+        st.warning(tr("Material File Missing"))
+        return
+    if status == "unreadable":
+        st.warning(tr("Media File Unreadable"))
+        st.caption(tr("Media File Permission Hint"))
+        return
+    st.markdown(f'<div class="inzir-card-title">{asset.name}</div>', unsafe_allow_html=True)
+    try:
+        if asset.kind == "image":
+            st.image(asset.file_path)
+        else:
+            st.video(asset.file_path)
+    except Exception:
+        st.warning(tr("Media File Unreadable"))
 
 
 def _material_pickup_choice_on_change():
@@ -11980,18 +12342,6 @@ SUBTITLE_PRESET_OPTIONS = (
 )
 
 
-def _subtitle_preset_labels() -> dict:
-    """预设位展示文案在渲染期一次取好，避免 format_func 回调访问会话。"""
-    return {
-        "auto": tr("Subtitle Template Auto"),
-        "classic": tr("Subtitle Template Classic"),
-        "viral_seeding": tr("Subtitle Template Viral Seeding"),
-        "hot_quote": tr("Subtitle Template Hot Quote"),
-        "white_outline": tr("Subtitle Template White Outline"),
-        "custom": tr("Subtitle Preset Custom"),
-    }
-
-
 def _current_subtitle_preset() -> str:
     """把持久化的模板 ID 映射到预设位的当前选项。
 
@@ -12002,17 +12352,6 @@ def _current_subtitle_preset() -> str:
     if saved in SUBTITLE_PRESET_OPTIONS:
         return saved
     return "custom"
-
-
-def _on_subtitle_preset_changed():
-    """预设位切换回调：应用模板或进入自定义模式。"""
-    preset = st.session_state.get(localized_widget_key("subtitle_preset_select"))
-    if preset == "custom":
-        _set_runtime_config("ui", "subtitle_template", "custom")
-        st.session_state[localized_widget_key("subtitle_template")] = "custom"
-        return
-    if preset == "auto" or preset in output_templates.SUBTITLE_TEMPLATES:
-        _select_subtitle_template(preset)
 
 
 def _render_subtitle_settings(panel, params):
@@ -12038,38 +12377,21 @@ def _render_subtitle_settings(panel, params):
             _set_runtime_config("ui", "subtitle_enabled", params.subtitle_enabled)
             subtitle_settings_disabled = not params.subtitle_enabled
 
-            # 决策点 2：样式预设。选预设即应用整套样式；「自定义」保留
-            # 折叠区里的当前设置，生成时不会被模板覆盖。
-            preset_labels = _subtitle_preset_labels()
-            selected_preset = stable_selectbox(
-                tr("Subtitle Style Preset"),
-                options=list(SUBTITLE_PRESET_OPTIONS),
-                default_value=_current_subtitle_preset(),
-                key="subtitle_preset_select",
-                format_func=lambda value: preset_labels.get(value, value),
-                on_change=_on_subtitle_preset_changed,
-                disabled=subtitle_settings_disabled,
-            )
-            if selected_preset == "custom":
+            # 决策点 2：样式预设。卡片化（剪映式）：每张卡用模板真实参数
+            # 渲染字幕条预览，看卡即知出片效果；「自定义」保留折叠区里的
+            # 当前设置，生成时不会被模板覆盖。
+            _render_subtitle_preset_cards(disabled=subtitle_settings_disabled)
+            if _current_subtitle_preset() == "custom":
                 st.caption(tr("Subtitle Preset Custom Hint"))
 
             with st.expander(tr("Custom Subtitle Settings"), expanded=False):
-                font_names = get_all_fonts()
-                saved_font_name = config.ui.get(
-                    "font_name", DEFAULT_SUBTITLE_SETTINGS["font_name"]
+                # 字体选择：卡片用真实字体渲染样字（剪映式所见即所得），
+                # 替代凭文件名想象的旧下拉。稳定键仍是 font_name_select。
+                params.font_name = _render_font_picker(
+                    disabled=subtitle_settings_disabled
                 )
-                saved_font_name_index = 0
-                if saved_font_name in font_names:
-                    saved_font_name_index = font_names.index(saved_font_name)
-                params.font_name = stable_selectbox(
-                    tr("Font"),
-                    options=font_names,
-                    default_value=font_names[saved_font_name_index] if font_names else "",
-                    key="font_name_select",
-                    format_func=_make_font_display_format_func(),
-                    disabled=subtitle_settings_disabled,
-                )
-                _set_runtime_config("ui", "font_name", params.font_name)
+                if params.font_name:
+                    _set_runtime_config("ui", "font_name", params.font_name)
 
                 subtitle_positions = [
                     (tr("Top"), "top"),
@@ -13549,6 +13871,9 @@ def _render_application():
 
     if st.session_state.get("work_preview_dialog_open", False):
         _render_work_preview_dialog()
+
+    if st.session_state.get("material_preview_dialog_open", False):
+        _render_material_preview_dialog()
 
     if st.session_state.get("settings_dialog_open", False):
         _render_settings_dialog()

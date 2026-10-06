@@ -272,10 +272,8 @@ def test_output_templates_apply_subtitle_and_voice_settings():
         app.run()
         assert [str(item.value) for item in app.exception] == []
 
-        # R2 后字幕预设下拉是模板状态的唯一入口（第三步卡片已移除）。
-        _widget_by_key(app.selectbox, "subtitle_preset_select").set_value(
-            "viral_seeding"
-        ).run()
+        # 字幕预设已卡片化：点「使用这个」即应用整套模板。
+        _widget_by_key(app.button, "subtitle_preset_use_viral_seeding").click().run()
         assert [str(item.value) for item in app.exception] == []
         assert _widget_by_key(app.slider, "font_size_slider").value == 54
         assert (

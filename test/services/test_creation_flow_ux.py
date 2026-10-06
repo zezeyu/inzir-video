@@ -202,9 +202,9 @@ def test_step4_keywords_translation_skipped_for_non_chinese_ui():
 
 
 def test_step3_subtitle_card_selection_applies_template():
-    """切换 Step B 字幕预设：会话/配置写入模板 ID，并应用到字幕控件。
+    """切换 Step B 字幕预设卡片：会话/配置写入模板 ID，并应用到字幕控件。
 
-    R2 后第三步字幕卡片移除，预设下拉是模板状态的唯一入口。
+    预设位已从下拉卡片化：点「使用这个」即应用整套模板。
     """
     test_ui_config = dict(config.ui, language="en")
 
@@ -214,18 +214,15 @@ def test_step3_subtitle_card_selection_applies_template():
         patch.object(config, "try_save_config", return_value=True),
     ):
         app = _new_create_app()
-        _widget_by_key(app.selectbox, "subtitle_preset_select").set_value(
-            "viral_seeding"
-        ).run()
+        _widget_by_key(app.button, "subtitle_preset_use_viral_seeding").click().run()
 
         assert (
             app.session_state["subtitle_template_en"] == "viral_seeding"
         )
         assert test_ui_config["subtitle_template"] == "viral_seeding"
-        # 模板参数同步进字幕字体控件。
+        # 模板参数同步进字幕字体状态（字体选择已卡片化，走稳定键）。
         assert (
-            _widget_by_key(app.selectbox, "font_name_select").value
-            == "MicrosoftYaHeiBold.ttc"
+            app.session_state["font_name_select_en"] == "MicrosoftYaHeiBold.ttc"
         )
 
 
@@ -289,8 +286,26 @@ def test_apply_package_respects_cover_title_lock():
 # ---------------------------------------------------------------------------
 
 
+def _local_material_picker_visible(app) -> bool:
+    """本地素材选择器是否在前台渲染。
+
+    选择器已卡片化：素材库有货时渲染类型筛选与点选卡片；空库渲染空
+    状态卡片。AppTest 不暴露 file_uploader，用这两类元素作为存在标志。
+    """
+    has_cards = any(
+        str(item.key).startswith("material_pick_toggle_") for item in app.button
+    )
+    has_filter = any(
+        str(item.key).startswith("material_pick_filter") for item in app.radio
+    )
+    has_empty_state = any(
+        "Your material library is empty" in str(item.value) for item in app.markdown
+    )
+    return has_cards or has_filter or has_empty_state
+
+
 def test_material_pickup_section_switches_video_source():
-    """选“用我的素材”切到 local 并显示上传控件；切回自动恢复原来源。"""
+    """选“用我的素材”切到 local 并显示素材选择器；切回自动恢复原来源。"""
     test_ui_config = dict(config.ui, language="en")
     test_app_config = _local_llm_config()
 
@@ -301,31 +316,24 @@ def test_material_pickup_section_switches_video_source():
     ):
         app = _new_create_app()
 
-        # 默认自动配素材：不渲染素材库选择器（AppTest 不暴露 file_uploader，
-        # 用素材库 multiselect 作为本地选择器的存在性标志）。
+        # 默认自动配素材：不渲染素材库选择器。
         pickup = _widget_by_key(app.radio, "material_pickup_choice")
         assert pickup.value == "auto"
-        assert not any(
-            item.key == "local_library_asset_selector" for item in app.multiselect
-        )
+        assert not _local_material_picker_visible(app)
 
-        # 切到“用我的素材”：来源切 local，素材库/上传控件出现。
+        # 切到“用我的素材”：来源切 local，素材选择器出现。
         pickup.set_value("local").run()
         assert test_app_config["video_source"] == "local"
-        assert any(
-            item.key == "local_library_asset_selector" for item in app.multiselect
-        )
+        assert _local_material_picker_visible(app)
 
         # 切回“自动配素材”：恢复上次的非本地来源（pexels）。
         _widget_by_key(app.radio, "material_pickup_choice").set_value("auto").run()
         assert test_app_config["video_source"] == "pexels"
-        assert not any(
-            item.key == "local_library_asset_selector" for item in app.multiselect
-        )
+        assert not _local_material_picker_visible(app)
 
 
-def test_font_selectbox_shows_chinese_names_in_zh_ui():
-    """zh 界面字体下拉显示中文友好名，而非英文字体文件名。"""
+def test_font_picker_cards_show_chinese_names_in_zh_ui():
+    """zh 界面字体选择卡片：显示中文友好名（卡片化替代旧下拉）。"""
     test_ui_config = dict(config.ui, language="zh")
 
     with (
@@ -334,5 +342,40 @@ def test_font_selectbox_shows_chinese_names_in_zh_ui():
         patch.object(config, "try_save_config", return_value=True),
     ):
         app = _new_create_app(language="zh")
-        font_select = _widget_by_key(app.selectbox, "font_name_select")
-        assert any("微软雅黑" in str(option) for option in font_select.options)
+        font_buttons = [
+            item
+            for item in app.button
+            if str(item.key).startswith("font_card_use_")
+        ]
+        assert font_buttons
+        assert any("微软雅黑" in str(item.label) for item in font_buttons)
+
+
+def test_material_pick_card_click_updates_selection():
+    """素材库有货时：点卡片按钮会把该素材写进 selected_local_asset_ids。"""
+    test_ui_config = dict(config.ui, language="en")
+
+    with (
+        patch.object(config, "app", _local_llm_config()),
+        patch.object(config, "ui", test_ui_config),
+        patch.object(config, "try_save_config", return_value=True),
+    ):
+        app = _new_create_app()
+        _widget_by_key(app.radio, "material_pickup_choice").set_value("local").run()
+
+        pick_buttons = [
+            item
+            for item in app.button
+            if str(item.key).startswith("material_pick_toggle_")
+        ]
+        if not pick_buttons:
+            # 空素材库环境：只验证空状态卡片渲染（选择器本身已由上一条覆盖）。
+            assert _local_material_picker_visible(app)
+            return
+        target = pick_buttons[0]
+        asset_id = str(target.key).removeprefix("material_pick_toggle_")
+        target.click().run()
+        assert asset_id in app.session_state["selected_local_asset_ids"]
+        # 再点一次取消选中。
+        _widget_by_key(app.button, target.key).click().run()
+        assert asset_id not in app.session_state["selected_local_asset_ids"]
