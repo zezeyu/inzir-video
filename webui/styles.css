@@ -1547,18 +1547,16 @@ div[class*="st-key-packaging_card_"] button {
     top: -16vw;
     left: -10vw;
     background: radial-gradient(circle, rgba(37, 99, 235, .55), rgba(37, 99, 235, 0) 68%);
-    animation: inzir-aurora-breathe 6.5s ease-in-out infinite alternate;
 }
 .inzir-loading-aurora::after {
     right: -12vw;
     bottom: -20vw;
     background: radial-gradient(circle, rgba(88, 166, 255, .5), rgba(88, 166, 255, 0) 68%);
-    animation: inzir-aurora-breathe 8.5s ease-in-out infinite alternate-reverse;
 }
-@keyframes inzir-aurora-breathe {
-    from { opacity: .16; }
-    to { opacity: .42; }
-}
+/* 2026-10-06 用户截图圈定：闪的就是光晕本体。呼吸动画虽只动 opacity，
+   但 54vw 图层在 WKWebView 里每帧都参与合成，ffmpeg 吃满 CPU 时图块
+   内存吃紧、大图层被丢弃重铺，表现为光晕区域一闪一闪。遮罩体系内
+   从此禁止任何持续动画——光晕保持静态，柔和氛围不受影响。 */
 
 /* 玻璃面板：不描硬边，用白玻璃 + 大投影浮在幕布上。
    注意：面板内禁止写 backdrop-filter（WKWebView 下逐帧重采样会闪屏，
