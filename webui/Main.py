@@ -83,6 +83,7 @@ from app.services import (
     muapi,
     ofox,
     subtitle,
+    trending,
     video,
     volcengine_seedance,
     voice,
@@ -8742,6 +8743,10 @@ def _switch_quick_card_to_fine_mode(subject: str) -> None:
     text = str(subject or "").strip()
     if text:
         st.session_state["video_subject"] = text
+    # 一键追爆款带来的文案同步带进精细模式：Step A 文案区直接就位。
+    prefill_script = _current_quick_prefill_script()
+    if prefill_script:
+        st.session_state["video_script"] = prefill_script
     st.session_state["create_step"] = 1
     st.session_state[localized_widget_key(CREATE_MODE_TAB_KEY)] = CREATE_MODE_FINE
 
@@ -8993,6 +8998,29 @@ def _render_quick_create_card():
             label_visibility="collapsed",
         ).strip()
 
+        # 一键追爆款带来的精修文案：文案已就绪，出片不再另写；可就地微调，
+        # 也可以整条丢掉回到「AI 按主题现写」的默认路径。
+        prefill_script = _current_quick_prefill_script()
+        if prefill_script:
+            with st.container(border=True):
+                st.caption(tr("Trending Prefill Notice"))
+                st.text_area(
+                    tr("Trending Draft Title"),
+                    key=QUICK_PREFILL_SCRIPT_EDITOR_KEY,
+                    height=140,
+                    label_visibility="collapsed",
+                )
+                if st.button(
+                    tr("Trending Prefill Clear"),
+                    key="quick_prefill_clear_button",
+                    icon=":material/refresh:",
+                    use_container_width=True,
+                ):
+                    st.session_state.pop(QUICK_PREFILL_SCRIPT_KEY, None)
+                    st.session_state.pop(QUICK_PREFILL_SCRIPT_EDITOR_KEY, None)
+                    st.rerun(scope="app")
+                    return
+
         # 一键追爆款：贴一条同行爆款文案，AI 学它的钩子和节奏写、内容换成
         # 这家店的。默认收起，不用的人完全感知不到。
         with st.expander(
@@ -9105,13 +9133,19 @@ def _render_quick_create_card():
             )
 
         if generate_clicked:
-            if not subject:
+            # 追爆款路径下文案已就绪：主题可为空，任务标题退回文案首句。
+            prefill_script = _current_quick_prefill_script()
+            if not subject and not prefill_script:
                 st.warning(tr("Quick Create Empty"))
                 return
             if not decision["video_source"]:
                 st.error(tr("Quick Create No Source Available"))
                 return
-            task_id, blockers = _submit_quick_generation(subject, decision)
+            task_id, blockers = _submit_quick_generation(
+                subject or prefill_script[:24],
+                decision,
+                script=prefill_script,
+            )
             if blockers:
                 for blocker in blockers:
                     st.error(blocker)
@@ -13520,6 +13554,15 @@ def _render_sidebar_nav():
             args=("create",),
         )
         st.button(
+            tr("Nav Trending"),
+            key="nav_trending_button",
+            type="primary" if current_page == "trending" else "secondary",
+            icon=":material/local_fire_department:",
+            use_container_width=True,
+            on_click=_goto_page,
+            args=("trending",),
+        )
+        st.button(
             tr("Works Library"),
             key="open_works_library_button",
             type="primary" if current_page == "works" else "secondary",
@@ -13564,6 +13607,256 @@ def _render_sidebar_nav():
 
         st.write("")
         st.caption(tr("Sidebar Plan Hint"))
+
+
+# ---------------------------------------------------------------------------
+# 一键追爆款（独立页）：AI 找同行爆款 → 卡片挑选 → AI 改写 → 精修确认
+# → 带着文案进入做视频四步流程（选素材 → 文案已就绪 → 选模板 → 出片）。
+# ---------------------------------------------------------------------------
+TRENDING_KEYWORD_KEY = "trending_keyword_input"
+TRENDING_POSTS_KEY = "trending_posts"
+TRENDING_SELECTED_IDS_KEY = "trending_selected_ids"
+TRENDING_DRAFT_KEY = "trending_draft"
+TRENDING_DRAFT_EDITOR_KEY = "trending_draft_editor"
+# 一键追爆款 → 做视频页的文案交接：存在即「文案已就绪」，出片不再另写。
+QUICK_PREFILL_SCRIPT_KEY = "quick_prefill_script"
+QUICK_PREFILL_SCRIPT_EDITOR_KEY = "quick_prefill_script_editor"
+
+
+def _trending_business_context() -> str:
+    """把当前商家档案拼成改写提示词用的「我这家店」上下文。"""
+    profile = _selected_merchant_profile()
+    if profile is None:
+        return ""
+    parts = []
+    if profile.industry:
+        parts.append(f"行业：{profile.industry}")
+    if profile.city:
+        parts.append(f"城市：{profile.city}")
+    if profile.main_business:
+        parts.append(f"主营：{profile.main_business}")
+    if profile.target_customer:
+        parts.append(f"客群：{profile.target_customer}")
+    if profile.selling_points:
+        parts.append("卖点：" + "、".join(profile.selling_points[:6]))
+    if profile.brand_tone:
+        parts.append(f"语气：{profile.brand_tone}")
+    if profile.default_cta:
+        parts.append(f"行动召唤：{profile.default_cta}")
+    return "\n".join(part for part in parts if part)
+
+
+def _trending_default_keyword() -> str:
+    """关键词默认值：优先取商家档案的行业/主营，没档案留空。"""
+    profile = _selected_merchant_profile()
+    if profile is None:
+        return ""
+    return profile.industry or profile.main_business or ""
+
+
+def _toggle_trending_post_selection(post_id: str) -> None:
+    """卡片点选回调：切换该条爆款的选中状态。"""
+    selected = list(st.session_state.get(TRENDING_SELECTED_IDS_KEY, []))
+    if post_id in selected:
+        selected.remove(post_id)
+    else:
+        selected.append(post_id)
+    st.session_state[TRENDING_SELECTED_IDS_KEY] = selected
+
+
+def _render_trending_post_card(post: dict, is_selected: bool) -> None:
+    """单张爆款参照卡：标题 + 平台/钩子标签 + 文案全文 + 为什么火 + 挑选。"""
+    with st.container(border=True):
+        st.markdown(f"**{post['title']}**")
+        chip_bits = [
+            str(post.get("platform") or "").strip(),
+            str(post.get("hook") or "").strip(),
+        ]
+        chips = "".join(
+            f'<span class="inzir-quick-tag">{bit}</span>'
+            for bit in chip_bits
+            if bit
+        )
+        if chips:
+            st.markdown(
+                f'<div class="inzir-quick-decision">{chips}</div>',
+                unsafe_allow_html=True,
+            )
+        # 文案全文直接展示：用户挑的就是文案本身，不能只给标题。
+        st.write(post["content"])
+        reason = str(post.get("reason") or "").strip()
+        if reason:
+            st.caption(reason)
+        st.button(
+            tr("Trending Card Selected") if is_selected else tr("Trending Card Select"),
+            key=f"trending_pick_{post['id']}",
+            type="primary" if is_selected else "secondary",
+            use_container_width=True,
+            on_click=_toggle_trending_post_selection,
+            args=(post["id"],),
+        )
+
+
+def _handoff_trending_to_create(script: str, keyword: str) -> None:
+    """把精修确认的文案带进做视频页：文案已就绪，素材/模板照常可选。
+
+    同时种好快速通道与精细通道两侧的会话值——用户无论点「一键剪辑」还是
+    「精细剪辑」，文案都在位，不需要再生成一遍。
+    """
+    text = str(script or "").strip()
+    if not text:
+        return
+    st.session_state[QUICK_PREFILL_SCRIPT_KEY] = text
+    st.session_state[QUICK_PREFILL_SCRIPT_EDITOR_KEY] = text
+    st.session_state["video_script"] = text
+    subject = str(keyword or "").strip() or text[:24]
+    st.session_state["quick_create_subject"] = subject
+    st.session_state["video_subject"] = subject
+    _goto_page("create")
+
+
+def _current_quick_prefill_script() -> str:
+    """四步流程「文案已就绪」的当前值：一键追爆款带来的精修文案。"""
+    if not str(st.session_state.get(QUICK_PREFILL_SCRIPT_KEY) or "").strip():
+        return ""
+    return str(
+        st.session_state.get(QUICK_PREFILL_SCRIPT_EDITOR_KEY) or ""
+    ).strip()
+
+
+def _render_trending_page() -> None:
+    """一键追爆款页：找参照 → 挑卡片 → AI 改写 → 精修 → 去生成视频。"""
+    st.markdown(
+        f'<div class="inzir-page-head"><h1>{tr("Trending Page Title")}</h1>'
+        f'<p>{tr("Trending Page Sub")}</p></div>',
+        unsafe_allow_html=True,
+    )
+    st.write("")
+
+    if TRENDING_KEYWORD_KEY not in st.session_state:
+        st.session_state[TRENDING_KEYWORD_KEY] = _trending_default_keyword()
+    keyword = st.text_input(
+        tr("Trending Keyword Label"),
+        placeholder=tr("Trending Keyword Placeholder"),
+        key=TRENDING_KEYWORD_KEY,
+    ).strip()
+    st.caption(tr("Trending Keyword Help"))
+    fetch_clicked = st.button(
+        tr("Trending Fetch Button"),
+        key="trending_fetch_button",
+        type="primary",
+        icon=":material/local_fire_department:",
+        use_container_width=True,
+    )
+    if fetch_clicked:
+        if not keyword:
+            st.warning(tr("Trending Fetch Empty"))
+            return
+        with st.spinner(tr("Trending Fetching")):
+            posts = trending.fetch_trending_posts(
+                keyword=keyword,
+                business_context=_trending_business_context(),
+                language=str(st.session_state.get("video_language") or ""),
+            )
+        if not posts:
+            st.error(tr("Trending Fetch Failed"))
+            return
+        # 新一批参照到手：清掉旧挑选与旧草稿，避免跨批次串状态。
+        st.session_state[TRENDING_POSTS_KEY] = posts
+        st.session_state[TRENDING_SELECTED_IDS_KEY] = []
+        st.session_state.pop(TRENDING_DRAFT_KEY, None)
+        st.session_state.pop(TRENDING_DRAFT_EDITOR_KEY, None)
+
+    posts = st.session_state.get(TRENDING_POSTS_KEY) or []
+    if not posts:
+        return
+
+    # ---- 卡片区：文案全文展示，挑中意的（可多选） ----
+    st.caption(tr("Trending Source Hint"))
+    selected_ids = list(st.session_state.get(TRENDING_SELECTED_IDS_KEY, []))
+    card_cols = st.columns(2, gap="medium")
+    for index, post in enumerate(posts):
+        with card_cols[index % 2]:
+            _render_trending_post_card(post, post["id"] in selected_ids)
+
+    selected_posts = [post for post in posts if post["id"] in selected_ids]
+    if selected_posts:
+        st.markdown(
+            f'<div class="inzir-quick-step-title">'
+            f'{tr("Trending Selected Count").format(count=len(selected_posts))}'
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+    # ---- AI 改写：挑中的参照 → 这家店自己的文案 ----
+    if st.button(
+        tr("Trending Rewrite Button"),
+        key="trending_rewrite_button",
+        type="primary",
+        icon=":material/auto_fix_high:",
+        use_container_width=True,
+        disabled=not selected_posts,
+    ):
+        with st.spinner(tr("Trending Rewriting")):
+            draft = trending.rewrite_trending_posts(
+                posts=selected_posts,
+                keyword=keyword,
+                business_context=_trending_business_context(),
+                language=str(st.session_state.get("video_language") or ""),
+            )
+        if draft:
+            st.session_state[TRENDING_DRAFT_KEY] = draft
+            st.session_state[TRENDING_DRAFT_EDITOR_KEY] = draft
+            st.toast(tr("Trending Rewrite Button"), icon=":material/auto_fix_high:")
+        else:
+            st.error(tr("Trending Rewrite Failed"))
+
+    # ---- 精修确认：文案可直接改，确认后带着它进入做视频流程 ----
+    draft = str(st.session_state.get(TRENDING_DRAFT_KEY) or "").strip()
+    if not draft:
+        return
+    st.markdown(
+        f'<div class="inzir-quick-step-title">'
+        f'{tr("Trending Draft Title")}'
+        f'<span class="inzir-quick-step-hint">'
+        f'{tr("Trending Draft Help")}</span></div>',
+        unsafe_allow_html=True,
+    )
+    st.text_area(
+        tr("Trending Draft Title"),
+        key=TRENDING_DRAFT_EDITOR_KEY,
+        height=160,
+        label_visibility="collapsed",
+    )
+    action_cols = st.columns([3, 1])
+    with action_cols[0]:
+        go_clicked = st.button(
+            tr("Trending Go Create"),
+            key="trending_go_create_button",
+            type="primary",
+            icon=":material/movie:",
+            use_container_width=True,
+        )
+    with action_cols[1]:
+        if st.button(
+            tr("Trending Rewrite Again"),
+            key="trending_rewrite_again_button",
+            use_container_width=True,
+        ):
+            # 换一版：清掉草稿退回挑选区，重挑或直接再改写都行。
+            st.session_state.pop(TRENDING_DRAFT_KEY, None)
+            st.session_state.pop(TRENDING_DRAFT_EDITOR_KEY, None)
+            st.rerun(scope="app")
+            return
+    if go_clicked:
+        final_script = str(
+            st.session_state.get(TRENDING_DRAFT_EDITOR_KEY) or draft
+        ).strip()
+        if not final_script:
+            st.warning(tr("Trending Draft Empty"))
+            return
+        _handoff_trending_to_create(final_script, keyword)
+        st.rerun(scope="app")
 
 
 def _home_page_greeting():
@@ -14176,6 +14469,11 @@ def _render_application():
 
     if current_page == "materials":
         _render_material_center_page()
+        _save_runtime_config()
+        return
+
+    if current_page == "trending":
+        _render_trending_page()
         _save_runtime_config()
         return
 

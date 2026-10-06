@@ -40,6 +40,7 @@
 | 2026-10-06 | **智能包装规格化模板前两套**：①「干净大方」（`clean_news`）——思源黑体白字+低透明度细描边、底部安全区字幕（距底 10%）、0.4s/0.3s 缓入缓出、顶部大标题（正文 1.6 倍字号+75% 黑柔影+±1.2% 微呼吸）；②「快剪同款」（`beat_story`）——对照参考片《全屋定制》像素级反推：**宋体**（思源宋体，参考片实为衬线体）白字细黑边字幕挂 79% 高度、全片同字号、硬切无转场 2s/镜、开头 5.5s 大标题后让位字幕。配套：新增 `fade` 字幕动画与 `plain` 无底板标题渲染路径（`_plain_title_overlay_clip`，带 86% 画宽兜底防标题溢出）、历史「字幕分级」改为 `subtitle_emphasis_grading` 显式开关（None=旧行为，两新模板关闭）、思源黑体/宋体 4 个 OFL 字体入库、i18n 13 语言补键、画廊顺序新模板置顶。实机渲染冒烟通过（抽帧核对落位/样式/字号统一） | ✅ 已完成 |
 | 2026-10-06 | **素材/模板选择界面卡片化重构（对标剪映）**：① 素材库选择从文件名 multiselect 改为**封面卡片网格**（`_render_local_material_selectors`）——每张卡用真实首帧/缩略图（复用 `thumbnail.ensure_media_cover` 缓存管线），点封面任意位置即选中（透明按钮盖层，同作品卡手法），选中整卡绿描边+✓角标（`:has(.inzir-pick-on)`），配类型筛选（全部/视频/图片）、已选计数+清空、首次生成封面的加载提示、空状态引导卡、独立「预览」弹窗（`material_preview_dialog_open`，顶部统一渲染）；② 字体选择从文件名下拉改为**真实字体渲染预览卡**（`_render_font_picker`）——PIL 直接读 resource/fonts 渲染样字图（cache_data 缓存，data URI 内嵌，打包 App 可用），剪映式竖排滚动列表，所见即所得；稳定键仍为 `font_name_select`（`_set_stable_widget_value` 同步链路不变）；③ 字幕样式预设下拉改为**卡片画廊**（`_render_subtitle_preset_cards`，每卡按模板真实参数渲染字幕条预览）；一键模式「画面包装」下拉同步卡片化（`quick_packaging_use_*` 独立 key 防两面板撞 key）；④ 样式卡/字体卡/素材卡补悬停提升、选中高亮、空状态（styles.css，遵守 WKWebView 约束：无 backdrop-filter/无持续动画）。新 i18n 键只进 zh/en + `ENGLISH_FALLBACK_KEYS`。注意：卡片化后测试断言从控件值改为会话键（`font_name_select_en` 等） | ✅ 已完成 |
 | 2026-10-07 | **做视频页重构为统一四步流程 + AI 文案强化**：① 一键模式重排为「选画面素材 → 想做什么 → 选视频模板（可选）→ 一键剪辑/精细剪辑」——第一步新增**选素材内嵌面板**（`quick_material_picker_panel`，素材库封面卡片点选 + 上传即入库并自动选中 + 「让 AI 自动配」清空），挑过的素材一键提交只带选中的（`task.collect_selected_local_materials` 服务层落参，未挑过维持全库自动行为）；主按钮改名「一键剪辑」，「精细剪辑」进既有精细模式。② 精细模式选了具体包装模板（非 auto）时细节选项自动收敛：封面标题/声音字幕/高级设置收进「调整细节（覆盖模板）」折叠区，页面显示「视频模板已接管」提示；未选模板保持原布局。③ AI 文案强化：用户挑选的本地素材文件名/标签注入文案提示词（「可用画面素材」段，`_build_materials_brief`，UUID 存储名剔除、只收本地素材），文案画面描述必须围绕真实素材；默认系统提示词加「画面锚点」规则（每段能回答观众看到什么、卖点≤3 个最强的在前）与第一句钩子自检；精修 prompt 加三条自检（钩子强度/空话密度/节奏起伏）。④ 顺手修上批遗留的**随机测试炸弹**：`viral_structures.pick_structure` 的通用兜底池条件写错（`not s.industries` 永远为空 → 未知行业掉全库随机，1/24 概率测试失败），改为 `general in s.industries`。坑记录：st.dialog 条件调用在真实浏览器时开时不开（AppTest 稳定），选素材面板改用服务端受控内嵌容器；agent-browser 的 click 对 Streamlit 页面完全失效（连导航按钮都无效，✓Done 是假象），UI 验证以 AppTest 为准 | ✅ 已完成 |
+| 2026-10-07 | **一键追爆款独立页**（侧边栏新入口，做视频与我的作品之间）：完整链路 **同行关键词 → AI 抓取爆款参照卡片（8 张，文案全文+平台+钩子+为什么火）→ 点选中意的（可多选）→ AI 改写成这家店自己的文案（只学手法不抄内容）→ 精修确认 → 「去生成视频」**。新模块 `app/services/trending.py`（`fetch_trending_posts`/`rewrite_trending_posts`，JSON 卡片契约 + 两级容错解析，走既有 `llm._generate_response`，改写注入商家档案上下文）；做视频页四步流程第二步新增「文案已就绪」区块（`quick_prefill_script` 会话交接：快速通道提交带 script 停用二遍精写、精细剪辑携带 `video_script`、可就地微调或整条丢弃）。数据来源为**大模型产出参照**（有联网能力的供应商带回真实热文，界面标注「AI 整理」）；真实网页搜索接入点已预留（需博查等搜索 API Key，按阻塞项规则抛回产品负责人）。真机端到端实测通过（DeepSeek 真实抓取「全屋定制」8 卡 + 双卡改写 + 交接做视频页）。i18n 13 语言补 24 键 | ✅ 已完成 |
 
 > 对应 Git 提交：
 > - `445ee70` docs + 改造方案
@@ -101,6 +102,7 @@
 | 首发真实行业素材（装修/物流/门店） | 替换演示项目占位素材 | 占位素材已用 | 产品/运营提供可商用实拍素材 |
 | 销售版自包含包 + 自动更新 | M2 交付 | 试用包已出，销售版构建中 | 优先推进打包脚本；自动更新需要云端更新服务 |
 | 登录/授权/套餐云端服务 | M2 付费闭环 | 方案已定，未接入 | 后端服务接口与账号体系 |
+| 联网搜索 API Key（博查等） | 一键追爆款换「真实网页抓取」数据源（当前为大模型产出参照，界面已标注「AI 整理」） | 接入点已预留：`trending.fetch_trending_posts` 来源扩展位 | 产品负责人决定是否采购搜索 API（可选增强，不阻塞现有功能） |
 
 ## 6. 当前源码关键位置
 
@@ -116,6 +118,10 @@
 - **精细模式默认值（R3）**：`webui/Main.py` 的 `_seed_fine_mode_defaults`（Step A 渲染前
   种风格/画幅）、`_write_creation_style_presets`（只由手动切风格触发）、
   `_apply_creation_style` / `_mark_fine_aspect_manual`（on_change 标记 manual）
+- **一键追爆款**：`app/services/trending.py`（抓取/改写，卡片 JSON 契约）+
+  `webui/Main.py` 的 `_render_trending_page`（独立页，`current_page == "trending"`）；
+  文案交接会话键 `quick_prefill_script` / `quick_prefill_script_editor`（快速通道
+  第二步「文案已就绪」区块 + `_submit_quick_generation(script=...)`）
 - **任务管线**：`app/services/task.py`（`_resolve_packaging_template` → `_resolve_auto_template`；
   素材/合成阶段的子进度经 `_report_stage_progress` 用 `patch_task` 写 `stage_done/stage_total`）
 - **保存到本机统一入口**：`webui/Main.py` 的 `_render_save_action(source, default_name, key_prefix, label, mime)`——`source` 可以是文件路径或 bytes；桌面端弹系统保存对话框 → 复制到「下载」夹 → 浏览器下载兜底（取消静默）。成片走薄封装 `_render_video_save_action`，设置页的参数预设/密钥备份/诊断包直接调 `_render_save_action`。全套落盘逻辑在 `_save_with_system_dialog`（bytes 先写临时文件再复用对话框逻辑）。**桌面端任何地方都不要裸摆 `st.download_button`**（见第 8 节外壳根因）。

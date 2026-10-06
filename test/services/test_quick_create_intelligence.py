@@ -446,6 +446,8 @@ def test_switch_quick_card_to_fine_mode_sets_subject_step_and_tab(monkeypatch):
         "localized_widget_key": lambda name: f"{name}_zh",
         "CREATE_MODE_TAB_KEY": _webui_module_constant("CREATE_MODE_TAB_KEY"),
         "CREATE_MODE_FINE": _webui_module_constant("CREATE_MODE_FINE"),
+        # 追爆款文案交接（有预填时的行为由 AppTest 用例覆盖）。
+        "_current_quick_prefill_script": lambda: "",
     }
     monkeypatch.setattr(
         "streamlit.session_state", session, raising=False
@@ -465,6 +467,8 @@ def test_switch_quick_card_to_fine_mode_ignores_blank_subject():
         "localized_widget_key": lambda name: f"{name}_zh",
         "CREATE_MODE_TAB_KEY": _webui_module_constant("CREATE_MODE_TAB_KEY"),
         "CREATE_MODE_FINE": _webui_module_constant("CREATE_MODE_FINE"),
+        # 追爆款文案交接（有预填时的行为由 AppTest 用例覆盖）。
+        "_current_quick_prefill_script": lambda: "",
     }
     _exec_webui_function("_switch_quick_card_to_fine_mode", namespace)
     namespace["_switch_quick_card_to_fine_mode"]("   ")
@@ -577,6 +581,8 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
         "_render_quick_packaging_picker": MagicMock(),
         # 四步流程第一步：选画面素材（面板交互另有 AppTest 用例覆盖）。
         "_render_quick_material_step": MagicMock(),
+        # 追爆款文案交接：无预填时保持原行为（预填路径由 AppTest 覆盖）。
+        "_current_quick_prefill_script": lambda: "",
     }
     _exec_webui_function("_render_quick_create_card", namespace)
     namespace["_render_quick_create_card"]()
@@ -626,6 +632,8 @@ def _card_namespace(session, current_task_renderer):
         "_render_quick_packaging_picker": MagicMock(),
         # 四步流程第一步：选画面素材（面板交互另有 AppTest 用例覆盖）。
         "_render_quick_material_step": MagicMock(),
+        # 追爆款文案交接：无预填时保持原行为（预填路径由 AppTest 覆盖）。
+        "_current_quick_prefill_script": lambda: "",
     }
 
 
