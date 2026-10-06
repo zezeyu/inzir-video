@@ -1503,11 +1503,22 @@ div[class*="st-key-packaging_card_"] button {
        ——2026-10-06 用户二次反馈"还是会闪"的根因（上一批只清了内部滤镜，
        这层留着；Chromium 无此问题，本地浏览器测不出来）。改用近不透明
        渐变当幕布，光晕画在幕布之上，观感接近磨砂且零重采样成本。 */
-    background: linear-gradient(
-        180deg,
-        rgba(244, 246, 251, .97),
-        rgba(237, 241, 249, .93)
-    );
+    /* 2026-10-06 用户三次反馈"蒙版下面的控件闪上来"：遮罩整层被 WKWebView
+       丢掉重铺时底层画面短暂露出。两层防御——
+       a) translateZ(0) 把遮罩提升为独立合成层：底层怎么重绘都不需要遮罩
+          重新栅格化，图层也不会被当成"可丢弃的绘制结果"回收；
+       b) 光晕不再单独开图层，直接并进幕布的 background 渐变栈（见下）。 */
+    transform: translateZ(0);
+    background:
+        radial-gradient(circle 54vw at 17vw 11vw,
+            rgba(37, 99, 235, .15), rgba(37, 99, 235, 0) 68%),
+        radial-gradient(circle 54vw at 85vw calc(100% + 20vw - 27vw),
+            rgba(88, 166, 255, .14), rgba(88, 166, 255, 0) 68%),
+        linear-gradient(
+            180deg,
+            rgba(244, 246, 251, .97),
+            rgba(237, 241, 249, .93)
+        );
 }
 
 /* 面板固定层：盖在背景层之上（DOM 顺序靠后 + 同层级 z-index）。
@@ -1517,6 +1528,8 @@ div[class*="st-key-packaging_card_"] button {
     position: fixed;
     inset: 0;
     z-index: 2147483000;
+    /* 同遮罩幕布：独立合成层，防 WKWebView 内存压力下丢层（见上） */
+    transform: translateZ(0);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1524,39 +1537,22 @@ div[class*="st-key-packaging_card_"] button {
     pointer-events: none;
 }
 
-/* 背景光晕：呼吸式缓慢明灭，营造"运行中"的空气感 */
+/* 背景光晕：已并入 .inzir-loading-overlay 的 background 渐变栈（观感不变）。
+   这个 div 保留在 DOM 里只是为了不动 Main.py 的 HTML 结构（有测试断言
+   inzir-loading-aurora 存在），样式上整个隐藏——54vw 独立大图层在 WKWebView
+   里即便静态也占合成器内存，ffmpeg 满载时就是被丢弃重铺的对象
+   （2026-10-06 用户三次反馈"蒙版下面的控件闪上来"的帮凶）。 */
 .inzir-loading-aurora {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
+    display: none;
 }
-.inzir-loading-aurora::before,
-.inzir-loading-aurora::after {
-    content: "";
-    position: absolute;
-    width: 54vw;
-    height: 54vw;
-    border-radius: 50%;
-    /* 光晕只用径向渐变做柔化，不要再叠 filter:blur()：渐变本身已经平滑，
-       而 54vw 的大半径模糊会强迫浏览器反复重栅格化整块图层，生成期间 CPU
-       被编码占满时就会表现为整屏一闪一闪。 */
-    opacity: .28;
+
+/* 遮罩亮着期间，底层页面的 Streamlit 运行状态灯（stStatusWidget，自带
+   呼吸动画）每帧都在触发底层重绘——正是"蒙版下面的控件闪上来"的诱因之一。
+   遮罩在 DOM 里时直接把它藏掉。:has() 在旧 WKWebView 不支持时整条规则被
+   忽略，无副作用。 */
+.stApp:has(.inzir-loading-overlay) [data-testid="stStatusWidget"] {
+    display: none;
 }
-.inzir-loading-aurora::before {
-    top: -16vw;
-    left: -10vw;
-    background: radial-gradient(circle, rgba(37, 99, 235, .55), rgba(37, 99, 235, 0) 68%);
-}
-.inzir-loading-aurora::after {
-    right: -12vw;
-    bottom: -20vw;
-    background: radial-gradient(circle, rgba(88, 166, 255, .5), rgba(88, 166, 255, 0) 68%);
-}
-/* 2026-10-06 用户截图圈定：闪的就是光晕本体。呼吸动画虽只动 opacity，
-   但 54vw 图层在 WKWebView 里每帧都参与合成，ffmpeg 吃满 CPU 时图块
-   内存吃紧、大图层被丢弃重铺，表现为光晕区域一闪一闪。遮罩体系内
-   从此禁止任何持续动画——光晕保持静态，柔和氛围不受影响。 */
 
 /* 玻璃面板：不描硬边，用白玻璃 + 大投影浮在幕布上。
    注意：面板内禁止写 backdrop-filter（WKWebView 下逐帧重采样会闪屏，
