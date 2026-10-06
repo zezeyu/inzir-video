@@ -124,6 +124,24 @@ class TestScriptPromptOptions(unittest.TestCase):
         plain = llm.build_script_prompt(video_subject="汽车托运")
         self.assertNotIn("同行爆款参照", plain)
 
+    def test_build_script_prompt_injects_materials_brief(self):
+        """
+        四步流程选好的本地素材进提示词：文案描述的画面只能围绕真实素材，
+        避免「看我们的施工细节」配上根本没有施工镜头的画面。
+        """
+        prompt = llm.build_script_prompt(
+            video_subject="全屋定制",
+            materials_brief="水电改造、贴砖 工艺",
+        )
+
+        self.assertIn("# 可用画面素材（真实存在，文案里描述的画面只能从这里取）：", prompt)
+        self.assertIn("水电改造、贴砖 工艺", prompt)
+        self.assertIn("素材里没有的画面不许写", prompt)
+
+        # 不传素材清单时不出现该段；网络素材路径的用户零影响。
+        plain = llm.build_script_prompt(video_subject="全屋定制")
+        self.assertNotIn("可用画面素材", plain)
+
     def test_custom_system_prompt_keeps_runtime_context(self):
         """
         自定义 system prompt 会替换默认脚本规则，但视频主题、语言、段落数

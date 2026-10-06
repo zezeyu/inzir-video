@@ -271,7 +271,10 @@ def pick_structure(
             if s.keywords and any(kw in text for kw in s.keywords)
         ]
     if not pool:
-        pool = [s for s in VIRAL_STRUCTURES if not s.industries and not s.keywords]
+        # 通用兜底池：行业不认识、关键词也没命中时，给「通用」标记的结构，
+        # 而不是掉进全库随机——否则未知行业会随机抽到装修/餐饮等行业结构，
+        # 文案结构跟行业错位，且这一步是 1/N 概率的随机测试炸弹。
+        pool = [s for s in VIRAL_STRUCTURES if "general" in s.industries]
     if not pool:
         pool = list(VIRAL_STRUCTURES)
 

@@ -8632,9 +8632,21 @@ def _submit_quick_generation(subject, decision, script="", overrides=None):
 
     local_materials = []
     if params.video_source == "local":
-        for asset in _available_creation_assets()[:QUICK_CREATE_MAX_LOCAL_MATERIALS]:
-            m = MaterialInfo(provider="local", url=asset.file_path)
-            local_materials.append(m)
+        # 四步流程第一步：用户挑过素材就只用挑的（挑了什么用什么）；
+        # 没挑过才维持原行为——素材库全部素材自动用。落参逻辑在服务层
+        # collect_selected_local_materials，WebUI 与测试共用。
+        selected_paths = _selected_creation_asset_paths()
+        if selected_paths:
+            local_materials = tm.collect_selected_local_materials(
+                selected_paths, QUICK_CREATE_MAX_LOCAL_MATERIALS
+            )
+        else:
+            local_materials = [
+                MaterialInfo(provider="local", url=asset.file_path)
+                for asset in _available_creation_assets()[
+                    :QUICK_CREATE_MAX_LOCAL_MATERIALS
+                ]
+            ]
         params.video_materials = local_materials
 
     # P2 素材源智能降级：决策时本地素材库有货、提交瞬间被清空时，
@@ -8734,11 +8746,223 @@ def _switch_quick_card_to_fine_mode(subject: str) -> None:
     st.session_state[localized_widget_key(CREATE_MODE_TAB_KEY)] = CREATE_MODE_FINE
 
 
-def _render_quick_create_card():
-    """快速通道：一句话出片。做视频页顶部的默认推荐路径。
+# 四步流程：第一步「选素材」的弹窗开关（选素材 → 想做什么 → 选模板 → 出片）。
+QUICK_MATERIAL_PICKER_OPEN_KEY = "quick_material_picker_open"
+QUICK_MATERIAL_PICK_PREFIX = "quick_material_pick"
 
-    用户只输入一句主题，其余全部自动决策（可见、可推翻但不打断）；
-    两步精细流程保留为"精细模式"。
+
+def _open_quick_material_picker() -> None:
+    st.session_state[QUICK_MATERIAL_PICKER_OPEN_KEY] = True
+
+
+def _quick_material_step_state() -> dict:
+    """第一步「选素材」的当前状态：用户挑了哪些 / 素材库有多少 / 自动模式。"""
+    assets = _available_creation_assets()
+    selected_ids = set(st.session_state.get("selected_local_asset_ids", []))
+    selected_assets = [asset for asset in assets if asset.id in selected_ids]
+    return {
+        "assets": assets,
+        "selected_assets": selected_assets,
+        "auto_mode": not selected_assets,
+    }
+
+
+def _import_quick_material_upload(library, uploaded_files) -> int:
+    """弹窗里上传的素材直接入素材库并选中：选完即生效，不用再点一遍。"""
+    imported = 0
+    selected = list(st.session_state.get("selected_local_asset_ids", []))
+    target_dir = utils.storage_dir("material_library", create=True)
+    for uploaded_file in uploaded_files:
+        try:
+            file_path = _build_uploaded_file_path(
+                uploaded_file,
+                target_dir,
+                LOCAL_MATERIAL_EXTENSIONS,
+                "library",
+            )
+            with open(file_path, "wb") as output_file:
+                output_file.write(uploaded_file.getbuffer())
+            asset = library.add_local_asset(
+                LocalAssetDraft(
+                    name=uploaded_file.name,
+                    file_path=file_path,
+                    merchant_profile_id=getattr(
+                        _selected_merchant_profile(), "id", None
+                    ),
+                    source_type="uploaded",
+                )
+            )
+        except ValueError:
+            logger.warning(f"quick material upload rejected: {uploaded_file.name}")
+        else:
+            selected.append(asset.id)
+            imported += 1
+    if imported:
+        st.session_state["selected_local_asset_ids"] = selected
+    return imported
+
+
+def _render_quick_material_picker_panel():
+    """选素材面板：素材库封面卡片点选 + 上传即入库；选中的直接用于本次生成。
+
+    用服务端受控的内嵌面板而不是 @st.dialog：st.dialog 依赖「每轮脚本
+    重新调用」维持打开，配合 on_click 回调在真实浏览器里时开时不开
+    （8521 探针实测两开两关）；内嵌面板由 session flag 直接驱动，稳定。
+    """
+    library = _get_local_library()
+    st.caption(tr("Quick Material Picker Help"))
+
+    # 上传即入库并自动选中（与精细模式的 file_uploader 用不同 key，互不冲突）。
+    local_file_types = sorted(
+        extension.removeprefix(".") for extension in LOCAL_MATERIAL_EXTENSIONS
+    )
+    uploaded_files = st.file_uploader(
+        tr("Upload Local Files"),
+        type=local_file_types + [file_type.upper() for file_type in local_file_types],
+        accept_multiple_files=True,
+        key="quick_material_uploader",
+    )
+    if uploaded_files:
+        imported = _import_quick_material_upload(library, uploaded_files)
+        if imported:
+            st.toast(tr("Quick Materials Picked").format(count=imported))
+        # 入库完成后清掉控件值，避免同一份文件在下轮渲染时被重复入库。
+        st.session_state.pop("quick_material_uploader", None)
+
+    assets = _available_creation_assets()
+    if not assets:
+        _render_material_empty_state()
+    else:
+        filter_labels = {
+            "all": tr("All Material Types"),
+            "video": tr("Video Materials"),
+            "image": tr("Image Materials"),
+        }
+        pick_filter = st.radio(
+            tr("Material Type"),
+            options=list(filter_labels),
+            format_func=filter_labels.get,
+            key="quick_material_pick_filter",
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+        filtered_assets = [
+            asset
+            for asset in assets
+            if pick_filter == "all" or asset.kind == pick_filter
+        ]
+        selected_count = len(
+            [asset for asset in assets if asset.id in st.session_state.get("selected_local_asset_ids", [])]
+        )
+        count_row = st.columns([3, 1])
+        with count_row[0]:
+            st.caption(
+                tr("Selected Materials Count").format(count=selected_count)
+                if selected_count
+                else tr("Select Saved Materials Help")
+            )
+        with count_row[1]:
+            if selected_count:
+                st.button(
+                    tr("AI Auto Materials"),
+                    key="quick_material_auto_button",
+                    use_container_width=True,
+                    on_click=_clear_selected_local_assets,
+                )
+        if not filtered_assets:
+            st.caption(tr("No Matching Materials"))
+        else:
+            with st.spinner(tr("Materials Preparing")):
+                card_rows = [
+                    filtered_assets[index : index + 4]
+                    for index in range(0, len(filtered_assets), 4)
+                ]
+                for row in card_rows:
+                    columns = st.columns(4, gap="small")
+                    for column, asset in zip(columns, row):
+                        with column:
+                            _render_material_pick_card(
+                                asset,
+                                key_prefix=QUICK_MATERIAL_PICK_PREFIX,
+                                show_preview=False,
+                            )
+
+    st.button(
+        tr("Material Picker Done"),
+        key="quick_material_picker_done",
+        type="primary",
+        use_container_width=True,
+        on_click=_close_quick_material_picker,
+    )
+
+
+def _close_quick_material_picker() -> None:
+    """「完成」回调：收起选素材面板。"""
+    st.session_state[QUICK_MATERIAL_PICKER_OPEN_KEY] = False
+
+
+def _render_quick_material_step() -> None:
+    """四步流程第一步：选画面素材（挑过就用挑的，没挑就 AI 自动配）。"""
+    state = _quick_material_step_state()
+    with st.container(key="quick_material_step"):
+        head_cols = st.columns([4, 1.4])
+        with head_cols[0]:
+            st.markdown(
+                f'<div class="inzir-quick-step-title">'
+                f'{tr("Quick Material Step Title")}'
+                f'<span class="inzir-quick-step-hint">'
+                f'{tr("Quick Material Step Help")}</span></div>',
+                unsafe_allow_html=True,
+            )
+        with head_cols[1]:
+            st.button(
+                tr("Pick Materials"),
+                key="quick_material_pick_open",
+                icon=":material/video_library:",
+                use_container_width=True,
+                on_click=_open_quick_material_picker,
+            )
+        selected_assets = state["selected_assets"]
+        if selected_assets:
+            names = "、".join(asset.name for asset in selected_assets[:4])
+            more = len(selected_assets) - 4
+            summary = (
+                f"{names} …" if more > 0 else names
+            ) if names else ""
+            st.markdown(
+                f'<div class="inzir-quick-decision">'
+                f'<span class="inzir-quick-tag inzir-quick-tag-packaging">'
+                f'{tr("Quick Materials Picked").format(count=len(selected_assets))}'
+                f"</span>"
+                f'<span class="inzir-quick-tag">{summary}</span></div>',
+                unsafe_allow_html=True,
+            )
+        elif state["assets"]:
+            st.caption(
+                tr("Quick Materials Auto Library").format(
+                    count=len(state["assets"])
+                )
+            )
+        else:
+            st.caption(tr("Quick Materials Auto Stock"))
+
+        # 选素材面板（服务端受控内嵌，见面板函数注释）：点「挑选素材」展开。
+        if st.session_state.get(QUICK_MATERIAL_PICKER_OPEN_KEY):
+            with st.container(border=True, key="quick_material_picker_panel"):
+                _render_quick_material_picker_panel()
+
+
+def _render_quick_material_picker_if_open() -> None:
+    """兼容占位：选素材面板已改为卡片内内嵌渲染，页面级不再挂载。"""
+    return
+
+
+def _render_quick_create_card():
+    """四步出片流程：选素材 → 想做什么 → 选视频模板（可选）→ 一键/精细剪辑。
+
+    前三步统一收集「这条视频用什么画面、说什么、套什么包装」；第四步
+    分两条路：一键剪辑（AI 补充好一切直接出片）或精细剪辑（手动微调，
+    选过模板时细节选项自动收起、由模板接管）。
     """
     decision = _quick_mode_decision()
     with st.container(key="quick_create_card"):
@@ -8747,6 +8971,18 @@ def _render_quick_create_card():
             f'<p class="inzir-quick-title">{tr("Quick Create Title")}</p>'
             f'<p class="inzir-quick-hint">{tr("Quick Create Hint")}</p>'
             f"</div>",
+            unsafe_allow_html=True,
+        )
+
+        # ---- 第一步 · 选画面素材（挑过就用挑的，没挑就 AI 自动配） ----
+        _render_quick_material_step()
+
+        # ---- 第二步 · 想做什么（主题与文案） ----
+        st.markdown(
+            f'<div class="inzir-quick-step-title">'
+            f'{tr("Quick Script Step Title")}'
+            f'<span class="inzir-quick-step-hint">'
+            f'{tr("Quick Script Step Help")}</span></div>',
             unsafe_allow_html=True,
         )
         subject = st.text_area(
@@ -8772,6 +9008,18 @@ def _render_quick_create_card():
                 label_visibility="collapsed",
             )
 
+        # ---- 第三步 · 选视频模板（可选） ----
+        st.markdown(
+            f'<div class="inzir-quick-step-title">'
+            f'{tr("Quick Template Step Title")}'
+            f'<span class="inzir-quick-step-hint">'
+            f'{tr("Quick Template Step Help")}</span></div>',
+            unsafe_allow_html=True,
+        )
+        # 想自己挑画面包装的用户在这里换；默认「智能推荐」= 交给内容自动匹配。
+        _render_quick_packaging_picker()
+
+        # ---- 第四步 · 出片：AI 自动补齐的部分在这里公示，可一键可精细 ----
         industry_label = tr(
             _QUICK_CREATE_INDUSTRY_LABELS.get(
                 decision["industry_template"], "Industry General"
@@ -8782,14 +9030,6 @@ def _render_quick_create_card():
                 decision["creation_style"], "Style Professional"
             )
         )
-        if decision["video_source"] == "local":
-            material_label = tr("Quick Create Local Materials").format(
-                count=decision["local_asset_count"]
-            )
-        elif decision["video_source"]:
-            material_label = tr("Quick Create Stock Materials")
-        else:
-            material_label = tr("Quick Create No Materials")
         voice_label = _friendly_voice_label(decision["voice_name"])
         # 包装排在最前：它决定成片的整体观感，也是「换一批」真正会换的东西。
         packaging_preset = packaging_templates.get_packaging_template(
@@ -8799,14 +9039,13 @@ def _render_quick_create_card():
             f"{packaging_preset.icon} "
             f"{tr(decision.get('packaging_name_key') or packaging_preset.name_key)}"
         )
-        # 主题里识别到平台/横竖屏信号时，画幅建议也进入决策标签行。
+        # 素材状态已在第一步区块公示，决策行不再重复；其余自动决策照旧公示。
         decision_tags = [
             f'<span class="inzir-quick-tag inzir-quick-tag-packaging">'
             f"{packaging_label}</span>",
             f'<span class="inzir-quick-tag">{industry_label}</span>',
             f'<span class="inzir-quick-tag">{style_label}</span>',
             f'<span class="inzir-quick-tag">{voice_label}</span>',
-            f'<span class="inzir-quick-tag">{material_label}</span>',
         ]
         if decision.get("aspect_hint"):
             aspect_text = tr(
@@ -8835,10 +9074,9 @@ def _render_quick_create_card():
             unsafe_allow_html=True,
         )
 
-        # 想自己挑画面包装的用户在这里换；默认「智能推荐」= 交给内容自动匹配。
-        _render_quick_packaging_picker()
-
-        action_cols = st.columns([3, 1, 1])
+        # 第四步的按钮：一键剪辑（AI 补充一切）为主按钮；精细剪辑进入手动
+        # 微调（选了模板时细节选项自动收起）；「换一批」重算自动决策。
+        action_cols = st.columns([3, 1.2, 1])
         with action_cols[0]:
             generate_clicked = st.button(
                 tr("Quick Create Generate"),
@@ -8846,10 +9084,11 @@ def _render_quick_create_card():
                 type="primary",
                 use_container_width=True,
                 icon=":material/auto_awesome:",
+                help=tr("Quick Create Generate Hint"),
             )
         with action_cols[1]:
             st.button(
-                tr("Quick Create Adjust"),
+                tr("Quick Create Fine Mode"),
                 key="quick_create_adjust_button",
                 use_container_width=True,
                 help=tr("Quick Create Adjust Hint"),
@@ -9217,11 +9456,17 @@ def _material_pick_cover_html(
     return f'<div class="inzir-pick-state {state_class}">{check}{cover}</div>'
 
 
-def _render_material_pick_card(asset) -> None:
-    """素材点选卡：封面点任意位置即选中/取消，选中态整卡高亮。"""
+def _render_material_pick_card(
+    asset, key_prefix: str = "material_pick", show_preview: bool = True
+) -> None:
+    """素材点选卡：封面点任意位置即选中/取消，选中态整卡高亮。
+
+    ``key_prefix`` 允许同一素材在多个选择器（精细模式区块 / 一键弹窗）
+    同时存活——两处渲染时互不撞控件 key。弹窗内不开预览（避免弹窗叠弹窗）。
+    """
     selected_ids = st.session_state.get("selected_local_asset_ids", [])
     selected = asset.id in selected_ids
-    with st.container(border=True, key=f"material_pick_{asset.id}"):
+    with st.container(border=True, key=f"{key_prefix}_{asset.id}"):
         st.markdown(
             _material_pick_cover_html(
                 asset,
@@ -9233,7 +9478,7 @@ def _render_material_pick_card(asset) -> None:
         # 透明按钮盖在封面上（同作品卡片的 CSS 定位手法）：点封面即切换选中。
         st.button(
             " ",
-            key=f"material_pick_hit_{asset.id}",
+            key=f"{key_prefix}_hit_{asset.id}",
             on_click=_toggle_local_asset_selection,
             args=(asset.id,),
             disabled=not asset.is_available,
@@ -9249,7 +9494,7 @@ def _render_material_pick_card(asset) -> None:
         with action_cols[0]:
             st.button(
                 tr("Style Card Selected") if selected else tr("Style Card Use"),
-                key=f"material_pick_toggle_{asset.id}",
+                key=f"{key_prefix}_toggle_{asset.id}",
                 type="primary" if selected else "secondary",
                 on_click=_toggle_local_asset_selection,
                 args=(asset.id,),
@@ -9257,9 +9502,9 @@ def _render_material_pick_card(asset) -> None:
                 use_container_width=True,
             )
         with action_cols[1]:
-            if st.button(
+            if show_preview and st.button(
                 tr("Material Preview"),
-                key=f"material_preview_open_{asset.id}",
+                key=f"{key_prefix}_preview_{asset.id}",
                 disabled=not asset.is_available,
                 help=tr("Material Preview Help"),
                 use_container_width=True,
@@ -13957,6 +14202,9 @@ def _render_application():
     # 引导浮层放在两个面板之外：面板会被 Tab 折叠，引导必须始终可见。
     render_onboarding_tour()
 
+    # 选素材弹窗挂在两个模式面板之外（st.dialog 在容器内不渲染，见函数注释）。
+    _render_quick_material_picker_if_open()
+
     with st.container(key="create_mode_panel_quick"):
         _render_quick_create_card()
 
@@ -14014,28 +14262,54 @@ def _render_application():
             st.caption(tr("Packaging Section Help"))
             _render_packaging_gallery()
 
-            # 封面标题样式（原第三步卡片迁入）：随风格 chips 取默认值，
-            # 需要时在这里推翻；收进折叠区保持 Step B 在 1.5 屏内。
-            with st.expander(tr("Cover Title Style"), expanded=False):
-                st.caption(tr("Cover Title Style Help"))
-                _render_cover_title_style_cards()
-
-            # 素材是一等入口：用户最关心“用什么画面”，先于声音/字幕展示。
+            # 选了具体模板时：字幕样式/配音/转场节奏/配乐/封面标题全部由
+            # 模板接管，细节选项不再平铺——收进一个折叠区，想覆盖才展开。
+            # 没选模板（智能推荐）时保持原有布局，全部细节可见可调。
+            packaging_takes_over = (
+                _current_packaging_template()
+                != packaging_templates.PACKAGING_ID_AUTO
+            )
             uploaded_files = _render_material_pickup_section(params)
 
-            # 声音与字幕是小白最关心的选择，按设计规范从详细设置提升为主流程显眼
-            # 区块；画面细节（画幅、转场等）继续收在详细设置里。
-            st.subheader(tr("Voice & Subtitle Section"))
-            voice_panels = st.columns(2)
-            uploaded_audio_file, uploaded_bgm_file, voice_mode = _render_audio_settings(
-                voice_panels[0], params
-            )
-            _render_subtitle_settings(voice_panels[1], params)
-
-            with st.container(key="advanced_settings_creation"):
-                with st.expander(tr("Advanced Settings"), expanded=False):
+            if packaging_takes_over:
+                st.info(tr("Packaging Took Over"))
+                with st.expander(tr("Override Template Details"), expanded=False):
+                    st.caption(tr("Cover Title Style Help"))
+                    _render_cover_title_style_cards()
+                    st.divider()
+                    st.caption(tr("Voice & Subtitle Section"))
+                    voice_panels = st.columns(2)
+                    (
+                        uploaded_audio_file,
+                        uploaded_bgm_file,
+                        voice_mode,
+                    ) = _render_audio_settings(voice_panels[0], params)
+                    _render_subtitle_settings(voice_panels[1], params)
+                    st.divider()
                     _render_advanced_script_settings(params)
                     _render_video_settings(st.container(), params)
+            else:
+                # 封面标题样式（原第三步卡片迁入）：随风格 chips 取默认值，
+                # 需要时在这里推翻；收进折叠区保持 Step B 在 1.5 屏内。
+                with st.expander(tr("Cover Title Style"), expanded=False):
+                    st.caption(tr("Cover Title Style Help"))
+                    _render_cover_title_style_cards()
+
+                # 声音与字幕是小白最关心的选择，按设计规范从详细设置提升为主
+                # 流程显眼区块；画面细节（画幅、转场等）继续收在详细设置里。
+                st.subheader(tr("Voice & Subtitle Section"))
+                voice_panels = st.columns(2)
+                (
+                    uploaded_audio_file,
+                    uploaded_bgm_file,
+                    voice_mode,
+                ) = _render_audio_settings(voice_panels[0], params)
+                _render_subtitle_settings(voice_panels[1], params)
+
+                with st.container(key="advanced_settings_creation"):
+                    with st.expander(tr("Advanced Settings"), expanded=False):
+                        _render_advanced_script_settings(params)
+                        _render_video_settings(st.container(), params)
 
             # Step B 也要能退回上一步（用户要求：跳页必须可返回）。
             _render_step_nav(2)

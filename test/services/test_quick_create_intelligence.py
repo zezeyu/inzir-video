@@ -575,6 +575,8 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
         "_reroll_quick_decision": MagicMock(),
         # 决策行下方的包装模板下拉（一键模式显式选模板入口）。
         "_render_quick_packaging_picker": MagicMock(),
+        # 四步流程第一步：选画面素材（面板交互另有 AppTest 用例覆盖）。
+        "_render_quick_material_step": MagicMock(),
     }
     _exec_webui_function("_render_quick_create_card", namespace)
     namespace["_render_quick_create_card"]()
@@ -622,6 +624,8 @@ def _card_namespace(session, current_task_renderer):
         "_switch_quick_card_to_fine_mode": MagicMock(),
         "_reroll_quick_decision": MagicMock(),
         "_render_quick_packaging_picker": MagicMock(),
+        # 四步流程第一步：选画面素材（面板交互另有 AppTest 用例覆盖）。
+        "_render_quick_material_step": MagicMock(),
     }
 
 

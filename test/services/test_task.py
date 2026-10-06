@@ -41,6 +41,33 @@ class TestTaskService(unittest.TestCase):
         )
         self.assertFalse(tm.is_task_busy(None))
 
+    def test_build_materials_brief_extracts_local_business_names(self):
+        """四步流程选的本地素材要变成文案提示词里的「真实画面清单」。
+
+        业务文件名保留并统一分隔符；UUID 存储名剔除；网络素材不进清单；
+        重复文件名只出现一次。
+        """
+        from app.models.schema import MaterialInfo
+
+        params = VideoParams(
+            video_subject="装修",
+            video_materials=[
+                MaterialInfo(provider="local", url="/tmp/水电改造.mp4"),
+                MaterialInfo(provider="local", url="/tmp/贴砖-工艺.jpg"),
+                MaterialInfo(provider="local", url="/tmp/3f1c9a8b7d2e5f4091.mp4"),
+                MaterialInfo(provider="pexels", url="https://example.com/a.mp4"),
+                MaterialInfo(provider="local", url="/tmp/水电改造.jpg"),
+            ],
+        )
+        self.assertEqual(
+            tm._build_materials_brief(params), "水电改造、贴砖 工艺"
+        )
+
+    def test_build_materials_brief_empty_or_broken_params(self):
+        """无素材/异常输入返回空串，不能挡住文案生成主流程。"""
+        self.assertEqual(tm._build_materials_brief(VideoParams(video_subject="x")), "")
+        self.assertEqual(tm._build_materials_brief(None), "")
+
     def test_generate_script_forwards_advanced_prompt_options(self):
         """
         任务生成入口和 WebUI/API 共用 VideoParams。这里验证自动生成文案时，
@@ -75,6 +102,7 @@ class TestTaskService(unittest.TestCase):
             hook_style="hook",
             structure_reference="structure",
             dedup_context="dedup",
+            materials_brief="",
         )
 
     def test_generate_final_videos_forwards_clip_speed_and_fit_mode(self):

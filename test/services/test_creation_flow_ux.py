@@ -16,6 +16,7 @@ from app.config import config
 from app.models.schema import VideoParams
 from app.services import llm
 from app.services import template_matcher
+from app.services import task as task_service
 
 ROOT_DIR = Path(__file__).parent.parent.parent
 WEBUI_MAIN = ROOT_DIR / "webui" / "Main.py"
@@ -379,3 +380,42 @@ def test_material_pick_card_click_updates_selection():
         # 再点一次取消选中。
         _widget_by_key(app.button, target.key).click().run()
         assert asset_id not in app.session_state["selected_local_asset_ids"]
+
+
+# ---------------------------------------------------------------------------
+# 四步流程：选素材（第一步面板）+ 一键提交使用选中素材
+# ---------------------------------------------------------------------------
+
+
+def test_quick_material_panel_opens_and_closes():
+    """四步流程第一步：点「挑选素材」展开选素材面板，点「完成」收起。
+
+    面板用服务端受控内嵌容器（session flag 驱动），AppTest 直接验证
+    flag 流转与面板内控件的存在性。
+    """
+    test_ui_config = dict(config.ui, language="en")
+
+    with (
+        patch.object(config, "app", _local_llm_config()),
+        patch.object(config, "ui", test_ui_config),
+        patch.object(config, "try_save_config", return_value=True),
+    ):
+        app = _new_create_app()
+        app.button(key="quick_material_pick_open").click().run()
+        assert app.session_state["quick_material_picker_open"] is True
+        # 面板内的「完成」按钮出现 = 面板已渲染。
+        assert app.button(key="quick_material_picker_done")
+        app.button(key="quick_material_picker_done").click().run()
+        assert app.session_state["quick_material_picker_open"] is False
+
+
+def test_collect_selected_local_materials_orders_and_caps():
+    """四步流程第一步挑中的素材：落参成任务素材列表，尊重选择顺序并截断。"""
+    paths = ["/tmp/b.mp4", "/tmp/a.mp4"] + [f"/tmp/x{i}.mp4" for i in range(20)]
+    materials = task_service.collect_selected_local_materials(paths, max_count=12)
+    assert [m.url for m in materials] == paths[:12]
+    assert all(m.provider == "local" for m in materials)
+
+    # 空选择 → 空列表（调用方回退到全库行为）。
+    assert task_service.collect_selected_local_materials([]) == []
+    assert task_service.collect_selected_local_materials(None) == []

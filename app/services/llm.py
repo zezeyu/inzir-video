@@ -42,10 +42,20 @@ DEFAULT_SCRIPT_SYSTEM_PROMPT = """
 
 ## 结构（按顺序写，不要输出小标题）：
 1. 开头钩子（前 3 秒）：用指定的钩子手法直接开场，一句话让人停下来。
+   第一句写完自检一遍：如果换成一个陌生观众刷到，这句话能不能让他停住？
+   停不住就重写，直到第一句里有悬念、反差、具体数字或真问题。
 2. 痛点或场景：说一个观众真实会遇到的情况，越具体越好。
 3. 卖点：这家店怎么解决，带具体细节（数字、地名、做法），不堆形容词。
+   卖点最多讲 3 个，最强的放最前面；每讲一个卖点，画面感要能落到一件
+   具体的事上（一件活、一个步骤、一样东西），不写「品质好」「服务佳」
+   这种没有画面的空话。
 4. 信任状：一句让人放心的话（保障、年头、真实例子）；没有就跳过，不许编。
 5. 行动引导：让观众做一件具体的小事（评论、私信、到店），只引导一件。
+
+## 画面锚点（整条稿子念完，观众脑子里要有画面）：
+每一段都要能回答「观众这时候看到什么」。描述的画面必须真实存在：
+素材清单里有的才写，主题里提到的事实才算数。写完通读一遍，把所有
+「看不到画面」的句子换成能配上真实素材的说法。
 
 ## 硬性约束：
 1. 禁止书面腔和 AI 腔：不用"首先/其次/最后/总之/综上所述/值得一提/
@@ -757,6 +767,7 @@ def build_script_prompt(
     hook_style: str = "",
     structure_reference: str = "",
     dedup_context: str = "",
+    materials_brief: str = "",
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
     video_script_prompt = _limit_script_text(
@@ -794,6 +805,20 @@ def build_script_prompt(
 """.rstrip()
     if language:
         prompt += f"\n- language: {language}"
+    # 用户挑好的本地素材：告诉模型这家店手上有什么真实画面，文案里的
+    # 画面描述只能围绕它们写——避免「看我们的施工细节」配上根本没有
+    # 施工镜头的素材。
+    materials_brief = _limit_script_text(
+        materials_brief, MAX_SCRIPT_PROMPT_LENGTH, "materials_brief"
+    )
+    if materials_brief:
+        prompt += f"""
+
+# 可用画面素材（真实存在，文案里描述的画面只能从这里取）：
+{materials_brief}
+
+写文案时把卖点绑到这些真实画面上；素材里没有的画面不许写，宁可讲
+能配上的画面。""".rstrip()
     if video_script_prompt:
         prompt += f"""
 
@@ -841,6 +866,7 @@ def generate_script(
     hook_style: str = "",
     structure_reference: str = "",
     dedup_context: str = "",
+    materials_brief: str = "",
     app_config=None,
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
@@ -863,6 +889,7 @@ def generate_script(
         hook_style=hook_style,
         structure_reference=structure_reference,
         dedup_context=dedup_context,
+        materials_brief=materials_brief,
     )
     final_script = ""
     logger.info(
@@ -946,6 +973,11 @@ SCRIPT_POLISH_SYSTEM_PROMPT = """
 8. 在自然需要换气或强调停顿的地方插入停顿标记，格式为 [pause: 0.5s]，
    时长 0.3~1.5 秒；每段最多 2 个，只在句子之间插入，不要插在句子中间。
 9. 响应使用与原文相同的语言。
+10. 精修时顺手做三个自检，不达标就地改（不新增事实，只改写法）：
+    - 第一句钩子：陌生观众刷到会不会停住？停不住就换一种说法开场；
+    - 空话密度：删掉不带任何信息的句子（"品质有保障""值得信赖"这类），
+      腾出来的字数拿去把已有卖点讲得更具体；
+    - 节奏起伏：连续两句结构雷同就拆掉重组，别让人听出"排比模板"。
 """.strip()
 
 

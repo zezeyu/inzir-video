@@ -4,6 +4,7 @@ import os
 import re
 import time
 from os import path
+from pathlib import Path
 
 from loguru import logger
 
@@ -304,6 +305,49 @@ def _build_script_variation_inputs(params) -> tuple[str, str, str, dict]:
     return hook_style, structure_reference, dedup_context, structure_meta
 
 
+def collect_selected_local_materials(paths, max_count: int = 12) -> list:
+    """把用户挑选的本地素材路径转成任务素材列表（上限截断）。
+
+    四步流程第一步「选素材」的落参逻辑放在服务层：WebUI 一键提交与
+    未来 API 共用，测试不依赖 Streamlit 运行时。
+    """
+    from app.models.schema import MaterialInfo
+
+    clean = [str(p) for p in (paths or []) if str(p).strip()]
+    return [MaterialInfo(provider="local", url=p) for p in clean[:max_count]]
+
+
+def _build_materials_brief(params) -> str:
+    """把用户挑选的本地素材整理成文案提示词里的「真实画面清单」。
+
+    文件名/标签是老板自己存的业务词（如「水电改造.mp4」「贴砖工艺.jpg」），
+    比任何关键词推断都可靠。只收本地素材；网络素材由文案主题另行覆盖。
+    失败时返回空串——素材清单是增强信息，不能让它挡住文案生成。
+    """
+    try:
+        materials = getattr(params, "video_materials", None) or []
+        seen_names: list[str] = []
+        for material in materials:
+            try:
+                url = str(getattr(material, "url", "") or "")
+                provider = str(getattr(material, "provider", "") or "")
+            except Exception:
+                continue
+            if provider != "local" or not url:
+                continue
+            stem = Path(url).stem
+            # 去掉 UUID 存储名（纯十六进制长串）和常见分隔符，还原业务词。
+            if re.fullmatch(r"[0-9a-f]{16,}", stem or ""):
+                continue
+            name = re.sub(r"[_\-]+", " ", stem).strip()
+            if name and name not in seen_names:
+                seen_names.append(name)
+        return "、".join(seen_names[:24])
+    except Exception as exc:
+        logger.debug(f"materials brief build failed: {exc}")
+        return ""
+
+
 def generate_script(task_id, params):
     logger.info("\n\n## generating video script")
     video_script = params.video_script.strip()
@@ -325,6 +369,7 @@ def generate_script(task_id, params):
             hook_style=hook_style,
             structure_reference=structure_reference,
             dedup_context=dedup_context,
+            materials_brief=_build_materials_brief(params),
         )
     else:
         logger.debug(f"video script: \n{video_script}")

@@ -1523,6 +1523,32 @@ div[class*="st-key-packaging_card_"] button {
 .inzir-quick-divider::before,
 .inzir-quick-divider::after { border-top-color: var(--inz-border); }
 
+/* 四步流程的步骤小标题：主标题 + 灰字说明同行，视觉上是轻量分节 */
+.inzir-quick-step-title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--inz-ink);
+    margin: 14px 0 8px;
+}
+.inzir-quick-step-title::before {
+    content: "";
+    width: 4px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--inz-primary);
+    display: inline-block;
+    align-self: center;
+}
+.inzir-quick-step-hint {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--inz-ink-4);
+}
+
 /* ---------- 4. 响应式：移动端（≤768px） ---------- */
 @media (max-width: 768px) {
     /* 主容器：小屏去掉宽屏留白，交给系统边距 */
