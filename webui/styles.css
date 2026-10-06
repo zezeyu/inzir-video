@@ -1474,19 +1474,21 @@ div[class*="st-key-packaging_card_"] button {
 
 /* ============================================================
    2026-10-05 生成中全屏 Loading（替代面向客户的裸进度 + 技术日志）
-   设计意图：视频生成期间用整屏磨砂遮罩接管画面——背景虚化、居中大号
+   设计意图：视频生成期间用整屏遮罩接管画面——背景幕布、居中大号
    百分比、顶部阶段步骤条，用户只看到"正在做什么"，看不到任何程序日志。
-   实现约束：进度 Fragment 每 0.5s 轮询一次，百分比/提示几乎每次都变、
-   对应 DOM 会随字符串重建。凡是重建的元素都不允许挂长周期大动效，
-   大动效（呼吸光晕）必须放在字符串恒定、永不重建的元素上——2026-10-06
-   修正：旧版单块 HTML 每次进度变化整遮罩重建，光晕呼吸从 opacity .16
-   重启，就是用户持续反馈的"生成时界面一闪一闪"。
+   闪烁排查结论（2026-10-06，用户二次反馈）：
+   - 实测（MutationObserver 探针，24 个轮询周期）进度字符串变化并不会
+     重建遮罩 DOM——React 按 vdom 对齐只改文本，节点保持。闪烁不是
+     DOM 重建导致。
+   - 真根因：打包 App 壳是 pywebview/WKWebView，全屏 backdrop-filter
+     在 ffmpeg 吃满 CPU / 遮罩背后内容重绘时整层模糊快照失效重算，
+     表现为整屏一闪一闪；Chromium 无此问题，本地浏览器复现不了。
+     分层结构（背景层字符串恒定）保留作为稳健性约束，backdrop-filter
+     则全面禁止出现在本遮罩体系里。
    ============================================================ */
 
 /* 全屏 Loading 分两层独立 st.markdown（见 Main.py _render_fullscreen_loading）：
-   1) .inzir-loading-overlay 背景层——HTML 字符串恒定，React 轮询时不重建，
-      光晕呼吸动画连续；旧版单块 HTML 混着进度值，每 0.5s 重建一次导致
-      "整屏一闪一闪"。
+   1) .inzir-loading-overlay 背景层——HTML 字符串恒定，React 轮询时不重建。
    2) .inzir-loading-panelwrap 内容面板层——随进度重建，但自身无长周期动画。 */
 .inzir-loading-overlay {
     position: fixed;
@@ -1495,9 +1497,17 @@ div[class*="st-key-packaging_card_"] button {
     /* 遮罩阻断交互：生成期间页面不可误触，避免重复提交任务 */
     pointer-events: auto;
     cursor: progress;
-    background: rgba(242, 245, 251, .68);
-    -webkit-backdrop-filter: blur(20px) saturate(1.12);
-    backdrop-filter: blur(20px) saturate(1.12);
+    /* 禁止在这里加 backdrop-filter：打包 App 是 pywebview/WKWebView，
+       全屏 backdrop-filter 的模糊快照在 ffmpeg 吃满 CPU 或遮罩背后内容
+       重绘（任务列表每 2s 刷新进度）时会整层失效重算，表现为整屏一闪一闪
+       ——2026-10-06 用户二次反馈"还是会闪"的根因（上一批只清了内部滤镜，
+       这层留着；Chromium 无此问题，本地浏览器测不出来）。改用近不透明
+       渐变当幕布，光晕画在幕布之上，观感接近磨砂且零重采样成本。 */
+    background: linear-gradient(
+        180deg,
+        rgba(244, 246, 251, .97),
+        rgba(237, 241, 249, .93)
+    );
 }
 
 /* 面板固定层：盖在背景层之上（DOM 顺序靠后 + 同层级 z-index）。
@@ -1550,10 +1560,10 @@ div[class*="st-key-packaging_card_"] button {
     to { opacity: .42; }
 }
 
-/* 玻璃面板：不描硬边，用白玻璃 + 大投影浮在虚化背景上。
-   注意：面板内不要再写 backdrop-filter。外层遮罩已经有一层 backdrop-filter，
-   套娃的 backdrop-filter 会让面板背景随光晕动画逐帧重新采样，是"闪屏"的来源；
-   面板本身 74% 白 + 投影，去掉后观感几乎无差。 */
+/* 玻璃面板：不描硬边，用白玻璃 + 大投影浮在幕布上。
+   注意：面板内禁止写 backdrop-filter（WKWebView 下逐帧重采样会闪屏，
+   见 .inzir-loading-overlay 的注释）；
+   面板本身 88% 白 + 投影，观感几乎无差。 */
 .inzir-loading-panel {
     position: relative;
     z-index: 1;
@@ -1564,7 +1574,7 @@ div[class*="st-key-packaging_card_"] button {
     padding: 38px 44px 30px;
     border: 1px solid rgba(255, 255, 255, .92);
     border-radius: 30px;
-    background: rgba(255, 255, 255, .88);
+    background: rgba(255, 255, 255, .94);
     box-shadow: 0 28px 90px rgba(35, 55, 110, .16), 0 2px 10px rgba(35, 55, 110, .05);
     text-align: center;
 }
