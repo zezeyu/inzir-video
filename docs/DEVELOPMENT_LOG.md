@@ -3,6 +3,66 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-07（第四十三批）：一键追爆款独立页——AI 抓同行爆款 → 卡片挑选 → 改写成交接做视频
+
+**需求依据**：产品负责人 2026-10-07 口述需求——一键追爆款必须是**独立入口**
+（侧边栏），不能挤在做视频页里；AI 大模型一键抓最近同行的爆款文章和视频、
+卡片式展示（文案全文）、用户挑中意的、AI 一键改写成自己的文案、精修确认后
+点「去生成视频」进入剪视频工作流（选素材 → 选模板（可选）→ 文案已有了 →
+一键生成/精剪）。
+
+**修改的主要模块**：
+
+1. `app/services/trending.py`（新）：
+   - `fetch_trending_posts(keyword, business_context, count, language)`——
+     大模型产出「最近 30 天该行业同业短视频跑得最好的文案参照」，JSON 卡片
+     契约（id/title/content/platform/hook/reason/source），两级容错解析
+     （标准 JSON → 正则抽取最外层数组），失败返回空列表由界面提示重试；
+   - `rewrite_trending_posts(posts, keyword, business_context)`——挑中的参照
+     改写成这家店自己的口播文案，合规边界与 viral_reference 同源：**只学
+     手法（钩子/节奏/结构/情绪），不抄原句/原数字/原品牌名**；提示词带
+     钩子自检、空话黑名单、长短句交错、明确行动召唤；
+   - 数据来源说明：大模型产出参照（有联网能力的供应商带回真实热文，界面
+     标注「AI 整理」，不冒充实时爬取）。**真实网页搜索接入点已预留**——
+     接博查等搜索 API 即可切换，需要新的外部 Key，按阻塞项规则抛回。
+2. `webui/Main.py`：
+   - 侧边栏新增「一键追爆款」入口（做视频与我的作品之间，`nav_trending_button`），
+     页面分发新增 `current_page == "trending"`；
+   - `_render_trending_page`：关键词输入（默认取商家档案行业/主营）→ 一键抓取
+     （spinner 同步调用，与既有文案生成同模式）→ 8 张参照卡两列网格（文案全文
+     + 平台/钩子 chips + 为什么火）→ 点选切换（session flag，回调式）→
+     「AI 改写成我的文案」→ 精修 textarea →「去生成视频」；
+   - 文案交接 `_handoff_trending_to_create`：种 `quick_prefill_script` +
+     `quick_prefill_script_editor` + `video_script` + 双侧主题，跳做视频页；
+   - 四步流程第二步新增「文案已就绪」区块：可就地微调、可整条丢弃回到
+     AI 现写默认路径；`_submit_quick_generation` 的 `script` 参数接通
+     （带 script 时 `polish_script=False`，不做二遍精写）；「精细剪辑」
+     按钮回调同步携带 `video_script`。
+3. `webui/i18n/*.json`：13 语言补 24 键（写入 Translation 子对象）。
+4. 测试：`test/services/test_trending.py`（13 用例：解析/容错/提示词契约）、
+   `test/services/test_trending_page.py`（9 用例：页面骨架/抓取渲染/点选/
+   改写交接/就绪公示与丢弃/精细携带/提交参数带 script——AST 抽取 +
+   fake_st 模式）；`test_quick_create_intelligence.py` 两处命名空间补
+   `_current_quick_prefill_script` 桩。
+
+**验证结果**：
+- 单测：trending 服务 13 passed；页面流程 9 passed；受影响面 102 passed；
+- 全量回归（独占环境 + 绕代理）：**1610 passed / 17 skipped / 17405 subtests**
+  （新基线，上一基线 1588/17/16877）；
+- 真机端到端（8521 探针 + agent-browser 只读 + JS click）：DeepSeek 真实
+  抓取「全屋定制」→ 8 张高质量卡片（抖音/小红书/视频号/快手，钩子类型各异）→
+  挑 2 条 → AI 改写出全新文案（学价格冲突钩子、内容完全自研、带行动召唤）→
+  「去生成视频」→ 做视频页「文案已就绪」区块正确落位。
+- 打包 App：16 文件同步（cmp 核对）+ 包内冒烟编译 + 重签名 SIGN-OK +
+  Gatekeeper 预热 + 健康检查 8501:200 / _stcore/health ok。
+
+**遗留问题**：
+- 真实网页搜索（博查等 API）需要产品负责人决定是否采购——接入点已预留，
+  不阻塞现有功能；
+- 抓取/改写为同步 LLM 调用（8~60 秒 spinner），与既有文案生成一致；若后续
+  嫌慢可转后台任务 + 轮询。
+
+
 ## 2026-10-07（第四十一批）：运营后台 M1（P0）——FastAPI + React 全链路落地
 
 **需求依据**：`docs/ADMIN_PRD.md` + `docs/ADMIN_DEV.md`（b4f57c2 交付）。本期只做
