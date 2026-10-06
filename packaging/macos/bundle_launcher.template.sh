@@ -21,6 +21,11 @@ open_browser() {
 
 mkdir -p "$LOG_DIR" "$DATA_DIR"
 
+# 禁止运行时往包内写 .pyc：任何写入都会破坏代码签名密封，导致 TCC 把
+# App 识别为陌生程序（素材封面全变 "Operation not permitted"）。字节码
+# 已在打包/同步阶段用包内 runtime 预编译进包，此处只需禁止覆盖。
+export PYTHONDONTWRITEBYTECODE=1
+
 # 原生窗口优先（系统 WebKit，不经过浏览器）；窗口组件不可用时回退浏览器
 open_window() {
   if "$PYTHON_BIN" "$STAGE/native_window.py" "$1" "$STAGE/applet.icns" >> "$LOG_FILE" 2>&1; then

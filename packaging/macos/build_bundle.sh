@@ -77,6 +77,12 @@ fi
 cp "$PROJECT_DIR/requirements.txt" "$STAGE/requirements.txt"
 [ -f "$STAGE/config.toml" ] || cp "$PROJECT_DIR/config.example.toml" "$STAGE/config.toml"
 
+# 清掉开发机的 __pycache__（开发环境的 .pyc 与包内 3.11 runtime 版本不匹配，
+# 客户机首跑会全部重写，破坏 ad-hoc 签名密封 → TCC 权限失效），
+# 再用包内 runtime 预编译一份匹配的字节码：首跑零写入，密封保持完整。
+find "$STAGE/app" "$STAGE/webui" -name "__pycache__" -type d -prune -exec rm -rf {} +
+"$STAGE/runtime/bin/python3" -m compileall -q "$STAGE/app" "$STAGE/webui"
+
 # 4.5) 打包冒烟校验：关键模块必须可导入、Main.py 必须可编译。
 # 防止半成品包（新 Main.py + 缺 app/services 新模块）替换线上应用——
 # 曾导致运行中的 App 一交互就 ImportError 崩页（实测事故）。
