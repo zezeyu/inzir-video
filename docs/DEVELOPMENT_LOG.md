@@ -3,6 +3,61 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-06（第三十五批）：生成期整屏闪烁二次修复——真根因是 WKWebView 的全屏 backdrop-filter
+
+### 需求
+
+用户再次反馈"生成视频过程中，界面还是会闪"（第三十三批 `bc87b7c` 清过三层
+内部滤镜后未根治）。截图显示全屏 Loading（智能剪辑 43%，挑画面 4/12）。
+
+### 排查过程（重要：本批推翻并修正了两个归因）
+
+1. **推翻"DOM 重建"归因**：`8da2f08` 曾假设"进度字符串每 0.5s 变化 → 整个
+   遮罩 DOM 连带光晕动画重建"。实测（AST 抽取真实 `_render_fullscreen_loading`
+   新旧两版 A/B 渲染 + MutationObserver 探针，24 个轮询周期）：**进度字符串
+   变化时 DOM 零增删、节点零重建**——React 按 vdom 对齐只改文本节点。
+   分层结构（背景层字符串恒定 + 面板层动态）保留作为稳健性约束并有 AST
+   回归单测锁定，但它不是闪烁根源。
+2. **定位真根因**：打包 App 壳是 pywebview → **macOS WKWebView**。全屏
+   `backdrop-filter: blur(20px)` 的模糊快照在 ffmpeg 吃满 CPU 或遮罩背后
+   内容重绘（任务列表 fragment 每 2s 刷新运行中任务进度）时整层失效重算，
+   表现为整屏一闪一闪。Chromium 无此问题，所以本地浏览器探针（含 headless
+   WebKit 录屏逐帧亮度分析）都复现不了——窗口态 WKWebView 的合成路径才有。
+   第三十三批只删了遮罩内部的滤镜，外层这层 backdrop-filter 一直留着。
+
+### 修改的主要模块
+
+- `webui/Main.py`（`8da2f08`）：`_render_fullscreen_loading` 拆成两次
+  `st.markdown`——背景层（幕布+光晕，字符串恒定）与面板层（全部动态值）；
+  新增 `.inzir-loading-panelwrap` 固定层，面板过高时内部滚动。
+- `webui/styles.css`（`15919f5`）：**摘除全屏遮罩最后的 backdrop-filter**，
+  幕布改近不透明渐变（.93~.97），面板白底 .88→.94；注释写明本遮罩体系
+  禁止 backdrop-filter 及原因。
+- `test/services/test_webui_task.py`：新增 AST 结构回归
+  `test_fullscreen_loading_splits_stable_backdrop_from_dynamic_panel`——
+  背景层必须是无插值常量字符串，动态值只准出现在面板层。
+
+### 验证
+
+- 全量回归（独占环境，App 已退出）：**1557 passed / 17 skipped /
+  16195 subtests**（5m50s）。
+- 实测证据：MutationObserver 探针 24 周期 DOM 零增删；WebKit 录屏
+  （playwright webkit 26.0）逐帧亮度分析无周期性尖峰（headless 路径，
+  用于排除 DOM 层因素而非证明窗口态行为）。
+- 同步打包 App：文件 `cmp` 一致 + `codesign --verify --deep --strict` 通过
+  + 8501 返回 200。**教训：codesign --force 重签名会改写运行中二进制的
+  签名页，macOS 直接 SIGKILL 正在运行的 App 进程**——本批重签名时误杀了
+  一条用户在跑的生成任务（`9d1c8ff9`，audio 阶段，其 TTS 本身也在超时
+  重试），同步前必须先确认无在跑任务并退出 App。
+
+### 已知限制及下一步
+
+- 闪屏修复无法在本地无任务环境最终复现验证，需用户下一次真实生成确认；
+  若仍闪，下一个怀疑对象是 WKWebView 高内存压力下的图层丢弃（届时考虑
+  降低光晕尺寸/加 `will-change` 隔离）。
+- 幕布从磨砂改渐变，视觉上背景内容几乎不可见（原 68%+blur ≈ 大部分遮挡），
+  如用户觉得"太实"可回调 alpha 至 .85 左右。
+
 ## 记录规范
 
 每个功能完成一次可验证变更后追加记录，至少包含：
