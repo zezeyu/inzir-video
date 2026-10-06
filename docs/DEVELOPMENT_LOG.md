@@ -2273,3 +2273,66 @@ Dock 图标下方、菜单栏应用菜单、窗口归属全部显示「引知智
 ### 文档同步
 
 - 本条开发日志；PENDING_CONFIRMATIONS 决策记录补一条（懒渲染 + 守护测试更新）。
+
+## 2026-10-06（第三十五批）：保存入口全线收口——查清「下载变全屏播放」的外壳级根因
+
+### 缘起
+
+用户报「点击下载视频后变成全屏播放页、退出不了」，上一批（第三十三批）已在
+WebUI 侧把成片保存改成「系统对话框优先 + 落盘兜底」，但**根因没查到底**：
+只知道现象，不知道外壳为什么这么做。本批把根因查实，并据此扫掉同类隐患。
+
+### 根因（外壳层，读打包 App 内置的 pywebview 源码得出）
+
+打包 App 的窗口是 **pywebview + 系统 WebKit**（此前代码注释错写成 Electron）。
+`…/Resources/runtime/lib/python3.11/site-packages/webview/platforms/cocoa.py`：
+
+1. `webView_decidePolicyForNavigationResponse_decisionHandler_`——只要
+   `navigationResponse.canShowMIMEType()` 成立就 `Allow` 导航。mp4 能被 WebKit
+   直接显示，于是**整个窗口被导航成那个视频的播放页**，没有返回入口 → 用户描述
+   的「全屏播放页、退不出去」。
+2. `ALLOW_DOWNLOADS`（`webview/__init__.py`）默认 **False**，产品也没打开它：
+   - `webView_decidePolicyForNavigationAction…` 里 `action.shouldPerformDownload()`
+     那条「转成下载」分支直接失效；
+   - 不能显示的类型（如 zip）落到 `webView_decidePolicyForNavigationResponse…`
+     最后的 `else: Cancel` → **下载被静默取消**，按钮看着像没反应。
+
+### 改动
+
+- `webui/Main.py` 新增统一保存实现：
+  - `_save_with_system_dialog(source, default_name) -> (状态, 落盘路径)`：状态四态
+    `saved / cancelled / fallback / failed`；`source` 支持文件路径或 bytes（bytes 先
+    写临时文件，用完即删）。
+  - `_render_save_action(source, default_name, key_prefix, label, mime, *, disabled,
+    fallback_label)`：桌面端渲染普通按钮 → 系统保存对话框；弹不出来/失败则直接
+    复制到「下载」文件夹；连复制都失败才露出浏览器下载按钮。网页端行为不变。
+  - `_render_video_save_action` 保留原签名，改成薄封装（结果页与作品库零改动）。
+- 扫掉三处仍在裸摆 `st.download_button` 的位置（否则桌面端迟早踩同一坑）：
+  - 设置页「导出设置」（json）→ 桌面端原本会把窗口顶成一页 json 文本；
+  - 设置页「导出密钥」（json，无密钥时保持禁用）→ 同上；
+  - 设置页「诊断包」（zip）→ 桌面端原本下载被静默取消。
+- 顺手改正两处把外壳写成「Electron」的误导注释。
+
+### 用户可见结果
+
+- 桌面端「保存到电脑 / 导出设置 / 导出密钥 / 下载诊断包」全部走系统保存对话框，
+  选完即存；用户取消时静默结束；对话框异常时自动落到「下载」文件夹并提示文件名。
+- 再不会有任何一个按钮把主界面顶成视频播放页或一页纯文本。
+
+### 验证
+
+- **界面级实测**（开发实例 8510 + 假 `osascript` 替身 + `HOME` 指向临时目录，
+  不弹真窗、不脏用户下载夹）：作品页 21 个保存按钮全部为「保存到电脑」，
+  **没有任何下载按钮**；点击后页面地址不变，落盘文件内容与原片一致，
+  出现「已保存到电脑」提示；取消场景无提示、无文件、无下载按钮；对话框失败场景
+  自动复制到「下载」文件夹且重名自增。
+- 新增 3 项单测覆盖 bytes 路径（成功 / 取消 / 兜底重名自增），并更新
+  `test_webui_task.py` 里抽函数命名空间与下载按钮 kwargs 断言。
+- 全量回归：见本条提交后的 `pytest test/ -q` 结果。
+
+### 已知限制及下一步
+
+- 结果为即时落盘，用户看不到「进度条」；大文件（数百 MB 成片）走浏览器下载兜底时
+  会把内容读进内存，属罕见的末级兜底路径。
+- 若未来要支持真正的后台下载进度，需要给外壳注册下载代理（`ALLOW_DOWNLOADS=True`
+  并接管 `DownloadDelegate`），本轮不做。

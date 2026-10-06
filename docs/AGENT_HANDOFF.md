@@ -33,6 +33,7 @@
 | 2026-10-05 | **智能包装模板**（参考剪映「智能包装」）：7 套包装方案（营销带货/科技风/生活Vlog/综艺娱乐/知识干货/价格报价/情感口播）各打包「剪辑节奏 + 字幕样式 + 配音腔调 + 转场 + 配乐 + 标题条」；一键模式按内容自动匹配、「换一批」换整套；精细模式 Step B 新增「画面包装」卡片画廊 | ✅ 已完成 |
 | 2026-10-05 | **精细模式 R3 默认值贯通**：精细模式初值改由自动决策引擎给出（风格推断 + 画幅建议），记住用户上次选择；「改文案重做」与被重做内容共用同一决策源；任务恢复补回包装模板 | ✅ 已完成 |
 | 2026-10-06 | **用户成片反馈五连修**：① 生成页闪烁（删遮罩三层冗余 blur 滤镜）；② 一键模式补「画面包装」下拉（显式选七套预设，非 auto 不参与换一批轮换）；③ 40%/50% 卡顿（图片先裁到画幅再渲染 + 渲染片段缓存复用 + 挑画面/剪辑合成逐条子进度「x/y」）；④ 成片质量（marketing 补 hot_red 标题条；viral_seeding/bold_pop/marketing 字幕逐字→整句；标题条启发式只取第一短句、每行≤8字）；⑤ 下载变全屏播放（统一保存入口：原生对话框→复制到「下载」夹→浏览器下载兜底，用户取消静默） | ✅ 已完成 |
+| 2026-10-06 | **保存入口全线收口**：查清「下载变全屏播放」的**外壳级根因**（pywebview/WKWebView 的 `canShowMIMEType` 成立即 Allow 导航 + `ALLOW_DOWNLOADS` 默认 False），据此把设置页三处仍在裸摆的导出按钮（参数预设 / 密钥备份 / 诊断包）也收口到统一保存入口——否则桌面端「导出设置」「导出密钥」会把窗口顶成一页 json 文本、「诊断包」的下载被静默取消（按钮像没反应） | ✅ 已完成 |
 
 > 对应 Git 提交：
 > - `445ee70` docs + 改造方案
@@ -98,9 +99,7 @@
   `_apply_creation_style` / `_mark_fine_aspect_manual`（on_change 标记 manual）
 - **任务管线**：`app/services/task.py`（`_resolve_packaging_template` → `_resolve_auto_template`；
   素材/合成阶段的子进度经 `_report_stage_progress` 用 `patch_task` 写 `stage_done/stage_total`）
-- **成片保存统一入口**：`webui/Main.py` 的 `_render_video_save_action`（原生对话框 →
-  复制到「下载」夹 → 浏览器下载兜底；结果页与作品库都走它，桌面端**禁止**直接摆
-  `st.download_button`）
+- **保存到本机统一入口**：`webui/Main.py` 的 `_render_save_action(source, default_name, key_prefix, label, mime)`——`source` 可以是文件路径或 bytes；桌面端弹系统保存对话框 → 复制到「下载」夹 → 浏览器下载兜底（取消静默）。成片走薄封装 `_render_video_save_action`，设置页的参数预设/密钥备份/诊断包直接调 `_render_save_action`。全套落盘逻辑在 `_save_with_system_dialog`（bytes 先写临时文件再复用对话框逻辑）。**桌面端任何地方都不要裸摆 `st.download_button`**（见第 8 节外壳根因）。
 - **脚本生成/精写**：`app/services/llm.py`（`polish_script`）
 - **视频参数模型**：`app/models/schema.py`
 - **测试回归**：`test/`（当前基线 **1507 passed / 17 skipped**，空闲机器约 4 分钟，
@@ -134,6 +133,22 @@
   说明签名坏了，立即跑 `codesign --verify --deep --strict` 检查。
 - **nohup + & 在沙箱里会随 shell 退出被杀掉**：长时后台任务请用 Bash 工具的
   `run_in_background=true`。
+- **「下载变全屏播放页、退不出去」的根因在外壳层，不在 WebUI**（2026-10-06 查明）：
+  打包 App 用 pywebview + 系统 WebKit（不是 Electron，代码里旧注释写错了）。
+  看 `/Applications/引知智影.app/Contents/Resources/runtime/lib/python3.11/
+  site-packages/webview/platforms/cocoa.py`：
+  - `webView_decidePolicyForNavigationResponse_decisionHandler_`：只要
+    `navigationResponse.canShowMIMEType()` 成立就 **Allow 导航**——mp4 当然能显示，
+    于是整个窗口被导航成那个视频的播放页，Dock 上退不回来。
+  - `ALLOW_DOWNLOADS` 默认 **False**（`webview/__init__.py`），所以
+    `decidePolicyForNavigationAction` 里 `shouldPerformDownload()` 那条下载分支
+    根本不生效；不能显示的类型（zip）落到最后 `else: Cancel` → **下载被静默取消**。
+  结论：**桌面端不要依赖 `st.download_button`**，一律走 `_render_save_action`
+  （系统对话框 + 落盘兜底）。这条也适用于以后新加的「导出/下载」按钮。
+- **验证保存类交互别弹真对话框**：在临时目录放假 `osascript`（成功场景 `echo <目标路径>`，
+  取消场景 `echo "…(-128)" >&2; exit 1`）并前置到 `PATH`，再用 `HOME` 指向临时目录
+  隔离「下载」夹，就能走真实代码路径而完全不打扰用户（见
+  `test/services/test_webui_works_save.py`）。
 - **全量回归必须独占环境**：打包 App（8501 三件套）在跑时执行 `pytest test/`
   会把 3m48s 拖到 30 分钟以上，并制造大量超时型假失败（voice_preview /
   voices_page / task_retry / controller_video）。跑全量前先退出 App，之后

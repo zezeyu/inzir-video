@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import webbrowser
 from collections.abc import Mapping
@@ -1359,8 +1360,9 @@ def _save_video_with_system_dialog_status(video_path: str, default_name: str) ->
     区分"用户取消"和"弹不出来"：取消不该再提示保存失败，更不该把用户推向
     打包 App 里那个会全屏播放的浏览器下载按钮。
 
-    打包 App 中 st.download_button 会被 Electron 壳层错误地打开为全屏播放
-    且无法退出，因此桌面端优先使用原生系统对话框。
+    打包 App 用系统 WebKit 当窗口：st.download_button 指向视频时会被它当成
+    「可显示内容」直接导航过去（整窗全屏播放且无法退出），因此桌面端优先
+    使用原生系统对话框。
     """
     if not os.path.isfile(video_path):
         return "failed"
@@ -1465,65 +1467,133 @@ def _copy_video_to_downloads(video_path: str, default_name: str) -> str:
         return ""
 
 
-def _render_video_save_action(
-    video_path: str,
+def _save_with_system_dialog(source, default_name: str) -> tuple[str, str]:
+    """把成片（或内存里的内容）交给系统保存对话框，返回 (状态, 落盘路径)。
+
+    状态四态：``saved`` / ``cancelled`` / ``fallback``（对话框不可用，已直接
+    落进「下载」文件夹）/ ``failed``。内存内容先写成临时文件再复用同一套复制
+    逻辑——系统保存对话框只会把「已经存在的文件」复制到用户选的位置。
+    """
+    staged = ""
+    try:
+        if isinstance(source, (bytes, bytearray)):
+            suffix = os.path.splitext(default_name)[1] or ".bin"
+            handle, staged = tempfile.mkstemp(prefix="inzir-save-", suffix=suffix)
+            with os.fdopen(handle, "wb") as file_obj:
+                file_obj.write(bytes(source))
+            file_path = staged
+        else:
+            file_path = str(source)
+
+        if not os.path.isfile(file_path):
+            return "failed", ""
+
+        status = _save_video_with_system_dialog_status(file_path, default_name)
+        if status in ("saved", "cancelled"):
+            return status, ""
+
+        copied = _copy_video_to_downloads(file_path, default_name)
+        if copied:
+            return "fallback", copied
+        return "failed", ""
+    except Exception:
+        logger.exception("failed to save file with system dialog")
+        return "failed", ""
+    finally:
+        if staged:
+            try:
+                os.unlink(staged)
+            except OSError:
+                pass
+
+
+def _render_save_action(
+    source,
     default_name: str,
     key_prefix: str,
-    label: str | None = None,
+    label: str,
+    mime: str,
+    *,
+    disabled: bool = False,
+    fallback_label: str | None = None,
 ) -> None:
-    """成片保存入口：桌面端先弹系统保存对话框，弹不出来才降级。
+    """统一的「保存到本机」入口：桌面端先弹系统保存对话框，弹不出来才降级。
 
-    **不要在桌面端直接摆 st.download_button**：打包 App 的 Electron 壳会把
-    它当成媒体打开成整窗播放页，用户退不出去（2026-10-05 用户报障）。网页端
-    没有原生对话框，保持原有的下载按钮，行为不变。
+    **不要在桌面端直接摆 st.download_button**：打包 App 用系统 WebKit 当窗口，
+    它拿到「自己能直接显示」的内容会把这个窗口导航过去——视频会变成全屏播放页
+    且退不出去（2026-10-05 用户报障），预设/密钥这类 json 会变成一页文本；
+    拿到「不能显示」的内容（诊断包 zip）又把下载静默取消，按钮看着像没反应。
+    （依据：pywebview 的 cocoa 实现里 ``canShowMIMEType`` 成立就 Allow 导航，
+    而 ``ALLOW_DOWNLOADS`` 默认关闭。）
 
-    桌面端的降级顺序：原生对话框 →（对话框不可用/失败）直接复制到「下载」
-    文件夹 →（连复制都失败）才露出浏览器下载按钮。
+    桌面端降级顺序：系统对话框 →（弹不出来/失败）直接落进「下载」文件夹 →
+    （连复制都失败）才露出浏览器下载按钮。网页端没有原生对话框，保持原有
+    下载按钮不变。
     """
-    save_label = label or tr("Save To Computer")
-    download_label = label or tr("Download Video")
+    download_label = fallback_label or label
     if _desktop_native_save_available():
         if st.button(
-            save_label,
+            label,
             key=f"{key_prefix}_native_save",
             icon=":material/save_alt:",
             use_container_width=True,
+            disabled=disabled,
         ):
-            status = _save_video_with_system_dialog_status(video_path, default_name)
+            status, saved_path = _save_with_system_dialog(source, default_name)
             if status == "saved":
                 st.session_state.pop(f"{key_prefix}_needs_download", None)
                 _flash(tr("Saved To Computer"))
             elif status == "cancelled":
                 # 用户主动取消：静默结束，不提示失败、不露出下载按钮。
                 st.session_state.pop(f"{key_prefix}_needs_download", None)
-            else:
-                copied = _copy_video_to_downloads(video_path, default_name)
-                if copied:
-                    st.session_state.pop(f"{key_prefix}_needs_download", None)
-                    _flash(
-                        tr("Save To Downloads Done").format(
-                            name=os.path.basename(copied)
-                        )
+            elif status == "fallback":
+                st.session_state.pop(f"{key_prefix}_needs_download", None)
+                _flash(
+                    tr("Save To Downloads Done").format(
+                        name=os.path.basename(saved_path)
                     )
-                else:
-                    st.session_state[f"{key_prefix}_needs_download"] = True
+                )
+            else:
+                st.session_state[f"{key_prefix}_needs_download"] = True
         if not st.session_state.get(f"{key_prefix}_needs_download"):
             return
         st.warning(tr("Save Fallback Info"))
 
-    if not os.path.isfile(video_path):
-        return
-    with open(video_path, "rb") as video_file:
-        st.download_button(
-            download_label,
-            data=video_file,
-            file_name=default_name,
-            mime=mimetypes.guess_type(video_path)[0] or "video/mp4",
-            key=f"{key_prefix}_download",
-            icon=":material/download:",
-            on_click="ignore",
-            use_container_width=True,
-        )
+    if isinstance(source, (bytes, bytearray)):
+        data = bytes(source)
+    else:
+        if not os.path.isfile(source):
+            return
+        with open(source, "rb") as source_file:
+            data = source_file.read()
+    st.download_button(
+        download_label,
+        data=data,
+        file_name=default_name,
+        mime=mime,
+        key=f"{key_prefix}_download",
+        icon=":material/download:",
+        on_click="ignore",
+        use_container_width=True,
+        disabled=disabled,
+    )
+
+
+def _render_video_save_action(
+    video_path: str,
+    default_name: str,
+    key_prefix: str,
+    label: str | None = None,
+) -> None:
+    """成片保存入口（保留原签名，内部走统一的保存实现）。"""
+    _render_save_action(
+        video_path,
+        default_name,
+        key_prefix,
+        label or tr("Save To Computer"),
+        mimetypes.guess_type(video_path)[0] or "video/mp4",
+        fallback_label=label or tr("Download Video"),
+    )
 
 
 def _retry_failed_task(task_id):
@@ -2865,8 +2935,9 @@ def _render_work_card(work: LocalWork, profiles_by_id: dict) -> None:
                 st.rerun(scope="app")
         with action_cols[1]:
             if work.is_available:
-                # 打包 App 里 st.download_button 会被 Electron 错误地打开成全屏
-                # 播放且无法退出，因此统一走「原生保存优先 + 下载兜底」入口。
+                # 打包 App 里 st.download_button 会被系统 WebKit 当成可显示内容
+                # 直接导航成整窗全屏播放且无法退出，因此统一走「原生保存优先
+                # + 下载兜底」入口。
                 _render_video_save_action(
                     work.video_path,
                     _build_video_download_name(
@@ -4938,16 +5009,14 @@ def _render_settings_transfer(params):
         preset_payload = _build_settings_preset_payload(
             params.model_dump(mode="json"), config.project_version
         )
-        st.download_button(
-            tr("Export Settings"),
-            data=json.dumps(preset_payload, ensure_ascii=False, indent=2).encode(
+        _render_save_action(
+            json.dumps(preset_payload, ensure_ascii=False, indent=2).encode(
                 "utf-8"
             ),
-            file_name=SETTINGS_PRESET_FILE_NAME,
-            mime="application/json",
-            use_container_width=True,
-            key="export_settings_preset_button",
-            icon=":material/download:",
+            SETTINGS_PRESET_FILE_NAME,
+            "export_settings_preset",
+            tr("Export Settings"),
+            "application/json",
         )
         uploaded_preset = st.file_uploader(
             tr("Import Settings"),
@@ -4992,17 +5061,15 @@ def _render_key_backup_settings(panel):
         )
         backup_key_count = _count_backup_keys(backup_payload["keys"])
         st.caption(tr("Key Backup Summary").format(count=backup_key_count))
-        st.download_button(
-            tr("Export Keys"),
-            data=json.dumps(backup_payload, ensure_ascii=False, indent=2).encode(
+        _render_save_action(
+            json.dumps(backup_payload, ensure_ascii=False, indent=2).encode(
                 "utf-8"
             ),
-            file_name=KEY_BACKUP_FILE_NAME,
-            mime="application/json",
+            KEY_BACKUP_FILE_NAME,
+            "export_key_backup",
+            tr("Export Keys"),
+            "application/json",
             disabled=backup_key_count == 0,
-            use_container_width=True,
-            key="export_key_backup_button",
-            icon=":material/download:",
         )
 
         uploaded_backup = st.file_uploader(
@@ -5194,15 +5261,14 @@ def _render_settings_dialog():
                     )
                 diagnostics_package = st.session_state.get("diagnostics_package")
                 if diagnostics_package:
-                    st.download_button(
-                        tr("Diagnostics Download"),
-                        data=diagnostics_package,
-                        file_name=st.session_state.get(
+                    _render_save_action(
+                        diagnostics_package,
+                        st.session_state.get(
                             "diagnostics_package_name", "inzir-diagnostics.zip"
                         ),
-                        mime="application/zip",
-                        key="diagnostics_download_button",
-                        use_container_width=True,
+                        "diagnostics_package",
+                        tr("Diagnostics Download"),
+                        "application/zip",
                     )
                 st.caption(tr("Diagnostics Privacy Note"))
 

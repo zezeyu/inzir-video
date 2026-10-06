@@ -167,6 +167,11 @@ def test_completed_task_renders_subject_named_video_download(
             "_render_video_version_statuses",
             "_render_generation_task_snapshot",
             "_render_video_save_action",
+            # 保存入口已收口成统一实现：只抽 _render_video_save_action
+            # 会让它调用的 _render_save_action 变成未定义名（AST 抽取的
+            # 命名空间只认被点名的函数）。
+            "_render_save_action",
+            "_save_with_system_dialog",
     }
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
@@ -198,7 +203,10 @@ def test_completed_task_renders_subject_named_video_download(
             self.videos.append(video_path)
 
         def download_button(self, label, data, **kwargs):
-            self.downloads.append((label, data.read(), kwargs))
+            # 保存入口统一收口后，兜底下载按钮拿到的是已经读好的 bytes；
+            # 兼容文件对象写法，方便两种来源共用同一个假实现。
+            payload = data.read() if hasattr(data, "read") else data
+            self.downloads.append((label, payload, kwargs))
 
         def button(self, _label, **_kwargs):
             # 网页端分支不会渲染原生保存按钮；这里只是兜底，避免误调用崩掉。
@@ -268,6 +276,7 @@ def test_completed_task_renders_subject_named_video_download(
                 "icon": ":material/download:",
                 "on_click": "ignore",
                 "use_container_width": True,
+                "disabled": False,
             },
         )
     ]

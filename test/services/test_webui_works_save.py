@@ -166,3 +166,75 @@ def test_works_save_failure_copies_to_downloads(monkeypatch, tmp_path, sample_vi
     assert second == str(downloads_dir / "成片-1.mp4")
     assert Path(first).read_bytes() == Path(sample_video).read_bytes()
     assert Path(second).read_bytes() == Path(sample_video).read_bytes()
+
+
+def _save_with_system_dialog(monkeypatch, tmp_path):
+    """拿到模块里的统一保存实现，并把「下载」目录换成临时目录。
+
+    ``_downloads_dir`` 必须打在模块对象上：直接调模块函数（不走 AppTest）
+    时打桩才生效，也就不会碰到用户真实的下载目录。
+    """
+    _warm_up_streamlit(_app())
+    from webui import Main as webui_main
+
+    downloads_dir = tmp_path / "Downloads"
+    downloads_dir.mkdir(exist_ok=True)
+    monkeypatch.setattr(webui_main, "_downloads_dir", lambda: downloads_dir)
+    return webui_main, downloads_dir
+
+
+def test_memory_content_saves_through_system_dialog(monkeypatch, tmp_path):
+    """内存里的内容（预设/密钥/诊断包）走对话框成功后落到用户选的位置。"""
+    dst = tmp_path / "preset.json"
+    shim_dir = _install_fake_osascript(tmp_path, dest=dst)
+    monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ['PATH']}")
+    webui_main, downloads_dir = _save_with_system_dialog(monkeypatch, tmp_path)
+
+    status, saved_path = webui_main._save_with_system_dialog(
+        b'{"version": "1.3.7"}', "settings-preset.json"
+    )
+
+    assert status == "saved"
+    assert saved_path == ""
+    assert dst.read_bytes() == b'{"version": "1.3.7"}'
+    # 中转用的临时文件必须清理干净，别在系统临时目录留垃圾。
+    assert not list(downloads_dir.iterdir())
+    assert not list(tmp_path.glob("inzir-save-*"))
+
+
+def test_memory_content_cancel_stays_silent(monkeypatch, tmp_path):
+    """取消对话框：状态为 cancelled，不写任何文件、不落「下载」兜底。"""
+    shim_dir = _install_fake_osascript(tmp_path)
+    monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ['PATH']}")
+    webui_main, downloads_dir = _save_with_system_dialog(monkeypatch, tmp_path)
+
+    status, saved_path = webui_main._save_with_system_dialog(
+        b"{}", "keys.json"
+    )
+
+    assert status == "cancelled"
+    assert saved_path == ""
+    assert not list(downloads_dir.iterdir())
+
+
+def test_memory_content_dialog_failure_falls_back_to_downloads(monkeypatch, tmp_path):
+    """对话框弹不出来时兜底写「下载」文件夹（重名自增），并如实报状态。"""
+    shim_dir = tmp_path / "fake-bin"
+    shim_dir.mkdir()
+    shim = shim_dir / "osascript"
+    shim.write_text('#!/bin/bash\necho "boom (-1708)" >&2\nexit 2\n')
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim_dir}:{os.environ['PATH']}")
+    webui_main, downloads_dir = _save_with_system_dialog(monkeypatch, tmp_path)
+
+    first_status, first_path = webui_main._save_with_system_dialog(
+        b"diagnostics", "inzir-diagnostics.zip"
+    )
+    second_status, second_path = webui_main._save_with_system_dialog(
+        b"diagnostics", "inzir-diagnostics.zip"
+    )
+
+    assert first_status == second_status == "fallback"
+    assert Path(first_path).read_bytes() == b"diagnostics"
+    assert Path(second_path).name == "inzir-diagnostics-1.zip"
+    assert Path(second_path).read_bytes() == b"diagnostics"
