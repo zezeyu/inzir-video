@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from app.models.schema import VideoAspect
-from app.services import output_templates, packaging_templates, quick_publish, style_inference
+from app.services import llm, output_templates, packaging_templates, quick_publish, style_inference
 
 ROOT_DIR = Path(__file__).parent.parent.parent
 WEBUI_MAIN = ROOT_DIR / "webui" / "Main.py"
@@ -567,6 +567,7 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
         ),
         "quick_publish": quick_publish,
         "packaging_templates": packaging_templates,
+        "llm": llm,
         "_submit_quick_generation": MagicMock(),
         "_toast_quick_submission_feedback": MagicMock(),
         "_render_current_generation_task": MagicMock(),
@@ -614,6 +615,7 @@ def _card_namespace(session, current_task_renderer):
         ),
         "quick_publish": quick_publish,
         "packaging_templates": packaging_templates,
+        "llm": llm,
         "_submit_quick_generation": MagicMock(),
         "_toast_quick_submission_feedback": MagicMock(),
         "_render_current_generation_task": current_task_renderer,
@@ -895,6 +897,7 @@ def _restore_namespace(session):
         "st": _fake_st(session),
         "os": os,
         "packaging_templates": packaging_templates,
+        "llm": llm,
         "output_templates": output_templates,
         "VideoAspect": VideoAspect,
         "CREATION_STYLE_PRESETS": _creation_style_presets_stub(),

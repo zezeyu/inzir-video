@@ -479,6 +479,21 @@ def is_voxcpm_voice(voice_name: str | None) -> bool:
     return (voice_name or "").startswith("voxcpm:")
 
 
+def is_voxcpm_configured() -> bool:
+    """VoxCPM TTS 是否已配好可用的 API Key 与模型 ID。
+
+    供提交前预检使用：没配好就提前拦下并给出可操作提示，而不是让任务
+    跑到配音阶段才失败（2026-10-06 用户任务 a80273af 即栽在这里）。
+    """
+    section = getattr(config, "voxcpm", None)
+    if not isinstance(section, dict):
+        return False
+    return bool(
+        str(section.get("api_key", "") or "").strip()
+        and str(section.get("model_id", "") or "").strip()
+    )
+
+
 def get_fish_audio_api_key() -> str:
     configured_key = str(config.fish_audio.get("api_key", "") if hasattr(config, "fish_audio") and isinstance(config.fish_audio, dict) else "").strip()
     return configured_key or os.getenv("FISH_API_KEY", "").strip()

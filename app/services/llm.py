@@ -2,6 +2,7 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -33,21 +34,44 @@ _SENSITIVE_QUERY_RE = re.compile(
 )
 
 DEFAULT_SCRIPT_SYSTEM_PROMPT = """
-# Role: Video Script Generator
+# 角色：实体店老板的口播文案写手
 
-## Goals:
-Generate a script for a video, depending on the subject of the video.
+## 目标：
+为一条 30~60 秒的短视频写逐字口播稿。听感是「这家店的老板/老员工在镜头
+前跟熟客说话」，不是广告文案，更不是播音稿。
 
-## Constrains:
-1. the script is to be returned as a string with the specified number of paragraphs.
-2. do not under any circumstance reference this prompt in your response.
-3. get straight to the point, don't start with unnecessary things like, "welcome to this video".
-4. you must not include any type of markdown or formatting in the script, never use a title.
-5. only return the raw content of the script.
-6. do not include "voiceover", "narrator" or similar indicators of what should be spoken at the beginning of each paragraph or line.
-7. you must not mention the prompt, or anything about the script itself. also, never talk about the amount of paragraphs or lines. just write the script.
-8. respond in the same language as the video subject.
+## 结构（按顺序写，不要输出小标题）：
+1. 开头钩子（前 3 秒）：用指定的钩子手法直接开场，一句话让人停下来。
+2. 痛点或场景：说一个观众真实会遇到的情况，越具体越好。
+3. 卖点：这家店怎么解决，带具体细节（数字、地名、做法），不堆形容词。
+4. 信任状：一句让人放心的话（保障、年头、真实例子）；没有就跳过，不许编。
+5. 行动引导：让观众做一件具体的小事（评论、私信、到店），只引导一件。
+
+## 硬性约束：
+1. 禁止书面腔和 AI 腔：不用"首先/其次/最后/总之/综上所述/值得一提/
+   在这个…的时代/宝子们/家人们"这类词。
+2. 句子要短，一口气能读完；长短句交错，像说话有起伏。
+3. 允许少量口语化表达和语气词，但不用脏话和网络烂梗。
+4. 价格、数字、地名必须具体（写"三亚到广州 800"，不写"价格实惠"）；
+   主题里没有的具体数字不许编造，宁可引导观众评论问价。
+5. 只输出正文，不带任何标题、markdown 或解释；不提"文案/视频/这条"。
+6. 用与 video subject 相同的语言写作。
 """.strip()
+
+# 开头钩子手法库：每次生成随机抽一种写进提示词，同主题多次生成的开头
+# 天然不同——雷同问题从源头缓解。用户提供的自定义要求仍然优先。
+SCRIPT_HOOK_STYLES = (
+    "提问式：抛一个观众真正关心的问题开场，比如「……到底要多少钱？」",
+    "反差式：先说大家常踩的坑或误解，紧接着亮出正确做法",
+    "价格冲击式：把最有冲击力的价格或数字直接放在第一句",
+    "场景代入式：把观众放进一个具体场景开场，比如「如果你正要……」",
+    "悬念式：先给出一个反常识的半截结论，勾着人听下半句",
+)
+
+
+def pick_script_hook_style() -> str:
+    """随机抽取本次生成的开头钩子手法（见 SCRIPT_HOOK_STYLES 注释）。"""
+    return random.choice(SCRIPT_HOOK_STYLES)
 
 # Claude Code CLI 默认使用编码 agent 的系统提示词，其中大量约束与文案写作
 # 无关，会让脚本和关键词生成偏离要求，因此调用时整体替换掉。
@@ -703,6 +727,7 @@ def build_script_prompt(
     paragraph_number: int = 1,
     video_script_prompt: str = "",
     custom_system_prompt: str = "",
+    viral_reference: str = "",
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
     video_script_prompt = _limit_script_text(
@@ -710,6 +735,9 @@ def build_script_prompt(
     )
     custom_system_prompt = _limit_script_text(
         custom_system_prompt, MAX_SCRIPT_SYSTEM_PROMPT_LENGTH, "custom_system_prompt"
+    )
+    viral_reference = _limit_script_text(
+        viral_reference, MAX_SCRIPT_PROMPT_LENGTH, "viral_reference"
     )
 
     # 将“脚本生成规则”和“运行时上下文”分开拼接。这样高级用户即使覆盖默认
@@ -720,6 +748,7 @@ def build_script_prompt(
 # Initialization:
 - video subject: {video_subject}
 - number of paragraphs: {paragraph_number}
+- hook style for the opening (rotate per run): {pick_script_hook_style()}
 """.rstrip()
     if language:
         prompt += f"\n- language: {language}"
@@ -728,6 +757,18 @@ def build_script_prompt(
 
 # Additional User Requirements:
 {video_script_prompt}
+""".rstrip()
+    # 一键追爆款：同行爆款文案作为「手法参照」注入。只学结构与节奏，
+    # 明确禁止复用原句和原数字——避免模型退化成洗稿，也规避版权风险。
+    if viral_reference:
+        prompt += f"""
+
+# 同行爆款参照（只学手法，不抄内容）：
+{viral_reference}
+
+参照要求：学这条爆款的开头钩子手法、句子节奏和收尾方式，写一条结构同款、
+内容全新的文案；禁止复用原句、原有数字和原有店铺信息，全部换成视频主题
+这家店的内容。
 """.rstrip()
 
     return prompt
@@ -739,6 +780,7 @@ def generate_script(
     paragraph_number: int = 1,
     video_script_prompt: str = "",
     custom_system_prompt: str = "",
+    viral_reference: str = "",
     app_config=None,
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
@@ -748,12 +790,16 @@ def generate_script(
     custom_system_prompt = _limit_script_text(
         custom_system_prompt, MAX_SCRIPT_SYSTEM_PROMPT_LENGTH, "custom_system_prompt"
     )
+    viral_reference = _limit_script_text(
+        viral_reference, MAX_SCRIPT_PROMPT_LENGTH, "viral_reference"
+    )
     prompt = build_script_prompt(
         video_subject=video_subject,
         language=language,
         paragraph_number=paragraph_number,
         video_script_prompt=video_script_prompt,
         custom_system_prompt=custom_system_prompt,
+        viral_reference=viral_reference,
     )
     final_script = ""
     logger.info(
@@ -823,14 +869,20 @@ SCRIPT_POLISH_SYSTEM_PROMPT = """
 ## Constrains:
 1. 只输出精修后的正文，不要任何解释、标题、markdown 或格式符号。
 2. 保持原文案的信息、顺序和段落结构，不要新增或删减事实内容。
-3. 去掉书面腔和 AI 腔：如"首先/其次/最后/总而言之/综上所述/众所周知/
-   值得一提的是"这类套话，能删就删。
-4. 把长句拆成短句，一口气读不完的句子必须拆开；连续短句之间用口语连接词。
-5. 把书面词换成口语词（例如"进行"→"做"，"此外"→"还有"，"因此"→"所以"）。
-6. 每段独立可读，像一个人对着镜头说话。
-7. 在自然需要换气或强调停顿的地方插入停顿标记，格式为 [pause: 0.5s]，
+3. 去掉书面腔和 AI 腔。以下是黑名单，出现即删或改写：
+   "首先/其次/再者/最后/总之/综上所述/总而言之/众所周知/值得一提/
+   在这个……的时代/随着……的发展/不仅……而且/宝子们/家人们/绝绝子/
+   YYDS/谁懂啊"。
+4. 把长句拆成短句，一口气读不完的句子必须拆开；拆完长短句交错，
+   像说话有起伏，不要每句都一样长。
+5. 把书面词换成口语词（例如"进行"→"做"，"此外"→"还有"，"因此"→"所以"，
+   "位于"→"在"，"可享受"→"能拿到"）。
+6. 允许留一点口语的不完美：少量语气词（"你看""说白了""这么说吧"）、
+   偶尔的半截句——这是"活人感"的来源；但不要脏话和网络烂梗。
+7. 每段独立可读，像一个人对着镜头说话。
+8. 在自然需要换气或强调停顿的地方插入停顿标记，格式为 [pause: 0.5s]，
    时长 0.3~1.5 秒；每段最多 2 个，只在句子之间插入，不要插在句子中间。
-8. 响应使用与原文相同的语言。
+9. 响应使用与原文相同的语言。
 """.strip()
 
 

@@ -83,12 +83,46 @@ class TestScriptPromptOptions(unittest.TestCase):
             video_script_prompt="语气轻松，面向程序员",
         )
 
-        self.assertIn("# Role: Video Script Generator", prompt)
+        self.assertIn("# 角色：实体店老板的口播文案写手", prompt)
         self.assertIn("- video subject: 咖啡", prompt)
         self.assertIn("- number of paragraphs: 3", prompt)
         self.assertIn("- language: zh-CN", prompt)
         self.assertIn("# Additional User Requirements:", prompt)
         self.assertIn("语气轻松，面向程序员", prompt)
+
+    def test_build_script_prompt_rotates_hook_style(self):
+        """
+        开头钩子手法每次生成随机轮换：同主题多次生成走不同的开场方式，
+        从源头缓解「每次生成的文案都雷同」。
+        """
+        seen_hooks = set()
+        for _ in range(30):
+            prompt = llm.build_script_prompt(video_subject="咖啡")
+            for style in llm.SCRIPT_HOOK_STYLES:
+                if style in prompt:
+                    seen_hooks.add(style)
+                    break
+        # 30 次采样应覆盖全部钩子手法（每种至少命中一次）。
+        self.assertEqual(seen_hooks, set(llm.SCRIPT_HOOK_STYLES))
+
+    def test_build_script_prompt_injects_viral_reference(self):
+        """
+        一键追爆款：同行爆款文案作为「只学手法不抄内容」的参照注入，
+        并明确禁止复用原句与原数字——防洗稿、防版权风险。
+        """
+        viral = "国庆返程不想堵车，还得是汽车托运，三亚到广州只要800。"
+        prompt = llm.build_script_prompt(
+            video_subject="汽车托运",
+            viral_reference=viral,
+        )
+
+        self.assertIn("# 同行爆款参照（只学手法，不抄内容）：", prompt)
+        self.assertIn(viral, prompt)
+        self.assertIn("禁止复用原句", prompt)
+
+        # 不传参照时不出现该段，普通生成路径零影响。
+        plain = llm.build_script_prompt(video_subject="汽车托运")
+        self.assertNotIn("同行爆款参照", plain)
 
     def test_custom_system_prompt_keeps_runtime_context(self):
         """
@@ -102,11 +136,13 @@ class TestScriptPromptOptions(unittest.TestCase):
             custom_system_prompt="Only write cinematic narration.",
         )
 
-        self.assertNotIn("# Role: Video Script Generator", prompt)
+        self.assertNotIn("# 角色：实体店老板的口播文案写手", prompt)
         self.assertIn("Only write cinematic narration.", prompt)
         self.assertIn("- video subject: 露营", prompt)
         self.assertIn("- number of paragraphs: 2", prompt)
         self.assertIn("- language: en", prompt)
+        # 自定义 system prompt 也会带上随机钩子手法（运行时上下文不漏项）。
+        self.assertIn("hook style for the opening", prompt)
 
     def test_generate_script_sends_custom_prompt_to_llm(self):
         captured = {}

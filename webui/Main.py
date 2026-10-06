@@ -8344,6 +8344,13 @@ def _collect_generation_blockers(params, has_local_materials=False):
         params.bgm_type, params.bgm_volume
     ) and not elevenlabs_music_service.is_enabled():
         blockers.append(tr("ElevenLabs API Key Required"))
+
+    # 配音引擎预检：VoxCPM 没配好 Key/模型 ID 就提前拦下，给可操作提示，
+    # 而不是让任务跑到配音阶段才失败（写文案、下素材的钱都白花）。
+    if voice.is_voxcpm_voice(params.voice_name or "") and not (
+        voice.is_voxcpm_configured()
+    ):
+        blockers.append(tr("VoxCPM Not Configured Blocker"))
     return blockers
 
 
@@ -8393,6 +8400,11 @@ def _submit_quick_generation(subject, decision, script="", overrides=None):
     )
     params.video_script_prompt = str(
         st.session_state.get("video_script_prompt", "")
+    ).strip()
+    # 一键追爆款：同行爆款参照只影响文案生成（学手法不抄内容）。
+    # 长度由输入框 max_chars 与 VideoParams.max_length 双重约束。
+    params.viral_reference = str(
+        st.session_state.get("viral_reference_input", "")
     ).strip()
 
     selected_profile = _selected_merchant_profile()
@@ -8545,6 +8557,21 @@ def _render_quick_create_card():
             key="quick_create_subject",
             label_visibility="collapsed",
         ).strip()
+
+        # 一键追爆款：贴一条同行爆款文案，AI 学它的钩子和节奏写、内容换成
+        # 这家店的。默认收起，不用的人完全感知不到。
+        with st.expander(
+            tr("Quick Create Viral Reference Toggle"),
+            icon=":material/local_fire_department:",
+        ):
+            st.text_area(
+                tr("Quick Create Viral Reference"),
+                placeholder=tr("Quick Create Viral Reference Placeholder"),
+                height=96,
+                max_chars=llm.MAX_SCRIPT_PROMPT_LENGTH,
+                key="viral_reference_input",
+                label_visibility="collapsed",
+            )
 
         industry_label = tr(
             _QUICK_CREATE_INDUSTRY_LABELS.get(
@@ -12398,6 +12425,12 @@ def _render_generation_controls(
         voxcpm_prompt_audio = None
         voxcpm_prompt_text = ""
         if voice.is_voxcpm_voice(params.voice_name or ""):
+            # 引擎未配置直接拦截：参考音频等都处理不了，任务注定在配音
+            # 阶段失败。提示里给出两条出路（补配置 / 换免费默认配音）。
+            if not voice.is_voxcpm_configured():
+                _remove_active_generation_task(task_id)
+                st.error(tr("VoxCPM Not Configured Blocker"))
+                st.stop()
             reference_audio_error = st.session_state.get(
                 VOXCPM_REFERENCE_AUDIO_ERROR_SESSION_KEY
             )

@@ -188,6 +188,7 @@ def generate_script(task_id, params):
             paragraph_number=params.paragraph_number,
             video_script_prompt=params.video_script_prompt,
             custom_system_prompt=params.custom_system_prompt,
+            viral_reference=getattr(params, "viral_reference", ""),
         )
     else:
         logger.debug(f"video script: \n{video_script}")

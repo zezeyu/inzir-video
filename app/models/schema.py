@@ -186,6 +186,9 @@ class VideoParams(BaseModel):
     n_threads: Optional[int] = 2
     paragraph_number: int = Field(default=1, ge=1, le=10)
     video_script_prompt: str = Field(default="", max_length=2000)
+    # 一键追爆款：同行爆款文案原文，作为「只学手法不抄内容」的参照注入
+    # 文案生成提示词；留空表示不启用。不参与素材、配音等其它环节。
+    viral_reference: str = Field(default="", max_length=2000)
     custom_system_prompt: str = Field(default="", max_length=8000)
 
 

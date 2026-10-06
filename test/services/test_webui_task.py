@@ -987,3 +987,91 @@ def test_fullscreen_loading_splits_stable_backdrop_from_dynamic_panel():
     assert isinstance(panel_assign.value, ast.JoinedStr), (
         "面板层必须包含动态插值（进度/提示），否则进度不再更新"
     )
+
+
+def test_collect_generation_blockers_catches_unconfigured_voxcpm():
+    """配音引擎预检：VoxCPM 没配好 Key/模型 ID 时提交前拦下。
+
+    2026-10-06 用户任务 a80273af 在配音阶段失败（VoxCPM model ID is not
+    set），写文案、下素材的等待全部白花。预检在提交前给出可操作提示。
+    """
+    cases = [
+        ("voxcpm:default", False, True),   # 未配置 → 拦截
+        ("voxcpm:default", True, False),   # 已配置 → 放行
+        ("zh-CN-XiaoxiaoNeural-Female", False, False),  # 免费默认音色 → 放行
+        ("", False, False),                # 未选声音 → 放行（后续链路处理）
+    ]
+    for voice_name, configured, should_block in cases:
+        namespace = {
+            "tr": lambda key: key,
+            "config": SimpleNamespace(app={}),
+            "bgm_service": SimpleNamespace(should_use_bgm=lambda *a, **k: False),
+            "sonilo_service": SimpleNamespace(is_enabled=lambda: False),
+            "elevenlabs_music_service": SimpleNamespace(is_enabled=lambda: False),
+            "voice": SimpleNamespace(
+                is_voxcpm_voice=lambda v: (v or "").startswith("voxcpm:"),
+                is_voxcpm_configured=lambda: configured,
+            ),
+        }
+        _exec_webui_function("_collect_generation_blockers", namespace)
+        params = VideoParams(
+            video_subject="汽车托运",
+            voice_name=voice_name,
+            video_source="pexels",
+        )
+        blockers = namespace["_collect_generation_blockers"](params)
+        assert ("VoxCPM Not Configured Blocker" in blockers) is should_block, (
+            f"voice={voice_name!r} configured={configured} blockers={blockers}"
+        )
+
+
+def test_submit_quick_generation_passes_viral_reference():
+    """一键追爆款：粘贴框内容必须完整透传到任务参数。"""
+    fake_st = MagicMock()
+    fake_st.session_state = {"viral_reference_input": "  同行爆款的原文  "}
+
+    captured = {}
+
+    def fake_submit_generation(*, task_id, params, capture_logs=True):
+        captured["params"] = params
+
+    namespace = {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "utils": utils,
+        "logger": MagicMock(),
+        "config": SimpleNamespace(ui={}, project_name="t", config_file="t"),
+        "uuid4": lambda: "fixed-uuid",
+        "VideoParams": VideoParams,
+        "MaterialInfo": MaterialInfo,
+        "packaging_templates": packaging_templates,
+        "output_templates": output_templates,
+        "script_compliance": script_compliance,
+        "video_aspect_hint": None,
+        "_collect_generation_blockers": lambda *a, **k: [],
+        "_add_active_generation_task": lambda *a, **k: None,
+        "_remove_active_generation_task": lambda *a, **k: None,
+        "_selected_merchant_profile": lambda: None,
+        "_degrade_quick_local_source": lambda *a, **k: "",
+        "localized_widget_key": lambda key: key,
+        "webui_task": SimpleNamespace(submit_generation=fake_submit_generation),
+        "_available_creation_assets": lambda: [],
+    }
+    _exec_webui_function("_submit_quick_generation", namespace)
+
+    decision = {
+        "video_aspect": "9:16",
+        "voice_name": "zh-CN-XiaoxiaoNeural-Female",
+        "video_source": "pexels",
+        "packaging_template": "auto",
+        "creation_style": "professional",
+        "industry_template": "general",
+    }
+    task_id, blockers = namespace["_submit_quick_generation"](
+        "汽车托运", decision
+    )
+
+    assert blockers == []
+    assert task_id
+    # 粘贴框内容去首尾空白后透传；留空时为空串（不启用）。
+    assert captured["params"].viral_reference == "同行爆款的原文"
