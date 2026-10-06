@@ -3653,8 +3653,13 @@ def _render_fullscreen_loading(task, task_id):
     """生成期间的全屏 Loading：整屏磨砂背景 + 阶段步骤 + 大号百分比。
 
     替代原先暴露在页面上的裸进度与可展开技术日志——客户在生成过程中只看到
-    "智能剪辑"的画面语言，任何程序日志都不出现。轮询 Fragment 每 0.5s 重绘，
-    React 仅在 HTML 字符串变化时才重建 DOM，因此进度不变时动画保持连续。
+    "智能剪辑"的画面语言，任何程序日志都不出现。轮询 Fragment 每 0.5s 重绘。
+
+    必须拆成两层独立 st.markdown：背景层（磨砂遮罩 + 呼吸光晕）的 HTML 字符串
+    恒定不变，React 轮询时不会重建它，动画因此连续；内容面板层（百分比/提示）
+    每 0.5s 变化、会被重建，但面板自身没有长周期动画，重建不可感知。此前单块
+    HTML 里混着进度值，进度一变整个遮罩连同 54vw 大光晕一起重建，光晕呼吸
+    从 opacity .16 重启，肉眼就是"整屏一闪一闪"。
     """
     stage = _resolve_task_stage(task)
     progress = max(0, min(100, int((task or {}).get("progress", 0) or 0)))
@@ -3699,9 +3704,16 @@ def _render_fullscreen_loading(task, task_id):
             )
     stage_label = tr(dict(_TASK_STAGE_DISPLAY).get(stage, "Task Stage Video"))
 
-    overlay_html = (
-        f'<div class="inzir-loading-overlay" role="status" aria-live="polite">'
-        f'<div class="inzir-loading-aurora"></div>'
+    # 背景层：字符串恒定，永不重建，光晕呼吸动画保持连续。
+    st.markdown(
+        '<div class="inzir-loading-overlay" aria-hidden="true">'
+        '<div class="inzir-loading-aurora"></div>'
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+    panel_html = (
+        '<div class="inzir-loading-panelwrap" role="status" aria-live="off">'
         f'<div class="inzir-loading-panel">'
         f'<div class="inzir-lsteps">{"".join(steps)}</div>'
         f'<div class="inzir-loading-title">{tr("Task Loading Title")}</div>'
@@ -3720,7 +3732,7 @@ def _render_fullscreen_loading(task, task_id):
         f"</div>"
         f"</div>"
     )
-    st.markdown(overlay_html, unsafe_allow_html=True)
+    st.markdown(panel_html, unsafe_allow_html=True)
 
     # 全屏遮罩会阻断页面交互，必须留一条退出路径：收起遮罩后回到卡片内联
     # 进度，用户可以在等待期间继续浏览其它页面，任务仍在后台推进。

@@ -937,3 +937,53 @@ def test_submit_quick_generation_applies_compliance_and_overrides():
     # 轻反馈 overrides 优先于自动决策。
     assert params.video_clip_duration == 4
     assert params.video_subject == "最好吃的红烧肉"
+
+
+def test_fullscreen_loading_splits_stable_backdrop_from_dynamic_panel():
+    """全屏 Loading 必须把"恒定背景层"与"随进度重建的面板层"拆开。
+
+    2026-10-06 修复"生成时界面一闪一闪"：进度 Fragment 每 0.5s 重绘，百分
+    比/提示几乎每次都变；旧版单块 HTML 把 54vw 呼吸光晕和进度值混在一起，
+    进度一变整个遮罩 DOM 连带光晕动画一起重建（呼吸从 opacity .16 重启），
+    肉眼就是整屏闪烁。背景层字符串必须恒定（无任何插值），动态值只允许
+    出现在面板层。
+    """
+    tree = ast.parse(WEBUI_MAIN.read_text(encoding="utf-8"))
+    function = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name == "_render_fullscreen_loading"
+    )
+
+    markdown_calls = [
+        node
+        for node in ast.walk(function)
+        if isinstance(node, ast.Call) and _attribute_name(node.func) == "st.markdown"
+    ]
+    assert len(markdown_calls) == 2, "背景层与面板层必须是两次独立 st.markdown"
+
+    # 第一层（背景）：第一个位置参数是纯常量字符串——隐式拼接的常量在 AST
+    # 里折叠为单个 Constant；出现 JoinedStr 即说明混入了动态插值。
+    backdrop_expr = markdown_calls[0].args[0]
+    assert isinstance(backdrop_expr, ast.Constant), (
+        "背景层 HTML 必须是恒定字符串（不允许 f-string 插值），"
+        "否则轮询会连带光晕动画一起重建，整屏闪烁复发"
+    )
+    backdrop_html = backdrop_expr.value
+    assert "inzir-loading-overlay" in backdrop_html
+    assert "inzir-loading-aurora" in backdrop_html
+    assert "percent" not in backdrop_html, "背景层不得包含随进度变化的内容"
+
+    # 第二层（面板）：panel_html 由带插值的 f-string 组装，承载进度值。
+    panel_assign = next(
+        node
+        for node in ast.walk(function)
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(t, ast.Name) and t.id == "panel_html" for t in node.targets
+        )
+    )
+    assert isinstance(panel_assign.value, ast.JoinedStr), (
+        "面板层必须包含动态插值（进度/提示），否则进度不再更新"
+    )

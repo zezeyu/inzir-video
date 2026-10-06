@@ -1476,26 +1476,42 @@ div[class*="st-key-packaging_card_"] button {
    2026-10-05 生成中全屏 Loading（替代面向客户的裸进度 + 技术日志）
    设计意图：视频生成期间用整屏磨砂遮罩接管画面——背景虚化、居中大号
    百分比、顶部阶段步骤条，用户只看到"正在做什么"，看不到任何程序日志。
-   实现约束：进度 Fragment 每 0.5s 轮询一次；React 仅在 HTML 字符串变化
-   时才重建 DOM，因此这里只使用"起点为不可见状态"的循环动画——重建时
-   表现为一次新的自然循环，不会出现元素跳变。
+   实现约束：进度 Fragment 每 0.5s 轮询一次，百分比/提示几乎每次都变、
+   对应 DOM 会随字符串重建。凡是重建的元素都不允许挂长周期大动效，
+   大动效（呼吸光晕）必须放在字符串恒定、永不重建的元素上——2026-10-06
+   修正：旧版单块 HTML 每次进度变化整遮罩重建，光晕呼吸从 opacity .16
+   重启，就是用户持续反馈的"生成时界面一闪一闪"。
    ============================================================ */
 
+/* 全屏 Loading 分两层独立 st.markdown（见 Main.py _render_fullscreen_loading）：
+   1) .inzir-loading-overlay 背景层——HTML 字符串恒定，React 轮询时不重建，
+      光晕呼吸动画连续；旧版单块 HTML 混着进度值，每 0.5s 重建一次导致
+      "整屏一闪一闪"。
+   2) .inzir-loading-panelwrap 内容面板层——随进度重建，但自身无长周期动画。 */
 .inzir-loading-overlay {
     position: fixed;
     inset: 0;
     z-index: 2147483000; /* 高于 Streamlit 弹窗/侧边栏，确保完整接管画面 */
+    /* 遮罩阻断交互：生成期间页面不可误触，避免重复提交任务 */
+    pointer-events: auto;
+    cursor: progress;
+    background: rgba(242, 245, 251, .68);
+    -webkit-backdrop-filter: blur(20px) saturate(1.12);
+    backdrop-filter: blur(20px) saturate(1.12);
+}
+
+/* 面板固定层：盖在背景层之上（DOM 顺序靠后 + 同层级 z-index）。
+   自身 pointer-events:none，点击穿透到背景层统一被拦截；面板本体恢复接收，
+   窗口过矮时面板内部滚动。 */
+.inzir-loading-panelwrap {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: max(24px, 4vh) 20px;
-    overflow: auto;
-    background: rgba(242, 245, 251, .68);
-    -webkit-backdrop-filter: blur(20px) saturate(1.12);
-    backdrop-filter: blur(20px) saturate(1.12);
-    /* 遮罩阻断交互：生成期间页面不可误触，避免重复提交任务 */
-    pointer-events: auto;
-    cursor: progress;
+    pointer-events: none;
 }
 
 /* 背景光晕：呼吸式缓慢明灭，营造"运行中"的空气感 */
@@ -1542,6 +1558,9 @@ div[class*="st-key-packaging_card_"] button {
     position: relative;
     z-index: 1;
     width: min(680px, 94vw);
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    pointer-events: auto;
     padding: 38px 44px 30px;
     border: 1px solid rgba(255, 255, 255, .92);
     border-radius: 30px;
