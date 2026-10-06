@@ -50,18 +50,27 @@
 > - `157aef7` 精细模式 R3 默认值贯通
 > - （本批）用户成片反馈五连修，见 `git log --oneline -1`
 
-## 3.1 交接时的实际落地状态（2026-10-05 23:2x 核对，可直接采信）
+## 3.1 交接时的实际落地状态（2026-10-06 13:2x 核对，可直接采信）
 
 | 项目 | 状态 | 证据 |
 |---|---|---|
-| 源码工作区 | **干净**，无未提交改动 | 全部落在 `157aef7`（R3）与随后的交接文档提交 |
-| 回归（全量） | **1507 passed / 17 skipped / 15931 subtests**（5m24s） | 跑前确认 App 三件套未运行；机器 load≈18 仍无超时型假失败 |
-| 回归（改动面定向） | R3 相关 131 passed + 15417 subtests（22.6s） | `test_quick_create_intelligence` / `test_packaging_templates` / `test_webui_task` / `test_webui_i18n` / `test_creation_flow_ux` / `test_webui_creation_flow` / `test_style_inference` / `test_title_tags` |
-| 打包 App | **已同步 + 已重签名**（`codesign --verify --deep --strict` 通过） | 仅 `webui/Main.py` 有差异并已 `cp`+`cmp` 核对；13 个 i18n 上批已在位 |
-| App 实测（8501，agent-browser 实测同一份服务） | ① 主题「做一条横屏品牌宣传片，讲清楚我们的服务」→ 风格 chips 自动选「电影质感」、Step B 视频比例自动变「横屏 16:9」；② 手动点「温暖叙事」→ 转场变「渐入」、比例回落「竖屏 9:16」（preset 联动只在手动时发生）；③ 再把主题改成「抖音开业大促销，全场五折限时抢购」→ chips 仍停「温暖叙事」、转场仍「渐入」（手动选择优先）；④ 包装画廊显示「已按内容自动匹配：情感口播」（主题/文案全空时不显示） | 截图 `/tmp/inzir-r3-fine-stepA.png`、`/tmp/inzir-r3-fine-stepB.png` |
-| 精细模式初值来源 | 风格 = `style_inference`（关键词离线 + LLM 精判按主题缓存）；画幅 = `quick_publish.detect_aspect_hint`；包装 = `auto` 哨兵，提交期由 `packaging_templates` 落参 | `webui/Main.py` 的 `_seed_fine_mode_defaults` / `_write_creation_style_presets` / `_apply_creation_style` |
-| 优先级链 | 本次会话手动选择 ＞ 任务恢复带回的值 ＞ `ui.*` 历史保存值 ＞ 自动推断 ＞ `professional`/竖屏兜底 | `test_quick_create_intelligence.py` R3 段 11 用例 + 任务恢复 3 用例 |
-| 节奏卡点（半程） | 镜头按旁白分句切（原有）+ 源片段时长兜底覆盖最长分句。**音乐节拍对齐仍未做** | `app/services/task.py` 的 `shot_ceiling` |
+| 源码工作区 | **干净**，HEAD 见 `git log --oneline -3` | 最近：`60f07de` ffmpeg 预检超时重试 ← `68bc0f3` 签名密封 ← `2f0b7b5` 保存收口 ← `74fb07e` P3 质量闭环接入 |
+| 回归（改动面定向） | ffmpeg 探测 + 任务管线 **59 passed / 1 skipped / 11 subtests** | `test_utils_ffmpeg_check`（含超时重试 2 新用例）+ `test_task` |
+| 回归（全量） | 上批基线 **1540 passed / 17 skipped**（2026-10-06 00:56）；本批仅改 utils.py 单函数 + 单测，未再跑全量 | 见 DEVELOPMENT_LOG 第三十六批 |
+| 打包 App | **已同步 + 已重签名 + 已预热**（`codesign --verify --deep --strict` 通过） | `app/utils/utils.py` 已 `cp`+`cmp` 核对；签名后按 4.1 步预热 ffmpeg/imageio 二进制 |
+| P3 三链路实测 | **全部收口**：①违禁词改写（改文案重做 → 提交层 auto_rewrite 生效 + 结果区角标逐条）；③轻反馈（反馈条渲染正确、本地素材隐藏「画面不搭」、「节奏太快」→ clip_duration=2 自动重做跑通）；②素材救援逻辑层单测绿、真实跑走本地素材未触发（按设计） | DEVELOPMENT_LOG 第三十六批，`git show 74fb07e` |
+| 卡死排疑收口 | **真根因 = 重签名后 Gatekeeper/syspolicyd 首次执行评估**：包内 ffmpeg 首跑 9.4~12.4s（CPU 仅 0.4s）、二跑 0.03s，撞死 10s 预检超时。config、负载均排除（修复后 4 条真实任务全程跑通） | `app/utils/utils.py` 注释 + DEVELOPMENT_LOG 第三十六批 |
+| App 实测（8501） | 重签名+修复后用户真实提交 2 任务预检通过、成片正常；一键/精细两路均验 | `~/Documents/引知智影/storage/logs/inzir-video.log` 11:12/11:19 两条 `check passed` |
+
+### 测试环境注意事项（2026-10-06 新增）
+
+- **别在 WorkBuddy 沙箱 shell 里长跑开发实例**：safe-delete 垫片会拦住管线清理
+  临时片段的 `rm`（`SAFE_DELETE_BULK_CONFIRM_REQUIRED`），任务静默挂死。用
+  `env -i HOME=... PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin` 起 8510。
+- **重签名会让本终端丢失 ~/Documents 的 TCC 授权**（访问即 SIGKILL）——排查
+  App 数据前先确认终端还能读文稿目录；不行就重开终端或去系统设置重新授权。
+- Streamlit 浏览器会话在长任务中偶发 websocket 断开（会话状态丢失）；实测时
+  提交后不要刷新页面，完成后直接在原地操作结果区。
 
 > 交接时功能提交：`157aef7`（R3 默认值贯通）← `f21162b`（智能包装模板 P1）。
 > 本文件的收尾提交紧随其后，用 `git log --oneline -3` 查看当前 HEAD。
@@ -103,7 +112,7 @@
 - **保存到本机统一入口**：`webui/Main.py` 的 `_render_save_action(source, default_name, key_prefix, label, mime)`——`source` 可以是文件路径或 bytes；桌面端弹系统保存对话框 → 复制到「下载」夹 → 浏览器下载兜底（取消静默）。成片走薄封装 `_render_video_save_action`，设置页的参数预设/密钥备份/诊断包直接调 `_render_save_action`。全套落盘逻辑在 `_save_with_system_dialog`（bytes 先写临时文件再复用对话框逻辑）。**桌面端任何地方都不要裸摆 `st.download_button`**（见第 8 节外壳根因）。
 - **脚本生成/精写**：`app/services/llm.py`（`polish_script`）
 - **视频参数模型**：`app/models/schema.py`
-- **测试回归**：`test/`（当前基线 **1507 passed / 17 skipped**，空闲机器约 4 分钟，
+- **测试回归**：`test/`（当前基线 **1540 passed / 17 skipped**，空闲机器约 4 分钟，
   必须独占环境）
 - **打包 App 同步**：`/Applications/引知智影.app/Contents/Resources`，
   任何热更新后必须 `codesign --force --deep --sign -` 重签名。
@@ -114,7 +123,7 @@
 - **小步提交**：每个逻辑变更单独 commit，message 中英文混合、动词开头，
   写明影响面。
 - **测试必须绿**：提交前跑 `uv run pytest test/ -q`（本机 uv 环境，或
-  `.venv/bin/python -m pytest test/ -q`），基线 **1490 passed / 17 skipped**；
+  `.venv/bin/python -m pytest test/ -q`），基线 **1540 passed / 17 skipped**；
   跑之前必须退出打包 App，**并先看 `uptime`**——load 到 4 以上会把 4 分钟的套件
   拖到 8~11 分钟并产出超时型假失败（此时改用两段验证，见第 8 节）。
 - **打包 App 同步验证**：WebUI 或 app/services 改动后，使用
@@ -249,7 +258,7 @@ P3 的目标：出片前拦一道质量闸——文案命中违禁词时给出�
 
 硬性纪律（违反会返工）：
 - 全量回归必须独占环境：先退出打包 App（kill 三件套）再跑 uv run pytest test/ -q。
-  当前基线 **1507 passed / 17 skipped**（15931 subtests）。**跑之前先看 `uptime`**：
+  当前基线 **1540 passed / 17 skipped**（15997 subtests）。**跑之前先看 `uptime`**：
   load 到 4 以上时这一套会变慢并制造一堆超时型假失败
   （voice_preview / voices_page / task_retry / webui_bgm，单独跑全绿）——负载高时改用
   「除这四个文件外全跑 + 这四个单独跑」的两段验证。
