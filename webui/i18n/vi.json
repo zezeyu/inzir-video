@@ -714,6 +714,15 @@
     "Feedback Footage Mismatch": "Hình ảnh không hợp",
     "Feedback Voice Not Good": "Không thích giọng đọc",
     "Feedback Redo Toast": "Đang tạo lại theo ý kiến của bạn: {feedback}",
-    "Feedback Not Applicable": "Ý kiến này tạm thời chưa thể tự sửa"
+    "Feedback Not Applicable": "Ý kiến này tạm thời chưa thể tự sửa",
+    "Fade In Out": "Hiện dần nhẹ nhàng",
+    "Packaging Clean News": "Thanh lịch chuyên nghiệp",
+    "Packaging Clean News Desc": "Chữ trắng viền mảnh, phụ đề ở vùng an toàn dưới, tiêu đề lớn phía trên — trang nhã, không màu mè.",
+    "Packaging Beat Story": "Dựng nhanh theo mẫu",
+    "Packaging Beat Story Desc": "Cắt thẳng nhịp nhanh, chữ trắng viền đen, tiêu đề lớn đầu video — dựng theo mẫu video hot.",
+    "Subtitle Template Clean Safe": "Thanh lịch chuẩn",
+    "Subtitle Template Beat Plain": "Dựng nhanh",
+    "Text Template Clean Top": "Tiêu đề thanh lịch",
+    "Text Template Open Headline": "Tiêu đề mở đầu"
   }
 }

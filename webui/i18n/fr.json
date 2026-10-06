@@ -714,6 +714,15 @@
     "Feedback Footage Mismatch": "Les images ne collent pas",
     "Feedback Voice Not Good": "Voix non appréciée",
     "Feedback Redo Toast": "Régénération selon votre avis : {feedback}",
-    "Feedback Not Applicable": "Ce retour ne peut pas encore être corrigé automatiquement"
+    "Feedback Not Applicable": "Ce retour ne peut pas encore être corrigé automatiquement",
+    "Fade In Out": "Fondu doux",
+    "Packaging Clean News": "Sobre et élégant",
+    "Packaging Clean News Desc": "Texte blanc à contour fin, sous-titres en zone de sécurité basse, grand titre en haut : sobre, sans fioritures.",
+    "Packaging Beat Story": "Montage rapide",
+    "Packaging Beat Story Desc": "Cuts francs et rythme rapide, texte blanc bordé de noir, grand titre au début : monté comme les vidéos à succès.",
+    "Subtitle Template Clean Safe": "Sobre standard",
+    "Subtitle Template Beat Plain": "Montage rapide",
+    "Text Template Clean Top": "Titre sobre",
+    "Text Template Open Headline": "Titre d'ouverture"
   }
 }

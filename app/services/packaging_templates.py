@@ -169,10 +169,48 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         bgm_volume=0.14,
         title_style="ink_cloud",
     ),
+    "clean_news": PackagingTemplate(
+        # 干净大方（模板一，按用户规格直译）：思源黑体白字细边、底部安全区
+        # 字幕缓入缓出、顶部大标题（1.6 倍字号 + 柔和阴影 + 微呼吸）、稳节奏
+        # 轻转场轻配乐——适合企业宣传、品牌介绍、正经讲解。
+        id="clean_news",
+        name_key="Packaging Clean News",
+        desc_key="Packaging Clean News Desc",
+        icon="📐",
+        accent="#334155",
+        subtitle_template="clean_safe",
+        voice_template="pro_narrator",
+        transition="FadeIn",
+        clip_duration=5,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.12,
+        title_style="clean_top",
+    ),
+    "beat_story": PackagingTemplate(
+        # 快剪同款（模板二，对照参考片《全屋定制》反推）：白字黑描边字幕
+        # 挂 76-80% 高度、镜头硬切快节奏（实测中位 1.4s）、开头 5 秒大标题
+        # 之后交给字幕、男声口播贯穿 + 明显 BGM。
+        id="beat_story",
+        name_key="Packaging Beat Story",
+        desc_key="Packaging Beat Story Desc",
+        icon="⚡",
+        accent="#0F766E",
+        subtitle_template="beat_plain",
+        voice_template="pro_narrator",
+        transition="",
+        clip_duration=2,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.2,
+        title_style="open_headline",
+    ),
 }
 
 # 界面展示顺序（自动匹配位由 :func:`packaging_option_ids` 单独拼在最前）。
 PACKAGING_ORDER: tuple[str, ...] = (
+    "clean_news",
+    "beat_story",
     "marketing",
     "tech",
     "vlog",
@@ -193,6 +231,10 @@ _CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
     "tech": ("科技", "数码", "AI", "人工智能", "芯片", "手机", "电脑", "系统", "数据", "算法", "黑科技"),
     "vlog": ("日常", "记录", "生活", "一天", "探店", "vlog", "Vlog", "随拍", "早餐"),
     "variety": ("搞笑", "挑战", "整活", "沙雕", "游戏", "开箱", "测评", "刺激", "反转"),
+    # 干净大方：正经的企业/品牌/门店介绍向内容，字越干净越显专业。
+    "clean_news": ("宣传片", "企业", "品牌", "形象", "公司介绍", "门店", "开业", "服务介绍", "专业"),
+    # 快剪同款：定制/装修/设计落地类案例展示（对照《全屋定制》参考片）。
+    "beat_story": ("定制", "全屋", "装修", "家装", "设计", "落地", "案例", "木作", "柜", "施工"),
 }
 
 # 主题里的字体/画面质感信号 → 风格预设。

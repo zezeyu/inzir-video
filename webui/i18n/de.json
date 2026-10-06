@@ -714,6 +714,15 @@
     "Feedback Footage Mismatch": "Bilder passen nicht",
     "Feedback Voice Not Good": "Stimme gefällt nicht",
     "Feedback Redo Toast": "Neu erstellt mit deinem Feedback: {feedback}",
-    "Feedback Not Applicable": "Dieses Feedback kann noch nicht automatisch behoben werden"
+    "Feedback Not Applicable": "Dieses Feedback kann noch nicht automatisch behoben werden",
+    "Fade In Out": "Sanft ein-/ausblenden",
+    "Packaging Clean News": "Klar & schlicht",
+    "Packaging Clean News Desc": "Weiße Schrift mit feiner Kontur, Untertitel im unteren Sicherheitsbereich, großer Titel oben – sachlich ohne Schnörkel.",
+    "Packaging Beat Story": "Schnellschnitt-Stil",
+    "Packaging Beat Story Desc": "Harte Schnitte, weißer Text mit schwarzer Kontur, großer Titel am Anfang – wie beliebte Vorbilder geschnitten.",
+    "Subtitle Template Clean Safe": "Klar & standard",
+    "Subtitle Template Beat Plain": "Schnellschnitt",
+    "Text Template Clean Top": "Schlichter Titel",
+    "Text Template Open Headline": "Eröffnungstitel"
   }
 }

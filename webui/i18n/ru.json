@@ -714,6 +714,15 @@
     "Feedback Footage Mismatch": "Кадры не подходят",
     "Feedback Voice Not Good": "Голос не нравится",
     "Feedback Redo Toast": "Пересоздаём с учётом отзыва: {feedback}",
-    "Feedback Not Applicable": "Этот отзыв пока нельзя исправить автоматически"
+    "Feedback Not Applicable": "Этот отзыв пока нельзя исправить автоматически",
+    "Fade In Out": "Плавное появление",
+    "Packaging Clean News": "Чистый и строгий",
+    "Packaging Clean News Desc": "Белый текст с тонкой обводкой, субтитры в нижней безопасной зоне, крупный заголовок сверху — строго и без лишнего.",
+    "Packaging Beat Story": "Быстрый монтаж",
+    "Packaging Beat Story Desc": "Жёсткие склейки и быстрый ритм, белый текст с чёрной обводкой, крупный титр в начале — как в популярных роликах.",
+    "Subtitle Template Clean Safe": "Чистый стандарт",
+    "Subtitle Template Beat Plain": "Быстрый монтаж",
+    "Text Template Clean Top": "Строгий заголовок",
+    "Text Template Open Headline": "Вступительный заголовок"
   }
 }

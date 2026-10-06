@@ -37,6 +37,7 @@
 | 2026-10-06 | **生成期闪屏二次修复**：用户再报「还是会闪」。实测推翻「进度字符串变化→DOM 重建」假设（MutationObserver 探针 24 周期 DOM 零增删）；真根因是 WKWebView 下**全屏 backdrop-filter** 在 ffmpeg 吃满 CPU/背后内容重绘时整层失效重算。摘除遮罩最后的 backdrop-filter（幕布改近不透明渐变），Loading 拆「恒定背景层 + 动态面板层」并加 AST 回归锁定。**遮罩体系从此禁用 backdrop-filter**；同步前必须 pgrep imageio_ffmpeg 确认无在跑任务（重签名运行中的 App = SIGKILL 其进程，本批误杀过一条） | ✅ 已完成 |
 | 2026-10-06 | **P0 文案质感改造 + 一键追爆款**（`e42cd22`）：文案生成指令从开源英文模板重写为中文带货口播人设（钩子→痛点→卖点→信任→行动节拍 + 8 种钩子类型随机轮换，治「每次雷同」）；快速创建卡新增「追爆款」可选粘贴框（学同行爆款的结构手法、禁止抄原句，`VideoParams.viral_reference` 全链路透传）；精修工序加 AI 腔禁词表与长短句节奏；配音引擎提交预检（选了未配置 Key 的 VoxCPM 直接拦截给人话提示，不再等文案素材跑完才炸）。i18n 13 语言补键。回归 1560 passed；**全量回归须绕系统代理跑**（`env -u http_proxy...`，否则网络型用例假挂起） | ✅ 已完成 |
 | 2026-10-06 | **P1 爆款结构库 + 历史去重**（`4350fbc`）：新模块 `viral_structures.py`——24 条人工拆解的爆款结构规律按行业归档（通用/装修/知识教育/企业物流/餐饮美业零售），自动文案按商家档案抽一条注入参照（与「追爆款」互斥、禁止照抄例句）；生成前从本地作品库取该店最近 5 条成片的钩子+开头句注入「换新要求」（作品快照新增 `script_meta` 落库）。全链路 best-effort，异常退化为 P0 行为。回归 1577 passed / 16283 subtests（新基线） | ✅ 已完成 |
+| 2026-10-06 | **智能包装规格化模板前两套**：①「干净大方」（`clean_news`）——思源黑体白字+低透明度细描边、底部安全区字幕（距底 10%）、0.4s/0.3s 缓入缓出、顶部大标题（正文 1.6 倍字号+75% 黑柔影+±1.2% 微呼吸）；②「快剪同款」（`beat_story`）——对照参考片《全屋定制》像素级反推：**宋体**（思源宋体，参考片实为衬线体）白字细黑边字幕挂 79% 高度、全片同字号、硬切无转场 2s/镜、开头 5.5s 大标题后让位字幕。配套：新增 `fade` 字幕动画与 `plain` 无底板标题渲染路径（`_plain_title_overlay_clip`，带 86% 画宽兜底防标题溢出）、历史「字幕分级」改为 `subtitle_emphasis_grading` 显式开关（None=旧行为，两新模板关闭）、思源黑体/宋体 4 个 OFL 字体入库、i18n 13 语言补键、画廊顺序新模板置顶。实机渲染冒烟通过（抽帧核对落位/样式/字号统一） | ✅ 已完成 |
 | 2026-10-06 | **素材/模板选择界面卡片化重构（对标剪映）**：① 素材库选择从文件名 multiselect 改为**封面卡片网格**（`_render_local_material_selectors`）——每张卡用真实首帧/缩略图（复用 `thumbnail.ensure_media_cover` 缓存管线），点封面任意位置即选中（透明按钮盖层，同作品卡手法），选中整卡绿描边+✓角标（`:has(.inzir-pick-on)`），配类型筛选（全部/视频/图片）、已选计数+清空、首次生成封面的加载提示、空状态引导卡、独立「预览」弹窗（`material_preview_dialog_open`，顶部统一渲染）；② 字体选择从文件名下拉改为**真实字体渲染预览卡**（`_render_font_picker`）——PIL 直接读 resource/fonts 渲染样字图（cache_data 缓存，data URI 内嵌，打包 App 可用），剪映式竖排滚动列表，所见即所得；稳定键仍为 `font_name_select`（`_set_stable_widget_value` 同步链路不变）；③ 字幕样式预设下拉改为**卡片画廊**（`_render_subtitle_preset_cards`，每卡按模板真实参数渲染字幕条预览）；一键模式「画面包装」下拉同步卡片化（`quick_packaging_use_*` 独立 key 防两面板撞 key）；④ 样式卡/字体卡/素材卡补悬停提升、选中高亮、空状态（styles.css，遵守 WKWebView 约束：无 backdrop-filter/无持续动画）。新 i18n 键只进 zh/en + `ENGLISH_FALLBACK_KEYS`。注意：卡片化后测试断言从控件值改为会话键（`font_name_select_en` 等） | ✅ 已完成 |
 
 > 对应 Git 提交：
@@ -53,14 +54,13 @@
 > - `157aef7` 精细模式 R3 默认值贯通
 > - （本批）用户成片反馈五连修，见 `git log --oneline -1`
 
-## 3.1 交接时的实际落地状态（2026-10-06 13:2x 核对，可直接采信）
+## 3.1 交接时的实际落地状态（2026-10-06 23:5x 核对，可直接采信）
 
 | 项目 | 状态 | 证据 |
 |---|---|---|
-| 源码工作区 | **干净**，HEAD 见 `git log --oneline -3` | 最近：`60f07de` ffmpeg 预检超时重试 ← `68bc0f3` 签名密封 ← `2f0b7b5` 保存收口 ← `74fb07e` P3 质量闭环接入 |
-| 回归（改动面定向） | ffmpeg 探测 + 任务管线 **59 passed / 1 skipped / 11 subtests** | `test_utils_ffmpeg_check`（含超时重试 2 新用例）+ `test_task` |
-| 回归（全量） | 上批基线 **1540 passed / 17 skipped**（2026-10-06 00:56）；本批仅改 utils.py 单函数 + 单测，未再跑全量 | 见 DEVELOPMENT_LOG 第三十六批 |
-| 打包 App | **已同步 + 已重签名 + 已预热**（`codesign --verify --deep --strict` 通过） | `app/utils/utils.py` 已 `cp`+`cmp` 核对；签名后按 4.1 步预热 ffmpeg/imageio 二进制 |
+| 源码工作区 | 第四十批（智能包装规格化模板前两套：干净大方/快剪同款）已提交 | `git log --oneline -3` |
+| 回归（全量） | **1583 passed / 17 skipped / 16481 subtests，0 失败（新基线）** | 2026-10-06 23:49，绕代理分两段跑（test/services 1582 + 其余 1）。注意：外部负载压到 16 时全量会出现约 20 个超时型假失败（逐个 standalone 复跑全绿证实），两段验证或等负载回落 |
+| 打包 App | 本批已同步 + 重签名（见 4.1 与 sync 记录） | `cmp` + `codesign --verify --deep --strict` |
 | P3 三链路实测 | **全部收口**：①违禁词改写（改文案重做 → 提交层 auto_rewrite 生效 + 结果区角标逐条）；③轻反馈（反馈条渲染正确、本地素材隐藏「画面不搭」、「节奏太快」→ clip_duration=2 自动重做跑通）；②素材救援逻辑层单测绿、真实跑走本地素材未触发（按设计） | DEVELOPMENT_LOG 第三十六批，`git show 74fb07e` |
 | 卡死排疑收口 | **真根因 = 重签名后 Gatekeeper/syspolicyd 首次执行评估**：包内 ffmpeg 首跑 9.4~12.4s（CPU 仅 0.4s）、二跑 0.03s，撞死 10s 预检超时。config、负载均排除（修复后 4 条真实任务全程跑通） | `app/utils/utils.py` 注释 + DEVELOPMENT_LOG 第三十六批 |
 | App 实测（8501） | 重签名+修复后用户真实提交 2 任务预检通过、成片正常；一键/精细两路均验 | `~/Documents/引知智影/storage/logs/inzir-video.log` 11:12/11:19 两条 `check passed` |
@@ -106,7 +106,12 @@
 - **WebUI 入口**：`webui/Main.py`（约 1.32 万行 Streamlit 单体）
 - **样式唯一事实来源**：`webui/styles.css`（`:root` 设计令牌 + 组件层）
 - **智能包装**：`app/services/packaging_templates.py`（包装预设 + 内容自动匹配 + 落参），
-  方案见 `docs/智能包装模板方案.md`
+  方案见 `docs/智能包装模板方案.md`；规格化模板前两套（干净大方 `clean_news` /
+  快剪同款 `beat_story`）的落点：字幕预设 `output_templates.py`（`clean_safe`/`beat_plain`）、
+  标题样式 `text_templates.py`（`clean_top`/`open_headline`）、渲染 `video.py`
+  （`_plain_title_overlay_clip` 无底板标题 + `fade` 字幕动画 + `safe_bottom` 位置）。
+  注意「字幕分级」（价格/问句大字）默认沿用历史全局行为，字幕模板可用
+  `subtitle_emphasis_grading=False` 显式关闭（两新模板已关）。
 - **精细模式默认值（R3）**：`webui/Main.py` 的 `_seed_fine_mode_defaults`（Step A 渲染前
   种风格/画幅）、`_write_creation_style_presets`（只由手动切风格触发）、
   `_apply_creation_style` / `_mark_fine_aspect_manual`（on_change 标记 manual）

@@ -54,9 +54,10 @@ class VideoFitMode(str, Enum):
 
 
 SubtitleDisplayMode = Literal["sentence", "word_by_word"]
-SubtitleAnimation = Literal["none", "pop_spring"]
+# fade：缓入缓出字幕动画（0.4s 淡入 / 0.3s 淡出），干净风格包装模板用。
+SubtitleAnimation = Literal["none", "pop_spring", "fade"]
 _SUBTITLE_DISPLAY_MODES = ("sentence", "word_by_word")
-_SUBTITLE_ANIMATIONS = ("none", "pop_spring")
+_SUBTITLE_ANIMATIONS = ("none", "pop_spring", "fade")
 
 
 def _get_valid_ui_choice(key: str, allowed_values: tuple[str, ...], default: str) -> str:
@@ -178,6 +179,14 @@ class VideoParams(BaseModel):
     subtitle_highlight_style: Optional[str] = None
     title_lines: Optional[List[str]] = None  # 顶部标题条文字（1-2 行），空=不显示
     title_style: Optional[str] = ""  # 标题条样式：red_ribbon（红底白字斜条）等
+    # 标题条显示时长（秒）：None = 全片显示；短时长用于「开头大标题」包装
+    # （对照参考片：开头 5 秒左右的大标题，之后交给底部字幕）。
+    title_display_seconds: Optional[float] = None
+    # 字幕分级（价格/问句=钩子级大字，说明句缩到 62%）：历史上全局生效，
+    # 为「爆款报价」参考片设计。None = 沿用历史分级行为（开启）；
+    # 干净/快剪类包装模板显式设为 False（规格要求字号统一，参考片实测
+    # 全片同字号）。
+    subtitle_emphasis_grading: Optional[bool] = None
     # 用户在第三步显式选过封面标题样式（含“不加标题”）时为 True，
     # 智能模板包不得再覆盖该选择。
     cover_title_locked: Optional[bool] = False

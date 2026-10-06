@@ -3347,7 +3347,9 @@ def get_all_fonts():
     fonts = []
     for root, dirs, files in os.walk(font_dir):
         for file in files:
-            if file.endswith(".ttf") or file.endswith(".ttc"):
+            # .otf 同样是可用字体（思源黑体等），FONT_DISPLAY_NAMES 也已为
+            # 部分 OTF 准备了中文名；只认 ttf/ttc 会让这些字体在选单里消失。
+            if file.endswith(".ttf") or file.endswith(".ttc") or file.endswith(".otf"):
                 fonts.append(file)
     fonts.sort()
     return fonts
@@ -3366,6 +3368,10 @@ FONT_DISPLAY_NAMES = {
     "AlimamaDongFangDaKai-Regular.otf": "阿里妈妈东方大楷",
     "AlimamaDongFangDaKai-Regular.ttf": "阿里妈妈东方大楷",
     "DouyinSansBold.otf": "抖音美好体 · 加粗",
+    "SourceHanSansCN-Bold.otf": "思源黑体 · 粗",
+    "SourceHanSansCN-Medium.otf": "思源黑体 · 中黑",
+    "SourceHanSerifCN-Bold.otf": "思源宋体 · 粗",
+    "SourceHanSerifCN-Medium.otf": "思源宋体 · 中黑",
     "MaokenAssortedSans.otf": "猫啃什锦黑",
     "MaokenAssortedSans.ttf": "猫啃什锦黑",
     "MaokenAssortedSans-Lite.otf": "猫啃什锦黑 · 细",
@@ -12451,9 +12457,10 @@ def _render_subtitle_settings(panel, params):
                     "ui", "subtitle_display_mode", params.subtitle_display_mode
                 )
 
-                # Subtitle Animation (None vs Pop Spring)
+                # Subtitle Animation (None vs Fade vs Pop Spring)
                 subtitle_animations = [
                     (tr("None (Animation)"), "none"),
+                    (tr("Fade In Out"), "fade"),
                     (tr("Pop Up (Spring)"), "pop_spring"),
                 ]
                 saved_anim = config.ui.get(

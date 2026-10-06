@@ -11,7 +11,7 @@ class TextTemplate:
     id: str
     name_key: str
     font: str          # resource/fonts 下的字体文件名
-    banner: str        # 背景形状：slant_bar / capsule / glow_box / outline / ink
+    banner: str        # 背景形状：slant_bar / capsule / glow_box / outline / ink / plain
     bg_start: str      # 背景渐变起色
     bg_end: str        # 背景渐变止色
     text_color: str
@@ -19,7 +19,15 @@ class TextTemplate:
     stroke_width: float
     accent: str        # 装饰件颜色（星星/边角）
     decorations: tuple = ("star",)
-    animation: str = "slide_in"  # slide_in / pop_in / bounce_in / wipe_in
+    animation: str = "slide_in"  # slide_in / pop_in / bounce_in / wipe_in / breathe / fade_in
+    # plain 专用：字号相对画面短边的比例（如 1.6×正文字号 ≈ 0.104）。
+    # None = 沿用按行宽自适应的兜底逻辑。
+    relative_size: float | None = None
+    # plain 专用：标题带距画面顶部的比例（规格 15-22%）。0 = 默认 18%。
+    y_ratio: float = 0.0
+    # plain 专用：标题只显示该秒数（开头大标题，参考片约 5.5s）。
+    # None = 全片显示。
+    display_seconds: float | None = None
 
 
 TEXT_TEMPLATES: dict[str, TextTemplate] = {
@@ -112,6 +120,45 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         accent="#62F6FF",
         decorations=("star",),
         animation="pop_in",
+    ),
+    "clean_top": TextTemplate(
+        # 干净标准标题（智能包装「干净大方」模板）：白色加粗思源黑 +
+        # 75% 黑柔和外阴影，无底板无描边，距顶 18% 居中，字号 = 正文的
+        # 1.6 倍（相对短边 0.104），入场后保持轻微缓慢的呼吸（±1.2%）。
+        id="clean_top",
+        name_key="Text Template Clean Top",
+        font="SourceHanSansCN-Bold.otf",
+        banner="plain",
+        bg_start="#000000",
+        bg_end="#000000",
+        text_color="#FFFFFF",
+        stroke_color="#000000",
+        stroke_width=0,
+        accent="#000000",
+        decorations=(),
+        animation="breathe",
+        relative_size=0.104,
+        y_ratio=0.18,
+    ),
+    "open_headline": TextTemplate(
+        # 开头大标题（智能包装「快剪同款」模板，对照 2026-10-06 参考片
+        # 《全屋定制》反推）：宋体白字细边、居中、距顶 17%、字号约为正文
+        # 2.2 倍，只在开头显示约 5.5 秒后淡出让位给底部字幕。
+        id="open_headline",
+        name_key="Text Template Open Headline",
+        font="SourceHanSerifCN-Bold.otf",
+        banner="plain",
+        bg_start="#000000",
+        bg_end="#000000",
+        text_color="#FFFFFF",
+        stroke_color="#000000",
+        stroke_width=2,
+        accent="#000000",
+        decorations=(),
+        animation="fade_in",
+        relative_size=0.146,
+        y_ratio=0.17,
+        display_seconds=5.5,
     ),
 }
 

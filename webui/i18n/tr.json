@@ -714,6 +714,15 @@
     "Feedback Footage Mismatch": "Görüntüler uymuyor",
     "Feedback Voice Not Good": "Ses beğenilmedi",
     "Feedback Redo Toast": "Geri bildirimle yeniden oluşturuluyor: {feedback}",
-    "Feedback Not Applicable": "Bu geri bildirim henüz otomatik düzeltilemiyor"
+    "Feedback Not Applicable": "Bu geri bildirim henüz otomatik düzeltilemiyor",
+    "Fade In Out": "Yumuşak geçiş",
+    "Packaging Clean News": "Sade ve şık",
+    "Packaging Clean News Desc": "Beyaz yazı, ince kontur, alt güvenli bölgede altyazı, üstte büyük başlık — sade ve ağırbaşlı.",
+    "Packaging Beat Story": "Hızlı kurgu",
+    "Packaging Beat Story Desc": "Keskin geçişler, hızlı tempo, siyah konturlu beyaz yazı, başta büyük başlık — popüler örnekler gibi kurgu.",
+    "Subtitle Template Clean Safe": "Sade standart",
+    "Subtitle Template Beat Plain": "Hızlı kurgu",
+    "Text Template Clean Top": "Sade başlık",
+    "Text Template Open Headline": "Açılış başlığı"
   }
 }

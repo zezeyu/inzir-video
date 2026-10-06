@@ -211,3 +211,86 @@ def test_summary_exposes_display_fields():
     assert summary["rhythm"] == "fast"
     assert summary["voice_name"]
     assert summary["subtitle_name_key"]
+
+
+# ---------------------------------------------------------------------------
+# 干净大方 / 快剪同款：智能包装前两个「规格化模板」（2026-10-06）
+# ---------------------------------------------------------------------------
+
+
+def _font_file_exists(font_name: str) -> bool:
+    import os
+
+    from app.utils import utils
+
+    return os.path.isfile(os.path.join(utils.font_dir(), font_name))
+
+
+def test_clean_news_applies_clean_safe_subtitle_bundle():
+    params = _params()
+    pk.apply_packaging_template(params, "clean_news")
+
+    assert params.subtitle_template == "clean_safe"
+    assert params.font_name == "SourceHanSansCN-Medium.otf"
+    assert _font_file_exists(params.font_name)
+    assert params.subtitle_position == "safe_bottom"
+    assert params.subtitle_animation == "fade"
+    assert params.font_size == 65
+    assert params.stroke_width == 1.6
+    # 规格要求「字幕主文字字号统一」：分级必须关闭。
+    assert params.subtitle_emphasis_grading is False
+    assert params.title_style == "clean_top"
+    assert params.video_transition_mode == VideoTransitionMode.fade_in.value
+
+
+def test_beat_story_applies_reference_video_bundle():
+    params = _params()
+    pk.apply_packaging_template(params, "beat_story")
+
+    assert params.subtitle_template == "beat_plain"
+    # 参考片字幕为衬线体（宋体），非黑体。
+    assert params.font_name == "SourceHanSerifCN-Bold.otf"
+    assert _font_file_exists(params.font_name)
+    # 参考片字幕带实测在 76-80% 高度（底部安全区上沿）。
+    assert params.subtitle_position == "custom"
+    assert 75 <= params.custom_position <= 82
+    assert params.subtitle_animation == "fade"
+    assert params.font_size == 68
+    assert params.stroke_color == "#000000"
+    assert params.stroke_width == 2.0
+    # 参考片实测全片同字号：分级必须关闭。
+    assert params.subtitle_emphasis_grading is False
+    # 参考片镜头全部硬切：模板不得写入任何转场。
+    assert params.video_transition_mode in (None, "", "None")
+    assert params.video_clip_duration == 2
+    assert params.title_style == "open_headline"
+
+
+def test_clean_templates_title_specs_follow_user_rules():
+    clean_top = text_templates.get_text_template("clean_top")
+    open_headline = text_templates.get_text_template("open_headline")
+
+    # 标题字号 = 正文字号的 1.6 倍：65 * 1.6 / 1080 ≈ 0.096，允许 ±10%。
+    assert clean_top.banner == "plain"
+    assert clean_top.relative_size is not None
+    assert abs(clean_top.relative_size - 65 * 1.6 / 1080) < 0.010
+    # 标题放上方区域，距顶 15-22%。
+    assert 0.15 <= clean_top.y_ratio <= 0.22
+    assert clean_top.animation == "breathe"
+    assert clean_top.stroke_width == 0  # 不加厚重粗描边，用柔和阴影
+
+    # 开头大标题：短时显示（参考片约 5.5s）后交给底部字幕。
+    assert open_headline.banner == "plain"
+    assert open_headline.display_seconds is not None
+    assert 4 <= open_headline.display_seconds <= 8
+    assert open_headline.animation == "fade_in"
+
+
+def test_recommend_matches_custom_home_and_brand_promo():
+    assert pk.recommend_packaging_template("全屋定制设计案例", "全屋定制") == "beat_story"
+    assert pk.recommend_packaging_template("品牌形象介绍", "企业宣传片") == "clean_news"
+
+
+def test_new_presets_are_first_in_gallery_order():
+    options = pk.packaging_option_ids()
+    assert options[:3] == ["auto", "clean_news", "beat_story"]

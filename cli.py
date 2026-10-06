@@ -199,7 +199,7 @@ _SUBTITLE_POSITION_VALUES = (
 # 加入时只改了 WebUI 与模型字段默认值，命令行一直缺少开关。取值需与
 # app/models/schema.py 的 _SUBTITLE_DISPLAY_MODES / _SUBTITLE_ANIMATIONS 一致。
 _SUBTITLE_DISPLAY_MODE_VALUES = ("sentence", "word_by_word")
-_SUBTITLE_ANIMATION_VALUES = ("none", "pop_spring")
+_SUBTITLE_ANIMATION_VALUES = ("none", "fade", "pop_spring")
 
 
 def _transition_mode(value: str) -> str | None:

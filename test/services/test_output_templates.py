@@ -37,6 +37,9 @@ def test_template_ids_are_stable_business_ids():
         "hot_quote",
         "white_outline",
         "tech_neon",
+        # 干净风格包装模板（2026-10-06：干净大方 / 快剪同款）
+        "clean_safe",
+        "beat_plain",
     }
     assert set(output_templates.VOICE_TEMPLATES) == {
         "friendly_owner",

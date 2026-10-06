@@ -93,6 +93,15 @@ _FFMPEG_CONCAT_HEARTBEAT_SECONDS = 30.0
 _SUBTITLE_SPRING_DURATION_SECONDS = 0.18
 _MIN_SUBTITLE_SPRING_SCALE = 0.05
 _MAX_SUBTITLE_SPRING_SCALE = 1.35
+# 缓入缓出字幕动画（干净风格包装模板）：0.3-0.5s 淡入、0.3s 淡出，
+# 不做弹跳/抖动/缩放等花哨效果。字幕极短（<0.8s）时按比例压缩，避免
+# 刚淡入就立即淡出。
+_SUBTITLE_FADE_IN_SECONDS = 0.4
+_SUBTITLE_FADE_OUT_SECONDS = 0.3
+# 标题「微呼吸」动画：幅度 1.2%（约 ±13px @1080 短边），周期 6 秒，
+# 慢到不会被当成位移，只提供一点"活着"的空气感。
+_TITLE_BREATH_AMPLITUDE = 0.012
+_TITLE_BREATH_PERIOD_SECONDS = 6.0
 _SUPPORTED_VIDEO_CODECS = (
     "libx264",
     "h264_nvenc",
@@ -178,6 +187,123 @@ def _apply_subtitle_spring_animation(clip, subtitle_duration: float):
 
     # apply_to=["mask"] 是修复的关键：MoviePy 默认只处理颜色帧，旧实现因此
     # 在每条字幕出现时短暂保留原尺寸蒙版，并显示黑色文字轮廓。
+    return clip.transform(transform_frame, apply_to=["mask"])
+
+
+def _apply_subtitle_fade_animation(clip, subtitle_duration: float):
+    """缓入缓出：淡入 0.4s、淡出 0.3s，字幕极短时按比例压缩。
+
+    与弹跳动画同样走 ``transform(apply_to=["mask"])``：颜色帧和透明蒙版
+    使用同一个透明度系数，避免只淡颜色不淡蒙版（字幕底色发黑）。
+    """
+    duration = max(0.0, float(subtitle_duration))
+    if duration <= 0:
+        return clip
+    fade_in = min(_SUBTITLE_FADE_IN_SECONDS, duration / 2.0)
+    fade_out = min(_SUBTITLE_FADE_OUT_SECONDS, duration / 2.0)
+    if fade_in <= 0 and fade_out <= 0:
+        return clip
+
+    def transform_frame(get_frame, time_seconds):
+        alpha = 1.0
+        if fade_in > 0 and time_seconds < fade_in:
+            alpha = min(alpha, max(0.0, time_seconds / fade_in))
+        if fade_out > 0 and time_seconds > duration - fade_out:
+            alpha = min(alpha, max(0.0, (duration - time_seconds) / fade_out))
+        if alpha >= 1.0:
+            return get_frame(time_seconds)
+        frame = get_frame(time_seconds)
+        if frame.ndim == 2:
+            # 蒙版：0~1 浮点
+            return frame * alpha
+        return (frame * alpha).astype(frame.dtype, copy=False)
+
+    return clip.transform(transform_frame, apply_to=["mask"])
+
+
+def _scale_frame_around_center(frame: np.ndarray, scale: float, center) -> np.ndarray:
+    """围绕指定中心点缩放一帧（颜色帧或蒙版），画布尺寸不变。
+
+    与 :func:`_scale_subtitle_frame_on_canvas` 的区别：后者围绕画布中心，
+    而顶部标题的中心在画面上部，围绕画布中心缩放会让标题上下漂移
+    （呼吸动画被感知成位移）。
+    """
+    if frame.ndim not in (2, 3):
+        raise ValueError("frame must be a 2D mask or 3D color frame")
+    height, width = frame.shape[:2]
+    cx, cy = center
+    scaled_width = max(1, int(round(width * scale)))
+    scaled_height = max(1, int(round(height * scale)))
+    # 中心点缩放后必须仍落在同一位置：offset = center*(1-scale)
+    offset_x = int(round(cx * (1.0 - scale)))
+    offset_y = int(round(cy * (1.0 - scale)))
+
+    if frame.ndim == 2:
+        mask_image = Image.fromarray(
+            np.clip(frame * 255.0, 0, 255).astype(np.uint8)
+        )
+        resized = mask_image.resize(
+            (scaled_width, scaled_height), Image.Resampling.BILINEAR
+        )
+        canvas = Image.new("L", (width, height), 0)
+        canvas.paste(resized, (offset_x, offset_y))
+        return (np.asarray(canvas) / 255.0).astype(frame.dtype, copy=False)
+
+    if frame.shape[2] == 4:
+        image = Image.fromarray(frame, "RGBA")
+        resized = image.resize(
+            (scaled_width, scaled_height), Image.Resampling.BILINEAR
+        )
+        canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        canvas.paste(resized, (offset_x, offset_y), resized)
+        return np.asarray(canvas).astype(frame.dtype, copy=False)
+    if frame.shape[2] == 3:
+        image = Image.fromarray(frame, "RGB")
+        resized = image.resize(
+            (scaled_width, scaled_height), Image.Resampling.BILINEAR
+        )
+        canvas = Image.new("RGB", (width, height), (0, 0, 0))
+        canvas.paste(resized, (offset_x, offset_y))
+        return np.asarray(canvas).astype(frame.dtype, copy=False)
+    raise ValueError(f"unsupported frame channels: {frame.shape[2]}")
+
+
+def _get_title_breath_scale(time_seconds: float) -> float:
+    """标题微呼吸：1 ± 1.2% 的正弦缩放，周期 6s。"""
+    phase = 2.0 * math.pi * (time_seconds % _TITLE_BREATH_PERIOD_SECONDS) / _TITLE_BREATH_PERIOD_SECONDS
+    return 1.0 + _TITLE_BREATH_AMPLITUDE * math.sin(phase)
+
+
+def _apply_title_breathing(clip, center):
+    """标题微呼吸动画：颜色帧与蒙版同步缩放，围绕标题自身中心。"""
+    breath_center = center
+
+    def transform_frame(get_frame, time_seconds):
+        scale = _get_title_breath_scale(time_seconds)
+        if abs(scale - 1.0) < 0.0015:
+            return get_frame(time_seconds)
+        return _scale_frame_around_center(
+            get_frame(time_seconds), scale, breath_center
+        )
+
+    return clip.transform(transform_frame, apply_to=["mask"])
+
+
+def _apply_title_fade_in(clip, duration: float, fade_seconds: float = 0.5):
+    """标题入场淡入（颜色帧 + 蒙版同步），短标题按时长压缩。"""
+    fade = min(fade_seconds, max(0.0, duration) / 2.0)
+    if fade <= 0:
+        return clip
+
+    def transform_frame(get_frame, time_seconds):
+        if time_seconds >= fade:
+            return get_frame(time_seconds)
+        alpha = max(0.0, time_seconds / fade)
+        frame = get_frame(time_seconds)
+        if frame.ndim == 2:
+            return frame * alpha
+        return (frame * alpha).astype(frame.dtype, copy=False)
+
     return clip.transform(transform_frame, apply_to=["mask"])
 
 
@@ -393,6 +519,123 @@ def _get_temp_audio_dir(output_dir: str) -> str:
     return output_dir
 
 
+def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
+    """干净标题（无底板）：居中、相对字号、柔和阴影、可选微呼吸/淡入。
+
+    规格来源（智能包装干净模板 / 参考片反推）：
+    * 标题放画面上方区域，距顶 15-22%（模板 ``y_ratio`` 指定，默认 0.18）；
+    * 白色加粗 + 黑色柔和外阴影（约 75% 黑），不加厚重粗描边；
+    * 字号 = 正文字幕的 1.6 倍（``relative_size`` 相对画面短边）；
+    * 动画只允许：轻微缓慢的呼吸缩放（幅度 ~1.2%）或入场淡入；
+    * ``display_seconds`` > 0 时标题只在开头显示该时长（参考片：开头大标题
+      挂 5 秒左右，之后交给底部字幕）。
+    """
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+    video_width, video_height = video_size
+    short_side = min(video_size)
+    lines = [
+        str(item).strip()
+        for item in (getattr(params, "title_lines", None) or [])
+        if str(item).strip()
+    ][:2]
+    font_path = os.path.join(utils.font_dir(), tpl.font)
+    if not os.path.exists(font_path):
+        font_path = os.path.join(utils.font_dir(), "MicrosoftYaHeiBold.ttc")
+
+    img = Image.new("RGBA", (video_width, video_height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    if getattr(tpl, "relative_size", None) and tpl.relative_size > 0:
+        # 相对字号：包装模板按「标题 = 正文 1.6 倍」这类比例直接给出。
+        font_size = max(40, int(short_side * tpl.relative_size))
+        # 宽度兜底：标题单行超出画面（如 8 字标题 @2.2 倍字号）时按最长行
+        # 收缩到 86% 画宽内——标题溢出比字号偏小严重得多。
+        if lines:
+            probe = ImageFont.truetype(font_path, font_size)
+            widest = max(
+                draw.textbbox((0, 0), line, font=probe)[2] for line in lines
+            )
+            max_text_width = int(video_width * 0.86)
+            if widest > max_text_width:
+                font_size = max(40, int(font_size * max_text_width / widest))
+    else:
+        # 兜底：与大字报同策略，按最长行自适应 80% 画面宽。
+        probe = ImageFont.truetype(font_path, 100)
+        widest = max(
+            draw.textbbox((0, 0), line, font=probe)[2] for line in lines
+        )
+        font_size = max(
+            48, min(int(100 * int(video_width * 0.80) / max(widest, 1)), 150)
+        )
+    font = ImageFont.truetype(font_path, font_size)
+
+    y_ratio = float(getattr(tpl, "y_ratio", 0.0) or 0.0) or 0.18
+    y = int(video_height * y_ratio)
+    line_gap = int(font_size * 0.38)  # 行间距宽松，多行标题不挤在一起
+
+    shadow_alpha = 191  # 黑色阴影 75%
+    shadow_offset = max(3, int(font_size * 0.045))
+    shadow_blur = max(4, int(font_size * 0.07))
+    stroke_width = int(tpl.stroke_width * font_size / 60) or 0
+
+    text_color = tuple(int(tpl.text_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,)
+    stroke_color = (
+        tuple(int(tpl.stroke_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,)
+        if stroke_width > 0
+        else None
+    )
+
+    bounds = [video_width, video_height, 0, 0]
+    for line in lines:
+        bbox = draw.textbbox((0, 0), line, font=font)
+        text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        x = int((video_width - text_w) / 2) - bbox[0]
+        text_xy = (x, y - bbox[1])
+
+        # 柔和外阴影：单独一层黑字高斯模糊后叠到主画布，任何背景下可读。
+        shadow_layer = Image.new("RGBA", (video_width, video_height), (0, 0, 0, 0))
+        ImageDraw.Draw(shadow_layer).text(
+            (text_xy[0] + shadow_offset, text_xy[1] + shadow_offset),
+            line,
+            font=font,
+            fill=(0, 0, 0, shadow_alpha),
+        )
+        shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(shadow_blur))
+        img.alpha_composite(shadow_layer)
+
+        draw.text(
+            text_xy,
+            line,
+            font=font,
+            fill=text_color,
+            stroke_width=stroke_width,
+            stroke_fill=stroke_color,
+        )
+        bounds[0] = min(bounds[0], x)
+        bounds[1] = min(bounds[1], y)
+        bounds[2] = max(bounds[2], x + text_w)
+        bounds[3] = max(bounds[3], y + text_h)
+        y += text_h + line_gap
+
+    # 显示时长：参数显式指定优先，其次模板（开头大标题 ~5s），否则全片。
+    display_seconds = getattr(params, "title_display_seconds", None)
+    if not display_seconds:
+        display_seconds = getattr(tpl, "display_seconds", None)
+    if display_seconds and float(display_seconds) > 0:
+        duration = min(float(duration), float(display_seconds))
+
+    clip = ImageClip(np.array(img), transparent=True).with_duration(duration)
+
+    anim = tpl.animation
+    if anim == "breathe":
+        center = ((bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2)
+        clip = _apply_title_breathing(clip, center)
+    elif anim == "fade_in":
+        clip = _apply_title_fade_in(clip, duration)
+    return clip
+
+
 def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float):
     """艺术大字报（文字模板引擎）：背景形状 + 渐变配色 + 描边字效 + 入场特效。
 
@@ -411,6 +654,12 @@ def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float)
 
     tpl = get_text_template(style)
     from PIL import Image, ImageDraw, ImageFont
+
+    # plain：无底板的干净标题（居中、相对字号、柔和阴影、微呼吸/淡入）。
+    # 智能包装「干净大方 / 快剪同款」模板走这条独立渲染路径，不复用下方
+    # 大字报的斜条/胶囊底板布局。
+    if tpl.banner == "plain":
+        return _plain_title_overlay_clip(params, tpl, video_size, duration)
 
     video_width, video_height = video_size
     img = Image.new("RGBA", (video_width, video_height), (0, 0, 0, 0))
@@ -1634,18 +1883,23 @@ def generate_video(
         params.font_size = int(params.font_size)
         params.stroke_width = int(params.stroke_width)
         phrase = subtitle_item[1]
-        # 字幕分级（对照参考片）：价格/问句=钩子级大字重描边，说明句=中小字
-        _emphasis = bool(
-            __import__("re").search(r"\d{2,}|什么价|多少钱|报价|免费|限时", phrase)
-        ) or (len(phrase) <= 8 and phrase.strip().endswith(("？", "?", "！", "!")))
-        _base_font, _base_stroke = params.font_size, params.stroke_width
-        if not _emphasis:
-            params.font_size = max(40, int(_base_font * 0.62))
-            params.stroke_width = max(2, int(_base_stroke * 0.5))
-        try:
-            return _create_text_clip_impl(subtitle_item)
-        finally:
-            params.font_size, params.stroke_width = _base_font, _base_stroke
+        # 字幕分级（对照参考片）：价格/问句=钩子级大字重描边，说明句=中小字。
+        # 历史上全局生效（爆款报价风格）；干净/快剪类包装模板要求字号统一，
+        # 通过 subtitle_emphasis_grading=False 显式关闭，其余场景保持旧行为。
+        _grading_enabled = getattr(params, "subtitle_emphasis_grading", None)
+        if _grading_enabled is not False:
+            _emphasis = bool(
+                __import__("re").search(r"\d{2,}|什么价|多少钱|报价|免费|限时", phrase)
+            ) or (len(phrase) <= 8 and phrase.strip().endswith(("？", "?", "！", "!")))
+            _base_font, _base_stroke = params.font_size, params.stroke_width
+            if not _emphasis:
+                params.font_size = max(40, int(_base_font * 0.62))
+                params.stroke_width = max(2, int(_base_stroke * 0.5))
+            try:
+                return _create_text_clip_impl(subtitle_item)
+            finally:
+                params.font_size, params.stroke_width = _base_font, _base_stroke
+        return _create_text_clip_impl(subtitle_item)
 
     def _create_text_clip_impl(subtitle_item):
         phrase = subtitle_item[1]
@@ -1807,9 +2061,20 @@ def generate_video(
         anim_type = getattr(params, "subtitle_animation", "none")
         if anim_type in ("pop_spring", "spring", "pop"):
             _clip = _apply_subtitle_spring_animation(_clip, duration)
+        elif anim_type in ("fade", "fade_in_out", "soft_fade"):
+            # 缓入缓出：干净风格包装模板（白字细边、安全区字幕）专用。
+            _clip = _apply_subtitle_fade_animation(_clip, duration)
 
         if params.subtitle_position == "bottom":
             _clip = _clip.with_position(("center", video_height * 0.95 - _clip.h))
+        elif params.subtitle_position in (
+            "safe_bottom",
+            "safe-area-bottom",
+            "safe_area_bottom",
+        ):
+            # 底部安全区：字幕底边距画面底边 10%（规格 8-12% 的中值），
+            # 不贴底边，也给平台 UI / 进度条留空间。
+            _clip = _clip.with_position(("center", video_height * 0.90 - _clip.h))
         elif params.subtitle_position == "top":
             _clip = _clip.with_position(("center", video_height * 0.05))
         elif params.subtitle_position in ("two_thirds_bottom", "two_thirds", "2/3_bottom"):
@@ -1871,7 +2136,10 @@ def generate_video(
         if title_overlay is not None:
             video_clip = CompositeVideoClip([video_clip, title_overlay])
             clip_stack.callback(video_clip.close)
-            logger.info("title overlay applied (red_ribbon)")
+            logger.info(
+                f"title overlay applied (style={params.title_style}, "
+                f"size={video_width}x{video_height})"
+            )
 
         bgm_enabled = bgm_service.should_use_bgm(
             params.bgm_type, params.bgm_volume

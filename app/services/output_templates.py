@@ -220,6 +220,54 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "rounded_subtitle_background": False,
         },
     ),
+    "clean_safe": SubtitleTemplate(
+        # 干净标准（智能包装「干净大方」模板）：思源黑体白字 + 低透明度黑
+        # 细描边，底部安全区（距底边 10%）居中，字号按剪映刻度「15」校准
+        # （≈ 6% 画面宽，1080 竖屏约 65px，不压主体也看得清），缓入缓出
+        # 动画（0.4s 淡入 / 0.3s 淡出），无弹跳抖动。
+        id="clean_safe",
+        name_key="Subtitle Template Clean Safe",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "SourceHanSansCN-Medium.otf",
+            "subtitle_position": "safe_bottom",
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "fade",
+            "text_fore_color": "#FFFFFF",
+            "font_size": 65,
+            "stroke_color": "#262626",
+            "stroke_width": 1.6,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+            # 规格要求「字幕主文字字号统一」：关闭钩子级分级。
+            "subtitle_emphasis_grading": False,
+        },
+    ),
+    "beat_plain": SubtitleTemplate(
+        # 快剪同款（智能包装「快剪同款」模板，对照 2026-10-06 参考片
+        # 《全屋定制》像素级反推）：宋体白字细黑边（参考片为衬线体，非黑
+        # 体），字高实测 ≈6.3% 画面宽（720→46px，1080 基准约 68px），字幕
+        # 带位于 76-80% 高度（底部安全区上沿，避开平台 UI），全片同字号、
+        # 每条字幕中位停留 1.6s、随镜头切换。
+        id="beat_plain",
+        name_key="Subtitle Template Beat Plain",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "SourceHanSerifCN-Bold.otf",
+            "subtitle_position": "custom",
+            "custom_position": 79.0,
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "fade",
+            "text_fore_color": "#FFFFFF",
+            "font_size": 68,
+            "stroke_color": "#000000",
+            "stroke_width": 2.0,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+            # 参考片实测全片同字号：关闭钩子级分级。
+            "subtitle_emphasis_grading": False,
+        },
+    ),
 }
 
 VOICE_TEMPLATES: dict[str, VoiceTemplate] = {

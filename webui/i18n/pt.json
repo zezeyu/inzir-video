@@ -714,6 +714,15 @@
     "Feedback Footage Mismatch": "Imagens não combinam",
     "Feedback Voice Not Good": "Não gostei da voz",
     "Feedback Redo Toast": "Regenerando com seu feedback: {feedback}",
-    "Feedback Not Applicable": "Este feedback ainda não pode ser corrigido automaticamente"
+    "Feedback Not Applicable": "Este feedback ainda não pode ser corrigido automaticamente",
+    "Fade In Out": "Aparecer suavemente",
+    "Packaging Clean News": "Limpo e sóbrio",
+    "Packaging Clean News Desc": "Texto branco com contorno fino, legendas na zona segura inferior e título grande no topo; sóbrio, sem exageros.",
+    "Packaging Beat Story": "Corte rápido",
+    "Packaging Beat Story Desc": "Cortes secos e ritmo acelerado, texto branco com borda preta e título grande no início, como nos cases virais.",
+    "Subtitle Template Clean Safe": "Limpo padrão",
+    "Subtitle Template Beat Plain": "Corte rápido",
+    "Text Template Clean Top": "Título limpo",
+    "Text Template Open Headline": "Título de abertura"
   }
 }

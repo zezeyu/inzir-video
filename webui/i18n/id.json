@@ -714,6 +714,15 @@
     "Feedback Footage Mismatch": "Visualnya kurang cocok",
     "Feedback Voice Not Good": "Suaranya kurang sreg",
     "Feedback Redo Toast": "Membuat ulang sesuai masukan: {feedback}",
-    "Feedback Not Applicable": "Masukan ini belum bisa diperbaiki otomatis"
+    "Feedback Not Applicable": "Masukan ini belum bisa diperbaiki otomatis",
+    "Fade In Out": "Muncul perlahan",
+    "Packaging Clean News": "Bersih & Elegan",
+    "Packaging Clean News Desc": "Teks putih garis tipis, subtitle di zona aman bawah, judul besar di atas — tenang tanpa hiasan.",
+    "Packaging Beat Story": "Gaya Potong Cepat",
+    "Packaging Beat Story Desc": "Potongan tegas dan ritme cepat, teks putih tepi hitam, judul besar di awal — mengikuti contoh video populer.",
+    "Subtitle Template Clean Safe": "Bersih Standar",
+    "Subtitle Template Beat Plain": "Potong Cepat",
+    "Text Template Clean Top": "Judul Bersih",
+    "Text Template Open Headline": "Judul Pembuka"
   }
 }

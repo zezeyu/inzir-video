@@ -1404,3 +1404,97 @@ class TestMaterialResolutionTolerance(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_subtitle_fade_animation_ramps_alpha_smoothly(self):
+        """缓入缓出：首帧全透明、中段全亮、结尾回到全透明。"""
+        color_frame = vd.np.full((20, 30, 3), 255, dtype=vd.np.uint8)
+        mask_frame = vd.np.ones((20, 30), dtype=float)
+        clip = (
+            ImageClip(color_frame)
+            .with_mask(ImageClip(mask_frame, is_mask=True))
+            .with_duration(3)
+        )
+        faded = vd._apply_subtitle_fade_animation(clip, 3)
+
+        try:
+            start_mask = faded.mask.get_frame(0)
+            vd.np.testing.assert_allclose(start_mask, vd.np.zeros_like(start_mask))
+            mid_mask = faded.mask.get_frame(1.5)
+            vd.np.testing.assert_allclose(mid_mask, mask_frame)
+            end_mask = faded.mask.get_frame(2.99)
+            self.assertLess(float(vd.np.max(end_mask)), 0.1)
+            # 中段颜色帧必须保持原样（不能整段变暗）。
+            vd.np.testing.assert_array_equal(faded.get_frame(1.5), color_frame)
+        finally:
+            vd.close_clip(faded)
+            vd.close_clip(clip)
+
+    def test_subtitle_fade_animation_survives_very_short_cues(self):
+        """极短字幕按比例压缩淡入淡出，不产生除零或越界 alpha。"""
+        color_frame = vd.np.full((10, 10, 3), 200, dtype=vd.np.uint8)
+        mask_frame = vd.np.ones((10, 10), dtype=float)
+        clip = (
+            ImageClip(color_frame)
+            .with_mask(ImageClip(mask_frame, is_mask=True))
+            .with_duration(0.4)
+        )
+        faded = vd._apply_subtitle_fade_animation(clip, 0.4)
+        try:
+            for t in (0, 0.1, 0.2, 0.39):
+                alpha = faded.mask.get_frame(t)
+                self.assertTrue(vd.np.all(alpha >= 0) and vd.np.all(alpha <= 1))
+        finally:
+            vd.close_clip(faded)
+            vd.close_clip(clip)
+
+    def test_title_breath_scale_stays_within_tiny_amplitude(self):
+        """呼吸缩放必须始终在 1±1.2% 内：幅度一大就会被感知成位移。"""
+        for t in (0, 0.5, 1.5, 3.0, 5.99):
+            scale = vd._get_title_breath_scale(t)
+            self.assertLessEqual(abs(scale - 1.0), vd._TITLE_BREATH_AMPLITUDE + 1e-9)
+
+    def test_scale_frame_around_center_keeps_canvas_and_center(self):
+        """围绕指定中心缩放：画布尺寸不变，中心像素保持原位。"""
+        frame = vd.np.zeros((40, 60), dtype=float)
+        frame[15:25, 25:35] = 1.0  # 中心亮块
+        center = (30, 20)  # (x, y) = 亮块中心
+        scaled = vd._scale_frame_around_center(frame, 1.1, center)
+        self.assertEqual(scaled.shape, frame.shape)
+        # 中心点本身必须仍然是亮块内部。
+        self.assertEqual(scaled[int(center[1]), int(center[0])], 1.0)
+
+    def test_plain_title_overlay_renders_and_clamps_display_time(self):
+        from app.models.schema import VideoParams
+        from app.services.text_templates import get_text_template
+
+        params = VideoParams(video_subject="品牌宣传片")
+        params.title_lines = ["品牌宣传片"]
+        params.title_style = "clean_top"
+        tpl = get_text_template("clean_top")
+        clip = vd._plain_title_overlay_clip(params, tpl, (1080, 1920), 30.0)
+        try:
+            self.assertEqual(clip.duration, 30.0)  # clean_top 全片显示
+            frame = clip.get_frame(1.0)
+            self.assertEqual(frame.shape[:2], (1920, 1080))
+        finally:
+            vd.close_clip(clip)
+
+        params.title_style = "open_headline"
+        tpl = get_text_template("open_headline")
+        clip = vd._plain_title_overlay_clip(params, tpl, (1080, 1920), 30.0)
+        try:
+            # 开头大标题：只显示模板声明的 ~5.5 秒。
+            self.assertLess(clip.duration, 6.0)
+            self.assertGreaterEqual(clip.duration, 4.0)
+        finally:
+            vd.close_clip(clip)
+
+        # 参数显式指定的显示时长优先于模板。
+        params.title_style = "open_headline"
+        params.title_display_seconds = 2.0
+        tpl = get_text_template("open_headline")
+        clip = vd._plain_title_overlay_clip(params, tpl, (1080, 1920), 30.0)
+        try:
+            self.assertEqual(clip.duration, 2.0)
+        finally:
+            vd.close_clip(clip)

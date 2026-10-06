@@ -714,6 +714,15 @@
     "Feedback Footage Mismatch": "Görüntülər uyğun deyil",
     "Feedback Voice Not Good": "Səs xoşuma getmədi",
     "Feedback Redo Toast": "Rəyinizə görə yenidən hazırlanır: {feedback}",
-    "Feedback Not Applicable": "Bu rəy hələ avtomatik düzəldilə bilmir"
+    "Feedback Not Applicable": "Bu rəy hələ avtomatik düzəldilə bilmir",
+    "Fade In Out": "Yavaşça görün",
+    "Packaging Clean News": "Təmiz və sadə",
+    "Packaging Clean News Desc": "Ağ yazı, incə kontur, altda təhlükəsiz zonada subtitr, yuxarıda başlıq — sakit və zərif.",
+    "Packaging Beat Story": "Sürətli kəs",
+    "Packaging Beat Story Desc": "Sürətli keçidlər, ağ yazı qara konturla, əvvəldə böyük başlıq — populyar nümunələr kimi.",
+    "Subtitle Template Clean Safe": "Təmiz standart",
+    "Subtitle Template Beat Plain": "Sürətli kəs",
+    "Text Template Clean Top": "Təmiz başlıq",
+    "Text Template Open Headline": "Açılış başlığı"
   }
 }

@@ -714,6 +714,15 @@
     "Feedback Footage Mismatch": "영상이 안 어울림",
     "Feedback Voice Not Good": "목소리 별로",
     "Feedback Redo Toast": "피드백 반영해 다시 만드는 중: {feedback}",
-    "Feedback Not Applicable": "이 피드백은 아직 자동 수정이 어려워요"
+    "Feedback Not Applicable": "이 피드백은 아직 자동 수정이 어려워요",
+    "Fade In Out": "천천히 나타나기",
+    "Packaging Clean News": "깔끔하고 단정한",
+    "Packaging Clean News Desc": "흰 글씨에 가는 테두리, 하단 안전 영역 자막, 상단 큰 제목 — 담백하고 과하지 않게.",
+    "Packaging Beat Story": "빠른 컷 스타일",
+    "Packaging Beat Story Desc": "하드컷 빠른 템포, 흰 글씨 검은 테두리 자막, 도입부 큰 제목 — 인기 사례 그대로의 편집.",
+    "Subtitle Template Clean Safe": "깔끔 기본",
+    "Subtitle Template Beat Plain": "빠른 컷",
+    "Text Template Clean Top": "깔끔한 큰 제목",
+    "Text Template Open Headline": "도입부 큰 제목"
   }
 }
