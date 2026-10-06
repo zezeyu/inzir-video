@@ -3,6 +3,35 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-06（第三十七批）：生成遮罩防丢层——「蒙版下面的控件闪上来」的三层防御
+
+**现象（用户第三次反馈闪屏）**：生成过程中（剪辑合成 71% 时截图），蒙版下面的
+页面控件突然闪上来。与第二批「光晕本体闪」、第一批「整屏闪」现象不同——这次是
+遮罩整层消失一瞬间，底层画面露出。
+
+**根因**：遮罩幕布虽然已是静态渐变，但幕布上仍浮着两块 54vw 的光晕**独立图层**
+（`::before`/`::after`，虽已去动画），且遮罩本身没有提升为合成层。WKWebView 在
+ffmpeg 编码吃满 CPU + 任务列表每 2s 刷新底层重绘的压力下，把「可丢弃的绘制结果」
+大图层整层丢掉重铺，重铺间隙底层画面短暂可见。
+
+**修复（`1dd09e3`，纯 `webui/styles.css`，刻意不碰并行会话在改的 Main.py）**：
+1. 光晕并入幕布 `background` 渐变栈（两层 radial-gradient 叠 linear-gradient，
+   观感不变）——消灭最大的可丢弃图层；`.inzir-loading-aurora` 样式隐藏，但 div
+   保留在 DOM（`test_webui_task.py` 断言 `inzir-loading-aurora` 存在于 HTML）。
+2. `.inzir-loading-overlay` 与 `.inzir-loading-panelwrap` 加 `translateZ(0)`
+   提升为独立合成层——底层怎么重绘都不牵连遮罩重新栅格化。
+3. 遮罩亮着期间用 `.stApp:has(.inzir-loading-overlay)` 藏掉底层 Streamlit
+   运行状态灯（stStatusWidget 自带呼吸动画，是持续重绘源）；`:has()` 在旧
+   WKWebView 不支持时整条规则被忽略，无副作用。
+
+**验证**：静态探针页（等价 HTML + 完整 styles.css）渲染与线上截图一致；`pytest
+test/services/test_webui_task.py -k "loading or overlay"` 绿；App 同步 + 重签名
+（预热 ffmpeg 0.21s / 0.03s）+ 重启健康（8501 ok）。
+
+**WKWebView 遮罩体系新增铁律**：全屏遮罩必须 `translateZ(0)` 提升独立合成层；
+遮罩体系内禁止新增独立大图层（>25vw 的渐变/图块一律画进 background 栈）；
+遮罩亮着期间底层不允许有持续动画的控件存活。
+
 ## 2026-10-06（第三十六批）：ffmpeg 预检超时重试——重签名后 Gatekeeper 首次执行评估冤杀任务 + P3 三链路实测收口
 
 ### 需求
