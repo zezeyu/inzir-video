@@ -210,24 +210,55 @@ def check_ffmpeg_ready(timeout: int = 10) -> bool:
     调用方需要把返回值当作硬性前置条件——项目锁定的 imageio-ffmpeg==0.6.0
     并不会在真正使用时自动补下载一个可用的二进制，因此检测失败必须让
     需要 FFmpeg 的阶段直接终止，而不是继续跑到视频合成才失败。
+
+    超时重试一次的原因（2026-10-06 实测定位）：
+    打包 App 每次重签名（codesign --force --deep --sign -）后，macOS 会对
+    签名变化的二进制重新做 Gatekeeper/syspolicyd 评估——ffmpeg 首次执行
+    被卡 ~9.4s（CPU 时间仅 0.4s，纯等待），第二次起走评估缓存 0.03s 返回。
+    这个延迟正好撞死默认 10s 超时，任务在 preflight 阶段被冤杀
+    （症状：任务一启动就报「ffmpeg 不可用」，而 ffmpeg 明明好好的）。
+    因此超时后重试一次：首次超时大概率是评估在跑，重试立刻通过；
+    两次都超时才判定环境真的不可用。
     """
     ffmpeg_bin = get_ffmpeg_binary()
-    try:
-        completed = subprocess.run(
-            [ffmpeg_bin, "-version"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout,
-        )
-    except FileNotFoundError:
+    completed = None
+    last_timeout: Exception | None = None
+    for attempt in (1, 2):
+        try:
+            completed = subprocess.run(
+                [ffmpeg_bin, "-version"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+            )
+            break
+        except FileNotFoundError:
+            logger.warning(
+                f"no usable ffmpeg executable found (tried: {ffmpeg_bin}). "
+                f"{_FFMPEG_INSTALL_HINT}"
+            )
+            return False
+        except subprocess.TimeoutExpired as exc:
+            last_timeout = exc
+            if attempt == 1:
+                # 典型场景：macOS 对刚重签名的 App 内二进制做首次执行评估，
+                # 卡满 10 秒超时。此时立刻重试通常几十毫秒通过。
+                logger.warning(
+                    f"ffmpeg probe ({ffmpeg_bin}) timed out after {timeout}s on "
+                    "first attempt (likely macOS first-exec assessment of a "
+                    "freshly re-signed binary); retrying once."
+                )
+                continue
+        except Exception as exc:
+            logger.warning(
+                f"failed to probe ffmpeg ({ffmpeg_bin}): {exc}. {_FFMPEG_INSTALL_HINT}"
+            )
+            return False
+
+    if completed is None:
         logger.warning(
-            f"no usable ffmpeg executable found (tried: {ffmpeg_bin}). "
+            f"failed to probe ffmpeg ({ffmpeg_bin}): {last_timeout}. "
             f"{_FFMPEG_INSTALL_HINT}"
-        )
-        return False
-    except Exception as exc:
-        logger.warning(
-            f"failed to probe ffmpeg ({ffmpeg_bin}): {exc}. {_FFMPEG_INSTALL_HINT}"
         )
         return False
 

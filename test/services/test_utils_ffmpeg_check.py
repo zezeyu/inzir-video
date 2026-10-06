@@ -47,20 +47,44 @@ class TestCheckFfmpegReady(unittest.TestCase):
         warning.assert_called_once()
         self.assertIn("exited with status 1", warning.call_args.args[0])
 
-    def test_returns_false_on_timeout(self):
+    def test_retries_once_after_timeout_then_succeeds(self):
+        """首次超时（macOS 对刚重签名二进制的首次执行评估）→ 重试通过。"""
+        completed = subprocess.CompletedProcess(args=["ffmpeg", "-version"], returncode=0)
+        with (
+            patch.object(utils, "get_ffmpeg_binary", return_value="/usr/bin/ffmpeg"),
+            patch.object(
+                utils.subprocess,
+                "run",
+                side_effect=[
+                    subprocess.TimeoutExpired(cmd="ffmpeg", timeout=10),
+                    completed,
+                ],
+            ) as run,
+            patch.object(utils.logger, "warning") as warning,
+        ):
+            self.assertTrue(utils.check_ffmpeg_ready(timeout=10))
+
+        self.assertEqual(run.call_count, 2)
+        retry_logs = [
+            c.args[0] for c in warning.call_args_list if "retrying once" in c.args[0]
+        ]
+        self.assertEqual(len(retry_logs), 1)
+
+    def test_returns_false_after_timeout_on_both_attempts(self):
+        """两次都超时才判定不可用。"""
         with (
             patch.object(utils, "get_ffmpeg_binary", return_value="/usr/bin/ffmpeg"),
             patch.object(
                 utils.subprocess,
                 "run",
                 side_effect=subprocess.TimeoutExpired(cmd="ffmpeg", timeout=10),
-            ),
+            ) as run,
             patch.object(utils.logger, "warning") as warning,
         ):
             self.assertFalse(utils.check_ffmpeg_ready(timeout=10))
 
-        warning.assert_called_once()
-        self.assertIn("failed to probe ffmpeg", warning.call_args.args[0])
+        self.assertEqual(run.call_count, 2)
+        self.assertTrue(any("failed to probe ffmpeg" in c.args[0] for c in warning.call_args_list))
 
 
 if __name__ == "__main__":
