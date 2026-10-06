@@ -57,7 +57,11 @@ class TestTaskService(unittest.TestCase):
 
         with patch.object(
             tm.llm, "generate_script", return_value="生成的文案"
-        ) as generate:
+        ) as generate, patch.object(
+            tm,
+            "_build_script_variation_inputs",
+            return_value=("hook", "structure", "dedup", {"hook_name": "提问式"}),
+        ):
             result = tm.generate_script("task-id", params)
 
         self.assertEqual(result, "生成的文案")
@@ -68,6 +72,9 @@ class TestTaskService(unittest.TestCase):
             video_script_prompt="语气轻松",
             custom_system_prompt="Only write short narration.",
             viral_reference="",
+            hook_style="hook",
+            structure_reference="structure",
+            dedup_context="dedup",
         )
 
     def test_generate_final_videos_forwards_clip_speed_and_fit_mode(self):

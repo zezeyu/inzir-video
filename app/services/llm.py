@@ -69,9 +69,35 @@ SCRIPT_HOOK_STYLES = (
 )
 
 
-def pick_script_hook_style() -> str:
-    """随机抽取本次生成的开头钩子手法（见 SCRIPT_HOOK_STYLES 注释）。"""
-    return random.choice(SCRIPT_HOOK_STYLES)
+def script_hook_style_by_name(name: str) -> str:
+    """按钩子名（如「提问式」）取完整的钩子手法文案；未知名返回空串。"""
+    target = str(name or "").strip()
+    if not target:
+        return ""
+    for style in SCRIPT_HOOK_STYLES:
+        if style.split("：", 1)[0] == target:
+            return style
+    return ""
+
+
+def pick_script_hook_style(exclude_names: Sequence[str] = ()) -> str:
+    """随机抽取本次生成的开头钩子手法（见 SCRIPT_HOOK_STYLES 注释）。
+
+    ``exclude_names`` 传钩子名（「：」前的部分，如「提问式」），用于历史
+    去重——这家店最近用过的钩子这次换掉。全部被排除时退回全量随机，
+    去重失败不阻断生成。
+    """
+    excluded = {str(name).strip() for name in exclude_names if str(name).strip()}
+    pool = SCRIPT_HOOK_STYLES
+    if excluded:
+        candidates = [
+            style
+            for style in SCRIPT_HOOK_STYLES
+            if style.split("：", 1)[0] not in excluded
+        ]
+        if candidates:
+            pool = tuple(candidates)
+    return random.choice(pool)
 
 # Claude Code CLI 默认使用编码 agent 的系统提示词，其中大量约束与文案写作
 # 无关，会让脚本和关键词生成偏离要求，因此调用时整体替换掉。
@@ -728,6 +754,9 @@ def build_script_prompt(
     video_script_prompt: str = "",
     custom_system_prompt: str = "",
     viral_reference: str = "",
+    hook_style: str = "",
+    structure_reference: str = "",
+    dedup_context: str = "",
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
     video_script_prompt = _limit_script_text(
@@ -739,6 +768,19 @@ def build_script_prompt(
     viral_reference = _limit_script_text(
         viral_reference, MAX_SCRIPT_PROMPT_LENGTH, "viral_reference"
     )
+    structure_reference = _limit_script_text(
+        structure_reference, MAX_SCRIPT_PROMPT_LENGTH, "structure_reference"
+    )
+    dedup_context = _limit_script_text(
+        dedup_context, MAX_SCRIPT_PROMPT_LENGTH, "dedup_context"
+    )
+    # 钩子优先级：调用方指定（历史去重时换掉用过的）> 随机轮换。
+    # 允许只传钩子名（如「提问式」），这里展开成完整手法文案。
+    chosen_hook_style = hook_style.strip()
+    if chosen_hook_style and "：" not in chosen_hook_style:
+        chosen_hook_style = script_hook_style_by_name(chosen_hook_style) or chosen_hook_style
+    if not chosen_hook_style:
+        chosen_hook_style = pick_script_hook_style()
 
     # 将“脚本生成规则”和“运行时上下文”分开拼接。这样高级用户即使覆盖默认
     # system prompt，也不会漏掉视频主题、语言、段落数这些每次生成都必须带上的参数。
@@ -748,7 +790,7 @@ def build_script_prompt(
 # Initialization:
 - video subject: {video_subject}
 - number of paragraphs: {paragraph_number}
-- hook style for the opening (rotate per run): {pick_script_hook_style()}
+- hook style for the opening (rotate per run): {chosen_hook_style}
 """.rstrip()
     if language:
         prompt += f"\n- language: {language}"
@@ -770,6 +812,21 @@ def build_script_prompt(
 内容全新的文案；禁止复用原句、原有数字和原有店铺信息，全部换成视频主题
 这家店的内容。
 """.rstrip()
+    # P1 爆款结构库：没有用户参照时，按行业抽一条人工拆解的结构规律做参照。
+    # 与追爆款互斥（同一生成只注入一个参照，避免结构打架）。
+    if structure_reference and not viral_reference:
+        prompt += f"\n\n{structure_reference}".rstrip()
+    # P1 历史去重：带上这家店最近用过的钩子和开头句，明确要求「换掉」——
+    # 观众连刷三条视频不能听到同一个开头。
+    if dedup_context:
+        prompt += f"""
+
+# 换新要求（这家店最近的视频已经用过这些开头）：
+{dedup_context}
+
+本次文案的开头钩子手法和第一句话必须与上面列出的全部不同；讲过的卖点
+可以再讲，但要用新的角度和新的说法。
+""".rstrip()
 
     return prompt
 
@@ -781,6 +838,9 @@ def generate_script(
     video_script_prompt: str = "",
     custom_system_prompt: str = "",
     viral_reference: str = "",
+    hook_style: str = "",
+    structure_reference: str = "",
+    dedup_context: str = "",
     app_config=None,
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
@@ -800,6 +860,9 @@ def generate_script(
         video_script_prompt=video_script_prompt,
         custom_system_prompt=custom_system_prompt,
         viral_reference=viral_reference,
+        hook_style=hook_style,
+        structure_reference=structure_reference,
+        dedup_context=dedup_context,
     )
     final_script = ""
     logger.info(

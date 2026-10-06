@@ -604,6 +604,7 @@ def record_generated_works(
     video_versions: list[dict] | None = None,
     library: LocalLibrary | None = None,
     social_metadata: dict | None = None,
+    script_meta: dict | None = None,
 ) -> list[LocalWork]:
     """把任务成功生成的每个版本写入作品库（按任务 + 版本幂等）。
 
@@ -613,7 +614,9 @@ def record_generated_works(
     - 未产生任何可入库版本时不会打开数据库，避免任务流水线给客户端
       业务库制造空写入；
     - ``social_metadata``（P2 自动标题/话题标签）随参数快照入库，供
-      「发出去」页与作品标题直接使用。
+      「发出去」页与作品标题直接使用；
+    - ``script_meta``（P1 文案变体：本次选定的钩子/结构）随快照入库，
+      供下一条视频生成时做历史去重。
     """
     candidates = []
     for position, version in enumerate(video_versions or [], start=1):
@@ -640,6 +643,8 @@ def record_generated_works(
         snapshot["video_terms"] = video_terms
     if isinstance(social_metadata, dict) and social_metadata:
         snapshot["social_metadata"] = social_metadata
+    if isinstance(script_meta, dict) and script_meta:
+        snapshot["script_meta"] = script_meta
     merchant_profile_id = str(snapshot.get("merchant_profile_id") or "").strip() or None
     # P2 智能决策：任务产物带自动生成的标题时优先展示（比原始主题更像
     # 一条作品的标题），没有生成或为空再回落到视频主题。

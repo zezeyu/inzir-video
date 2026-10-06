@@ -178,10 +178,143 @@ def _mark_task_failed(
     return failure
 
 
+# P1 文案变体的进程内暂存：generate_script 步骤选定的钩子/结构要随成片写进
+# 作品参数快照（VideoParams 不承载该字段），下一条视频的历史去重才有依据。
+# key 为 task_id；任务收口（_record_completed_works）时取出，异常路径靠字典
+# 语义自然覆盖，不做清理也不会跨任务泄漏。
+_TASK_SCRIPT_META: dict[str, dict] = {}
+
+
+def _first_script_sentence(script: str, limit: int = 40) -> str:
+    """取文案第一句（去停顿标记），用于历史去重的「开头句换新」。"""
+    text = utils.remove_pause_tags(str(script or "").strip())
+    if not text:
+        return ""
+    first = re.split(r"[。！？!?\n]+", text, maxsplit=1)[0].strip()
+    return first[:limit]
+
+
+def _collect_recent_script_history(params) -> tuple[list[str], list[str]]:
+    """从本地作品库取这家店最近成片用过的钩子手法与开头句。
+
+    best-effort：作品库不可用（如数据库损坏）时返回空，退化为 P0 行为。
+    没绑定商家档案时取全店最近作品（单商家用户仍然是「自己和自己去重」）。
+    """
+    profile_id = str(getattr(params, "merchant_profile_id", "") or "").strip()
+    try:
+        from app.services import local_library
+
+        works = local_library.LocalLibrary().list_local_works(
+            merchant_profile_id=profile_id or None
+        )
+    except Exception as exc:
+        logger.debug(f"script history unavailable, skip dedup: {exc}")
+        return [], []
+
+    used_hooks: list[str] = []
+    openings: list[str] = []
+    for work in works[:5]:
+        meta = work.params.get("script_meta") if isinstance(work.params, dict) else None
+        if isinstance(meta, dict):
+            hook = str(meta.get("hook_name") or "").strip()
+            if hook and hook not in used_hooks:
+                used_hooks.append(hook)
+        opening = _first_script_sentence(work.script)
+        if opening and opening not in openings:
+            openings.append(opening)
+    return used_hooks, openings
+
+
+def _merchant_profile_text(params) -> str:
+    """拼一段「行业 + 主营 + 客群 + 主题」文本，供行业推断与结构匹配。"""
+    subject = str(getattr(params, "video_subject", "") or "")
+    profile_id = str(getattr(params, "merchant_profile_id", "") or "").strip()
+    if not profile_id:
+        return subject
+    try:
+        from app.services import local_library
+
+        profile = local_library.LocalLibrary().get_merchant_profile(profile_id)
+    except Exception:
+        profile = None
+    if profile is None:
+        return subject
+    return " ".join(
+        filter(
+            None,
+            [profile.industry, profile.main_business, profile.target_customer, subject],
+        )
+    )
+
+
+def _build_script_variation_inputs(params) -> tuple[str, str, str, dict]:
+    """P1 文案变体：组装「钩子 + 爆款结构参照 + 换新要求 + 元数据」。
+
+    - 结构库：按商家档案/主题推断行业抽一条人工拆解的结构做参照；用户
+      粘贴了追爆款参照时让位（同一生成只注入一个参照，避免结构打架）。
+    - 历史去重：最近成片用过的钩子手法与开头句，明确要求本次换掉。
+    - 全部 best-effort，失败退化为 P0 行为（纯随机钩子）。
+    """
+    viral_reference = str(getattr(params, "viral_reference", "") or "").strip()
+    used_hooks, openings = _collect_recent_script_history(params)
+
+    hook_style = ""
+    structure_reference = ""
+    structure_meta: dict = {}
+
+    if not viral_reference:
+        try:
+            from app.services import industry_inference, viral_structures
+
+            profile_text = _merchant_profile_text(params)
+            template_id = industry_inference.infer_industry_template(profile_text)
+            structure = viral_structures.pick_structure(
+                template_id,
+                extra_text=profile_text,
+                exclude_hook_names=used_hooks,
+            )
+            if structure is not None:
+                structure_reference = viral_structures.format_structure_reference(
+                    structure
+                )
+                # 结构自带钩子手法，与结构保持一致，避免提示词里两个
+                # 「开头怎么写」的指令打架。
+                hook_style = llm.script_hook_style_by_name(structure.hook_name)
+                structure_meta = {"structure_id": structure.id}
+        except Exception as exc:
+            logger.debug(f"viral structure pick failed, fallback to default: {exc}")
+
+    # 追爆款参照时（或没抽到结构时）钩子仍要避开最近用过的。
+    if not hook_style and used_hooks:
+        hook_style = llm.pick_script_hook_style(exclude_names=used_hooks)
+
+    dedup_parts = []
+    if used_hooks:
+        dedup_parts.append("用过的开头钩子手法：" + "、".join(used_hooks))
+    if openings:
+        dedup_parts.append(
+            "用过的开头句：" + "；".join(f"「{o}」" for o in openings[:5])
+        )
+    dedup_context = "\n".join(dedup_parts)
+
+    hook_name = hook_style.split("：", 1)[0] if hook_style else ""
+    if structure_meta or hook_name:
+        structure_meta.setdefault("structure_id", "")
+        structure_meta["hook_name"] = hook_name
+    return hook_style, structure_reference, dedup_context, structure_meta
+
+
 def generate_script(task_id, params):
     logger.info("\n\n## generating video script")
     video_script = params.video_script.strip()
     if not video_script:
+        # P1：自动文案带上「爆款结构参照 + 历史去重」，同一家店连着生成
+        # 也不再听到同一个开头。用户手填文案不经过这里，行为不变。
+        hook_style, structure_reference, dedup_context, script_meta = (
+            _build_script_variation_inputs(params)
+        )
+        if script_meta:
+            _TASK_SCRIPT_META[task_id] = script_meta
         video_script = llm.generate_script(
             video_subject=params.video_subject,
             language=params.video_language,
@@ -189,6 +322,9 @@ def generate_script(task_id, params):
             video_script_prompt=params.video_script_prompt,
             custom_system_prompt=params.custom_system_prompt,
             viral_reference=getattr(params, "viral_reference", ""),
+            hook_style=hook_style,
+            structure_reference=structure_reference,
+            dedup_context=dedup_context,
         )
     else:
         logger.debug(f"video script: \n{video_script}")
@@ -324,6 +460,9 @@ def _record_completed_works(
             video_terms=video_terms,
             video_versions=video_versions,
             social_metadata=social_metadata,
+            # P1 历史去重：把本次文案选定的钩子/结构随作品快照落库，下一条
+            # 视频生成时据此「换掉」。取出即清理，任务重跑会写入新值。
+            script_meta=_TASK_SCRIPT_META.pop(task_id, None),
         )
     except Exception as exc:
         logger.warning(
