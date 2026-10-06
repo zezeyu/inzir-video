@@ -3,6 +3,87 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-07（第四十一批）：运营后台 M1（P0）——FastAPI + React 全链路落地
+
+**需求依据**：`docs/ADMIN_PRD.md` + `docs/ADMIN_DEV.md`（b4f57c2 交付）。本期只做
+M1：登录/权限、素材上传与封面、列表筛选预览编辑批量、分类标签、模板增删改与
+上下架、样式卡片、操作日志。四条硬约束：①素材卡以封面缩略图为视觉主体、视频
+封面 ffmpeg 抽帧黑帧后移；②样式卡片按模板真实参数渲染字幕/标题条（固定示例
+文案「今日推荐这款好物」「新店开业 全场 5 折」）；③字段名与 DEV 2.x 一字不差、
+枚举一律取自 `/api/v1/enums`；④界面零开发者词汇。字体授权前置问题经产品负责人
+拍板：字幕雅黑/华文黑体→思源黑体（OFL），标题条字体多为厂商免费商用先用。
+
+**修改的主要模块**：
+
+1. `admin_api/`（新，FastAPI，复用主仓 .venv 与 `app.services` 枚举权威源）：
+   `config.py`（限额/规格常量）、`db.py`（engine 级 JSON 序列化 ensure_ascii=False
+   ——否则中文标签存成 `\u` 转义、LIKE 筛选全挂）、`models.py`（asset/category/
+   tag/template/admin_user/audit_log 六表，字段名对齐 DEV 2.x；template 额外加
+   `draft_data` JSON 列实现 T-03 草稿机制）、`security.py`（JWT access 2h+
+   refresh 7d、5 次失败锁 10 分钟、require_role RBAC）、`enums_data.py`（从
+   SUBTITLE_TEMPLATES/VOICE_TEMPLATES/TEXT_TEMPLATES/VideoTransitionMode 导出
+   含字体映射与中文名的字典，zh 名取 `webui/i18n/zh.json`）、`fonts.py`（resource/
+   fonts 子集化 woff2，固定文案字形集，雅黑/STHeiti→思源替换表）、`serializers.py`、
+   `audit.py`、`main.py`（统一响应包封、中文错误文案、签名媒体 URL + **Range
+   分段响应**（500MB 视频拖进度条必需）、/fonts 静态挂载）、`router_auth/enums/
+   assets/taxonomy/templates/audit/sync.py`（模板同步接口 P1 资源化预留）、
+   `seed.py`（9 套官方模板带中文名导入 published）。
+2. `admin_web` 部分：`admin-web/`（新，Vite+React18+TS+AntD5+TanStack Query）：
+   `styles/tokens.css`（PRD 6.2 全量令牌）、`theme.ts`（AntD token 覆盖集中一处）、
+   `api/{client,types,resources}.ts`（401 自动换发、业务错误抛中文 message）、
+   `enums.tsx`（枚举上下文 + FontFace API 注册 9 个网页字体）、`auth.tsx`（仅
+   40101 才清凭证——后端重启的网络错误不能踢人下线）、`components/`（AppLayout
+   220/64 折叠+顶栏全局搜索、AssetCard 封面主体卡、TemplateStyleCard+renderers
+   真实渲染器、MediaPreviewDrawer、UploadZone、TemplateEditPreview 同源画布）、
+   `pages/`（Assets/Categories/Tags/Templates/TemplateEdit/Audit/Login）。
+3. `test_admin/`（新，45 项）：登录锁定、RBAC 403、枚举与主仓一致性、上传家族
+   magic 校验（png 内容 jpg 名=接收+format 回写）、黑帧后移金样、发布状态机
+   （封面/六要素/同名校验、草稿合并 version+1、同步接口只吐线上版）、分类两级、
+   标签合并改名联动、软删与审计字段级 diff。
+4. `webui/i18n/zh.json`：补 `"Voice Template Hot Pitch": "激情快嘴"`（原全语言包
+   缺失，桌面端也显示原始 id）。
+
+**用户可见结果**：浏览器打开 `http://localhost:5174`（vite，代理 8010）：
+登录 → 素材库（卡片网格封面主体/拖拽上传/筛选搜索/预览抽屉/批量/分页）、
+分类树、标签合并、模板画廊（9 套样式卡片）、模板编辑（左表单右 16:9 实时画布，
+300ms 防抖）、操作日志。全部文案为运营用语，无 JSON/API/Token/参数字样。
+
+**验证**（真实数字）：
+
+- `pytest test_admin -q`：**45 passed**（10s）；`ruff check admin_api test_admin`：0；
+  `tsc -b`：0 错误；`npm run build`：成功。
+- 主仓全量 `pytest test -q`：**1588 passed、17 skipped、16877 项子测试**，
+  410s，EXIT=0（含 zh.json 新增键后的 i18n 14 项 + 16363 子测试）。
+- 性能（500 素材 + 9 模板实测）：列表 P95 5.5ms、筛选 6.0ms、关键词 6.5ms、
+  翻页 5.9ms、模板 6.0ms、枚举 3.3ms —— 最差 6.5ms（目标 ≤500ms）PASS。
+- 首屏体积：静态依赖图 gzip **176KB**（目标 ≤300KB）PASS（路由懒加载，antd
+  按页拆 chunk；Audit/Table 等大 chunk 不进首屏）。
+- 真机浏览器（Chrome 1280 宽）：登录/素材库/分类/标签/日志/模板画廊/编辑页
+  截图走查；DOM 实测 9/9 字体 FontFace status=loaded，营销带货标题条
+  `linear-gradient(#FF6A5C→#A81208)`+SmileySans、字幕思源黑 Bold、高亮块
+  #FF3B30；9 卡标题条字体/底板/圆角全部差异化（验收标准 3）；编辑页改字幕
+  样式 300ms 内画布字体族从 Bold→Medium 实时切换（T-07）。
+- 媒体链路：curl/httpx 实测 Range 206（Content-Range 正确）、无 Range 200 带
+  Accept-Ranges、伪造签名 403、非 Range 全量也走流式（不整读内存）。
+- 黑帧金样：前 2s 纯黑视频 cover_time 后移到 ≥2.0s，缩略图平均亮度 >20、
+  480×360 无拉伸（`test_black_frame_probes_later`）。
+
+**已知限制及下一步**：
+
+- harness 浏览器不解码视频（静态 mp4/webm 均 readyState=0），抽屉内播放器只验
+  到 HTTP 层；人工真机 Chrome 需点验一次播放与拖进度。
+- P1 未做（按计划）：大文件分片直传、桌面端同步的 etag 增量、模板预览视频、
+  卡片服务端成图、拖拽排序（分类现用 ↑↓ 交换）、概览首页、账号管理。
+- 生产部署（测试服务器）：nginx 托管 admin-web/dist + 反代 /api /media /fonts、
+  uvicorn 跑 admin_api、`ADMIN_SECRET_KEY` 必须显式设置、MySQL 切换（当前
+  SQLite）——留到部署批次。
+- `publish` 接口对种子模板（无封面）不做追溯校验，只有操作发布时才拦；种子卡
+  片按 PRD 5.4-2 走 accent 渐变兜底，属预期。
+
+**文档同步**：本条目；`PENDING_CONFIRMATIONS.md` 新增字体授权清单与后台初始
+密码两节；`ADMIN_DEV.md` 无需改（实现与文档一致；新增 `POST /templates/{id}/cover`
+封面上传口为文档 §4.4 缺口，已在日志记录）。
+
 ## 2026-10-06（第四十批）：智能包装规格化模板前两套——「干净大方」按规格直译 +「快剪同款」对照参考片反推
 
 **需求依据**：用户给出第一套模板的完整规格（叙黑体→商用替换、字号 15/标题 1.6 倍、

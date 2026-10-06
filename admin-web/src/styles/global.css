@@ -1,0 +1,104 @@
+/* 全局排版与基础样式（PRD 6.3 / 6.4）。 */
+
+@import "./tokens.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-family);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-1);
+  background: var(--fill-1);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 字级（PRD 6.3），语义类供组件使用 */
+.h1 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  margin: 0;
+}
+.h2 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  margin: 0;
+}
+.body-strong {
+  font-weight: 500;
+}
+.caption {
+  font-size: 13px;
+  line-height: 20px;
+}
+.caption-2 {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 禁用斜体；中英文之间留白由书写习惯保证 */
+em,
+i {
+  font-style: normal;
+}
+
+/* 焦点规范（PRD 6.5）：2px 主色描边 + brand-50 外光晕 */
+.ant-input:focus,
+.ant-select-focused .ant-select-selector {
+  box-shadow: 0 0 0 4px var(--brand-50) !important;
+}
+
+/* 卡片 hover 通用态（PRD 6.4） */
+.card-hover {
+  transition: transform var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease);
+}
+.card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+}
+
+/* 骨架屏 shimmer（PRD 6.5 允许） */
+.skeleton-card {
+  background: var(--fill-1);
+  border-radius: var(--radius-card);
+  position: relative;
+  overflow: hidden;
+}
+.skeleton-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.6),
+    transparent
+  );
+  animation: shimmer 1.2s infinite;
+}
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* 数字对齐 */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
