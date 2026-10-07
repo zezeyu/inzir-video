@@ -8927,6 +8927,14 @@ def _render_material_picker_dialog():
     indexed_assets = _available_creation_assets()
     if not indexed_assets:
         _render_material_empty_state()
+        # 空库没有操作条，也要能随时取消退出弹窗（按钮体 + rerun，理由同上）。
+        if st.button(
+            tr("Material Picker Cancel"),
+            key="material_picker_cancel",
+            use_container_width=True,
+        ):
+            _dismiss_material_picker()
+            st.rerun()
     else:
         # 类型筛选：素材多起来之后，按视频/图片收窄点选范围。
         filter_labels = {
@@ -8934,36 +8942,59 @@ def _render_material_picker_dialog():
             "video": tr("Video Materials"),
             "image": tr("Image Materials"),
         }
-        pick_filter = st.radio(
-            tr("Material Type"),
-            options=list(filter_labels),
-            format_func=filter_labels.get,
-            key="material_picker_filter",
-            horizontal=True,
-            label_visibility="collapsed",
-        )
-        filtered_assets = [
-            asset
-            for asset in indexed_assets
-            if pick_filter == "all" or asset.kind == pick_filter
-        ]
         draft_ids = list(
             st.session_state.get(MATERIAL_PICKER_DRAFT_KEY, [])
         )
-        count_row = st.columns([3, 1])
-        with count_row[0]:
-            st.caption(
-                tr("Selected Materials Count").format(count=len(draft_ids))
-                if draft_ids
-                else tr("Select Saved Materials Help")
+        # 吸顶操作条：筛选 + 已选计数 + 清空/取消/确定。素材多时网格很长，
+        # 滚动中操作条吸附在弹窗顶部，随时可以确定或取消（样式见 styles.css）。
+        with st.container(key="material_picker_topbar"):
+            pick_filter = st.radio(
+                tr("Material Type"),
+                options=list(filter_labels),
+                format_func=filter_labels.get,
+                key="material_picker_filter",
+                horizontal=True,
+                label_visibility="collapsed",
             )
-        with count_row[1]:
-            if draft_ids:
-                st.button(
-                    tr("Clear Selected Materials"),
-                    key="material_picker_clear",
-                    on_click=_clear_material_picker_draft,
+            filtered_assets = [
+                asset
+                for asset in indexed_assets
+                if pick_filter == "all" or asset.kind == pick_filter
+            ]
+            action_cols = st.columns([2.6, 1, 1, 1])
+            with action_cols[0]:
+                st.caption(
+                    tr("Selected Materials Count").format(count=len(draft_ids))
+                    if draft_ids
+                    else tr("Select Saved Materials Help")
                 )
+            with action_cols[1]:
+                if draft_ids:
+                    st.button(
+                        tr("Clear Selected Materials"),
+                        key="material_picker_clear",
+                        on_click=_clear_material_picker_draft,
+                    )
+            # 取消/确定必须走「按钮体 + st.rerun()」：st.dialog 是 fragment，
+            # on_click 回调里触发全页 rerun 会把前端搞成白屏（真机实测），
+            # 而只写状态不 rerun 又没人卸载弹窗、主界面回显也不刷新。
+            with action_cols[2]:
+                if st.button(
+                    tr("Material Picker Cancel"),
+                    key="material_picker_cancel",
+                    use_container_width=True,
+                ):
+                    _dismiss_material_picker()
+                    st.rerun()
+            with action_cols[3]:
+                if st.button(
+                    tr("Material Picker Confirm"),
+                    key="material_picker_confirm",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    _apply_material_picker_confirm()
+                    st.rerun()
         if not filtered_assets:
             st.caption(tr("No Matching Materials"))
         else:
@@ -8983,31 +9014,6 @@ def _render_material_picker_dialog():
                                 show_preview=False,
                                 draft_mode=True,
                             )
-
-    # 底部动作行：取消丢弃草稿；确定按点选顺序落为正式选择。
-    # 素材多时网格很长，动作行吸底常驻（样式见 styles.css），不用滚到底。
-    # 关闭弹窗必须走「按钮体 + st.rerun()」：st.dialog 是 fragment，
-    # on_click 回调里触发全页 rerun 会把前端搞成白屏（真机实测），
-    # 而只写状态不 rerun 又没人卸载弹窗、主界面回显也不刷新。
-    with st.container(key="material_picker_actions"):
-        action_row = st.columns(2)
-        with action_row[0]:
-            if st.button(
-                tr("Material Picker Cancel"),
-                key="material_picker_cancel",
-                use_container_width=True,
-            ):
-                _dismiss_material_picker()
-                st.rerun()
-        with action_row[1]:
-            if st.button(
-                tr("Material Picker Confirm"),
-                key="material_picker_confirm",
-                type="primary",
-                use_container_width=True,
-            ):
-                _apply_material_picker_confirm()
-                st.rerun()
 
 
 def _render_quick_material_step() -> None:
