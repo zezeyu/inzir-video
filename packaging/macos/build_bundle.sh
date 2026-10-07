@@ -95,6 +95,7 @@ import sys
 
 stage = os.environ["STAGE"]
 from app.services import diagnostics, quick_publish, template_matcher, thumbnail  # noqa: F401
+from webui.components import create_wizard, material_echo  # noqa: F401
 
 py_compile.compile(os.path.join(stage, "webui", "Main.py"), doraise=True)
 print("bundle smoke check OK", file=sys.stderr)
