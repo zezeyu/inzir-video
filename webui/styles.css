@@ -1583,6 +1583,25 @@ div[class*="st-key-packaging_card_"] button {
     color: var(--inz-ink);
     margin: 14px 0 8px;
 }
+/* 常用主题/口气 = 输入辅助小胶囊（v3 降级口径）：紧凑胶囊形态，
+   选中态走按钮 type=primary 的蓝底，这里只管"小、圆、轻"。 */
+div[class*="st-key-quick_subject_chip_"] button[kind],
+div[class*="st-key-quick_tone_chip_"] button[kind] {
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 14px !important;
+  border-radius: 999px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+.inzir-subject-chips-title {
+  font-size: 13px !important;
+  opacity: 0.85;
+}
+.inzir-subject-chips-title::before {
+  height: 12px !important;
+}
+
 .inzir-quick-step-title::before {
     content: "";
     width: 4px;

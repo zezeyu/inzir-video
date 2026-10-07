@@ -7841,8 +7841,49 @@ def _packaging_rhythm_dots_html(preset) -> str:
     )
 
 
+@st.cache_data(show_spinner=False)
+def _template_cover_data_uri(cover_file: str, stamp: float) -> str:
+    """模板真封面（resource/template_covers/，参考片抽帧）→ base64 data URI。
+
+    文件缺失/不可读返回空串，卡片回落样式占位块——半成品包缺封面只是不好看，
+    不能白屏（打包半更新先例）。stamp 是文件 mtime，只为缓存失效用。
+    """
+    cover_file = str(cover_file or "").strip()
+    if not cover_file:
+        return ""
+    path = os.path.join(root_dir, "resource", "template_covers", cover_file)
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except OSError:
+        return ""
+    suffix = os.path.splitext(cover_file)[1].lstrip(".").lower() or "jpg"
+    return f"data:image/{'jpeg' if suffix in ('jpg', 'jpeg') else suffix};base64,{base64.b64encode(raw).decode('ascii')}"
+
+
+def _packaging_cover_uri(preset) -> str:
+    """按 preset.cover_file 取真封面；无封面/文件丢失回落空串。"""
+    cover_file = str(getattr(preset, "cover_file", "") or "").strip()
+    if not cover_file:
+        return ""
+    path = os.path.join(root_dir, "resource", "template_covers", cover_file)
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        return ""
+    return _template_cover_data_uri(cover_file, stamp)
+
+
 def _packaging_preview_html(preset) -> str:
-    """包装卡片缩略图：按模板真实字幕样式渲染示意条，不依赖外部图片资源。"""
+    """包装卡片缩略图：优先参考片真封面（客户看到的封面=做出来的样子），
+    无封面按模板真实字幕样式渲染示意条。"""
+    cover_uri = _packaging_cover_uri(preset)
+    if cover_uri:
+        return (
+            f'<img src="{cover_uri}" alt="template-cover" style="width:100%;display:block;'
+            f"border-radius:10px;min-height:{_PREVIEW_FRAME_MIN_HEIGHT}px;"
+            f'object-fit:cover;" />'
+        )
     subtitle = output_templates.get_subtitle_template(preset.subtitle_template)
     params = subtitle.params
     fore = str(params.get("text_fore_color") or "#FFFFFF")
@@ -9460,6 +9501,32 @@ def _render_quick_create_card():
             create_wizard.question(
                 st, tr("Wizard Script Question"), tr("Wizard Script Hint")
             )
+            # 常用主题 = 输入辅助小胶囊（v3 口径：点一下填进下面的框），
+            # 紧贴输入框上方；点击必须给选中态（用户报过「点了没反馈」）。
+            st.markdown(
+                f'<div class="inzir-quick-step-title inzir-subject-chips-title">'
+                f'{tr("Wizard Subject Chips Title")}</div>',
+                unsafe_allow_html=True,
+            )
+            current_subject = str(
+                st.session_state.get("quick_create_subject") or ""
+            ).strip()
+            chip_cols = st.columns([1] * len(QUICK_SUBJECT_CHIPS))
+            for chip_col, (chip_key, chip_fallback) in zip(
+                chip_cols, QUICK_SUBJECT_CHIPS
+            ):
+                chip_label = tr(chip_key) or chip_fallback
+                with chip_col:
+                    st.button(
+                        chip_label,
+                        key=f"quick_subject_chip_{chip_key}",
+                        type="primary"
+                        if current_subject == chip_label
+                        else "secondary",
+                        on_click=_set_quick_subject,
+                        args=(chip_label,),
+                        use_container_width=True,
+                    )
             subject = st.text_area(
                 tr("Quick Create Title"),
                 placeholder=tr("Quick Create Placeholder"),
@@ -9511,23 +9578,6 @@ def _render_quick_create_card():
                         return
                     st.error(tr("Wizard Script Draft Failed"))
 
-            st.markdown(
-                f'<div class="inzir-quick-step-title">'
-                f'{tr("Wizard Subject Chips Title")}</div>',
-                unsafe_allow_html=True,
-            )
-            chip_cols = st.columns([1] * len(QUICK_SUBJECT_CHIPS))
-            for chip_col, (chip_key, chip_fallback) in zip(
-                chip_cols, QUICK_SUBJECT_CHIPS
-            ):
-                with chip_col:
-                    st.button(
-                        tr(chip_key) or chip_fallback,
-                        key=f"quick_subject_chip_{chip_key}",
-                        on_click=_set_quick_subject,
-                        args=(tr(chip_key) or chip_fallback,),
-                        use_container_width=True,
-                    )
 
             st.markdown(
                 f'<div class="inzir-quick-step-title">'
@@ -10154,27 +10204,17 @@ def _render_material_pick_card(
         meta_bits = [str(tag) for tag in asset.tags[:3] if tag]
         if meta_bits:
             st.caption(" · ".join(meta_bits))
-        action_cols = st.columns([1.6, 1])
-        with action_cols[0]:
-            st.button(
-                tr("Style Card Selected") if selected else tr("Style Card Use"),
-                key=f"{key_prefix}_toggle_{asset.id}",
-                type="primary" if selected else "secondary",
-                on_click=toggle_selection,
-                args=(asset.id,),
-                disabled=not asset.is_available,
-                use_container_width=True,
-            )
-        with action_cols[1]:
-            if show_preview and st.button(
-                tr("Material Preview"),
-                key=f"{key_prefix}_preview_{asset.id}",
-                disabled=not asset.is_available,
-                help=tr("Material Preview Help"),
-                use_container_width=True,
-            ):
-                _open_material_preview_dialog(asset.id)
-                st.rerun(scope="app")
+        # 点卡即选中（封面整卡热区），不再放「使用这个」按钮（v3 原型口径）；
+        # 选中反馈由封面对勾角标 + 蓝框给足。
+        if show_preview and st.button(
+            tr("Material Preview"),
+            key=f"{key_prefix}_preview_{asset.id}",
+            disabled=not asset.is_available,
+            help=tr("Material Preview Help"),
+            use_container_width=True,
+        ):
+            _open_material_preview_dialog(asset.id)
+            st.rerun(scope="app")
 
 
 def _render_material_empty_state() -> None:

@@ -369,7 +369,7 @@ def test_material_dialog_pick_confirm_and_echo():
         pick_buttons = [
             item
             for item in app.button
-            if str(item.key).startswith("material_dialog_toggle_")
+            if str(item.key).startswith("material_dialog_hit_")
         ]
         if not pick_buttons:
             # 空素材库环境：弹窗只渲染空状态与动作行（选择器存在性已由
@@ -380,7 +380,7 @@ def test_material_dialog_pick_confirm_and_echo():
             return
 
         target = pick_buttons[0]
-        asset_id = str(target.key).removeprefix("material_dialog_toggle_")
+        asset_id = str(target.key).removeprefix("material_dialog_hit_")
         # 弹窗内点卡：只写草稿，正式选择未动。
         target.click().run()
         assert asset_id in app.session_state["material_picker_draft_ids"]
@@ -418,11 +418,11 @@ def test_material_dialog_cancel_discards_draft():
         pick_buttons = [
             item
             for item in app.button
-            if str(item.key).startswith("material_dialog_toggle_")
+            if str(item.key).startswith("material_dialog_hit_")
         ]
         if not pick_buttons:
             return
-        asset_id = str(pick_buttons[0].key).removeprefix("material_dialog_toggle_")
+        asset_id = str(pick_buttons[0].key).removeprefix("material_dialog_hit_")
         pick_buttons[0].click().run()
         assert asset_id in app.session_state["material_picker_draft_ids"]
 

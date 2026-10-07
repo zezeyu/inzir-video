@@ -14,6 +14,62 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-07（第四十九批）：模板封面化与点卡即选——真封面机制 + 主题胶囊选中态
+
+**需求依据**：用户拍板：主题/模板要用封面展示（客户看封面=成片预期，封面
+来自运营后台/参考片抽帧）；常用主题点击无选中状态是 bug；常用主题与「包装」
+不是同一功能（说什么 vs 长什么样）但长得像会混——定分层口径：模板卡=封面
+样板间（主视觉），常用主题=输入框上方小胶囊（输入辅助）；弹窗「使用这个」
+按钮按点卡即选口径清理。
+
+**修改的主要模块**：
+
+1. `app/services/packaging_templates.py`：`PackagingTemplate` 新增
+   `cover_file` 字段（resource/template_covers/ 下文件名，空=样式占位块）；
+   beat_story（快剪同款）挂真封面——其规格本就对照参考片《全屋定制》反推
+   （模板注释为证），封面=该片抽帧，"客户看到的封面就是做出来的样子"成立。
+2. `webui/Main.py`：
+   - `_template_cover_data_uri`（base64 data URI + st.cache_data，缺文件/
+     不可读回落空串——半成品包缺封面只是不好看不能白屏）+ `_packaging_cover_uri`
+     + `_packaging_preview_html` 真封面优先渲染 `<img>`，无封面保留样式占位块；
+   - 主题胶囊移到输入框上方（v3 口径「点一下填进下面的框」），点击给
+     `type=primary` 选中态（同口气胶囊先例，`current_subject == chip_label` 判定）；
+   - `_render_material_pick_card` 删「使用这个」按钮（封面整卡透明热区即
+     点选，选中反馈=对勾角标+蓝框），预览按钮保留。
+3. `webui/styles.css`：主题/口气胶囊紧凑胶囊形态（34px 高、999px 圆角、
+   13px 字），`inzir-subject-chips-title` 降为小标题。
+4. 封面资产 `resource/template_covers/`：`beat_story.jpg`（全屋定制抽帧，
+   3 候选帧视觉评审选定 35% 处）+ `ref_wuliu_1/2/3.jpg`（物流行业三条抽帧，
+   待规格反推后成模板）。
+5. 测试同步：`test_creation_flow_ux.py` 弹窗点卡改走 `_hit_` 透明命中按钮
+   （4 处；`_toggle_` 按钮已删）。
+
+**用户可见结果**：第③步「快剪同款」卡显示参考片真实画面封面（其余模板暂为
+样式占位块）；第②步常用主题胶囊在输入框上方，点击变蓝选中并填进输入框；
+选材弹窗卡片无按钮、点卡即选（对勾角标+蓝框反馈）。
+
+**验证**：
+
+- 受影响面 **103 passed / 16803 subtests**（creation_flow_ux /
+  quick_create_intelligence / packaging_templates / webui_i18n /
+  output_templates）；全量 test/ **1618 passed / 17 skipped / 17317 subtests**
+  （397 秒，零失败）；ruff 改动文件全清、git diff --check 干净。
+- 真机冒烟（dev 8502 逐步点击）：主题胶囊位于输入框上方，点「门店活动」
+  按钮变 primary、输入框回填"门店活动"；第③步快剪同款卡渲染 `<img>` 封面
+  （其余卡仍为 emoji+Aa 占位块，对照明显）；弹窗卡片按钮已移除。
+
+**已知限制及下一步**：
+
+- 8 个通用模板暂无封面（回落样式占位）——待后台封面管线或参考片补齐；
+- 物流行业 1/2/3 封面已入库（ref_wuliu_1/2/3），但**不注册规格不符的模板**
+  （封面与出片效果不一致=假预期），待 Phase 1b 规格反推成模板后挂封面，
+  命名（行业名 vs 风格名）届时给产品过目；
+- 下一批：登录限权流程（系统 + 管理后台，任务清单 B 系列）。
+
+**文档同步**：PRD 4.2.3、PENDING 决策记录、实施计划。
+
+---
+
 ## 2026-10-07（第四十八批）：全 AI 广告 P0——提示词导演 + 风格包 + 三档画面来源 + 报价卡
 
 **需求依据**：产品负责人拍板（PRD 4.2.2 / PENDING §十一）：全 AI 广告不是新模式，

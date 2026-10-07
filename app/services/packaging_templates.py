@@ -50,6 +50,8 @@ class PackagingTemplate:
     bgm_volume: float
     # 顶部标题条样式（text_templates.TEXT_TEMPLATES 的 id）；空串不加标题条。
     title_style: str
+    # 参考片抽帧封面（位于 resource/template_covers/）；空 = 样式占位块。
+    cover_file: str = ""
 
     @property
     def rhythm_key(self) -> str:
@@ -204,6 +206,8 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         bgm_type="random",
         bgm_volume=0.2,
         title_style="open_headline",
+        # 封面 = 参考片《全屋定制》抽帧（桌面/参考视频，规格即由此片反推）。
+        cover_file="beat_story.jpg",
     ),
 }
 
