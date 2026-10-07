@@ -39,33 +39,37 @@
 | 2026-10-06 | **P1 爆款结构库 + 历史去重**（`4350fbc`）：新模块 `viral_structures.py`——24 条人工拆解的爆款结构规律按行业归档（通用/装修/知识教育/企业物流/餐饮美业零售），自动文案按商家档案抽一条注入参照（与「追爆款」互斥、禁止照抄例句）；生成前从本地作品库取该店最近 5 条成片的钩子+开头句注入「换新要求」（作品快照新增 `script_meta` 落库）。全链路 best-effort，异常退化为 P0 行为。回归 1577 passed / 16283 subtests（新基线） | ✅ 已完成 |
 | 2026-10-06 | **智能包装规格化模板前两套**：①「干净大方」（`clean_news`）——思源黑体白字+低透明度细描边、底部安全区字幕（距底 10%）、0.4s/0.3s 缓入缓出、顶部大标题（正文 1.6 倍字号+75% 黑柔影+±1.2% 微呼吸）；②「快剪同款」（`beat_story`）——对照参考片《全屋定制》像素级反推：**宋体**（思源宋体，参考片实为衬线体）白字细黑边字幕挂 79% 高度、全片同字号、硬切无转场 2s/镜、开头 5.5s 大标题后让位字幕。配套：新增 `fade` 字幕动画与 `plain` 无底板标题渲染路径（`_plain_title_overlay_clip`，带 86% 画宽兜底防标题溢出）、历史「字幕分级」改为 `subtitle_emphasis_grading` 显式开关（None=旧行为，两新模板关闭）、思源黑体/宋体 4 个 OFL 字体入库、i18n 13 语言补键、画廊顺序新模板置顶。实机渲染冒烟通过（抽帧核对落位/样式/字号统一） | ✅ 已完成 |
 | 2026-10-06 | **素材/模板选择界面卡片化重构（对标剪映）**：① 素材库选择从文件名 multiselect 改为**封面卡片网格**（`_render_local_material_selectors`）——每张卡用真实首帧/缩略图（复用 `thumbnail.ensure_media_cover` 缓存管线），点封面任意位置即选中（透明按钮盖层，同作品卡手法），选中整卡绿描边+✓角标（`:has(.inzir-pick-on)`），配类型筛选（全部/视频/图片）、已选计数+清空、首次生成封面的加载提示、空状态引导卡、独立「预览」弹窗（`material_preview_dialog_open`，顶部统一渲染）；② 字体选择从文件名下拉改为**真实字体渲染预览卡**（`_render_font_picker`）——PIL 直接读 resource/fonts 渲染样字图（cache_data 缓存，data URI 内嵌，打包 App 可用），剪映式竖排滚动列表，所见即所得；稳定键仍为 `font_name_select`（`_set_stable_widget_value` 同步链路不变）；③ 字幕样式预设下拉改为**卡片画廊**（`_render_subtitle_preset_cards`，每卡按模板真实参数渲染字幕条预览）；一键模式「画面包装」下拉同步卡片化（`quick_packaging_use_*` 独立 key 防两面板撞 key）；④ 样式卡/字体卡/素材卡补悬停提升、选中高亮、空状态（styles.css，遵守 WKWebView 约束：无 backdrop-filter/无持续动画）。新 i18n 键只进 zh/en + `ENGLISH_FALLBACK_KEYS`。注意：卡片化后测试断言从控件值改为会话键（`font_name_select_en` 等） | ✅ 已完成 |
-| 2026-10-07 | **做视频页重构为统一四步流程 + AI 文案强化**：① 一键模式重排为「选画面素材 → 想做什么 → 选视频模板（可选）→ 一键剪辑/精细剪辑」——第一步新增**选素材内嵌面板**（`quick_material_picker_panel`，素材库封面卡片点选 + 上传即入库并自动选中 + 「让 AI 自动配」清空），挑过的素材一键提交只带选中的（`task.collect_selected_local_materials` 服务层落参，未挑过维持全库自动行为）；主按钮改名「一键剪辑」，「精细剪辑」进既有精细模式。② 精细模式选了具体包装模板（非 auto）时细节选项自动收敛：封面标题/声音字幕/高级设置收进「调整细节（覆盖模板）」折叠区，页面显示「视频模板已接管」提示；未选模板保持原布局。③ AI 文案强化：用户挑选的本地素材文件名/标签注入文案提示词（「可用画面素材」段，`_build_materials_brief`，UUID 存储名剔除、只收本地素材），文案画面描述必须围绕真实素材；默认系统提示词加「画面锚点」规则（每段能回答观众看到什么、卖点≤3 个最强的在前）与第一句钩子自检；精修 prompt 加三条自检（钩子强度/空话密度/节奏起伏）。④ 顺手修上批遗留的**随机测试炸弹**：`viral_structures.pick_structure` 的通用兜底池条件写错（`not s.industries` 永远为空 → 未知行业掉全库随机，1/24 概率测试失败），改为 `general in s.industries`。坑记录：st.dialog 条件调用在真实浏览器时开时不开（AppTest 稳定），选素材面板改用服务端受控内嵌容器；agent-browser 的 click 对 Streamlit 页面完全失效（连导航按钮都无效，✓Done 是假象），UI 验证以 AppTest 为准 | ✅ 已完成 |
+| 2026-10-07 | **做视频页重构为统一四步流程 + AI 文案强化**：① 一键模式重排为「选画面素材 → 想做什么 → 选视频模板（可选）→ 一键剪辑/精细剪辑」——第一步新增**选素材内嵌面板**（`quick_material_picker_panel`，素材库封面卡片点选 + 上传即入库并自动选中 + 「让 AI 自动配」清空；**第四十四批已升级为选材弹窗，见下一行**），挑过的素材一键提交只带选中的（`task.collect_selected_local_materials` 服务层落参，未挑过维持全库自动行为）；主按钮改名「一键剪辑」，「精细剪辑」进既有精细模式。② 精细模式选了具体包装模板（非 auto）时细节选项自动收敛：封面标题/声音字幕/高级设置收进「调整细节（覆盖模板）」折叠区，页面显示「视频模板已接管」提示；未选模板保持原布局。③ AI 文案强化：用户挑选的本地素材文件名/标签注入文案提示词（「可用画面素材」段，`_build_materials_brief`，UUID 存储名剔除、只收本地素材），文案画面描述必须围绕真实素材；默认系统提示词加「画面锚点」规则（每段能回答观众看到什么、卖点≤3 个最强的在前）与第一句钩子自检；精修 prompt 加三条自检（钩子强度/空话密度/节奏起伏）。④ 顺手修上批遗留的**随机测试炸弹**：`viral_structures.pick_structure` 的通用兜底池条件写错（`not s.industries` 永远为空 → 未知行业掉全库随机，1/24 概率测试失败），改为 `general in s.industries`。坑记录：st.dialog 条件调用在真实浏览器时开时不开（AppTest 稳定），选素材面板改用服务端受控内嵌容器；agent-browser 的 click 对 Streamlit 页面完全失效（连导航按钮都无效，✓Done 是假象），UI 验证以 AppTest 为准 | ✅ 已完成 |
 | 2026-10-07 | **一键追爆款独立页**（侧边栏新入口，做视频与我的作品之间）：完整链路 **同行关键词 → AI 抓取爆款参照卡片（8 张，文案全文+平台+钩子+为什么火）→ 点选中意的（可多选）→ AI 改写成这家店自己的文案（只学手法不抄内容）→ 精修确认 → 「去生成视频」**。新模块 `app/services/trending.py`（`fetch_trending_posts`/`rewrite_trending_posts`，JSON 卡片契约 + 两级容错解析，走既有 `llm._generate_response`，改写注入商家档案上下文）；做视频页四步流程第二步新增「文案已就绪」区块（`quick_prefill_script` 会话交接：快速通道提交带 script 停用二遍精写、精细剪辑携带 `video_script`、可就地微调或整条丢弃）。数据来源为**大模型产出参照**（有联网能力的供应商带回真实热文，界面标注「AI 整理」）；真实网页搜索接入点已预留（需博查等搜索 API Key，按阻塞项规则抛回产品负责人）。真机端到端实测通过（DeepSeek 真实抓取「全屋定制」8 卡 + 双卡改写 + 交接做视频页）。i18n 13 语言补 24 键 | ✅ 已完成 |
+| 2026-10-07 | **素材选择弹窗化**（`67031e4`，并行会话落地）：主界面（一键第一步 + 精细模式 Step B）只剩「添加素材」按钮 + 已选素材回显卡（封面小卡 + 就地移除 + 预览），两个入口共用同一 `@st.dialog` 选材弹窗（`_render_material_picker_dialog`，顶部统一渲染位 + `material_picker_open` flag 驱动）；弹窗内上传入库 + 类型筛选 + 封面卡片多选，**点选只写「本次挑选草稿」（`material_picker_draft_ids`），确定才按点选顺序落 `selected_local_asset_ids`，取消/关闭作废**。生成链路改吃素材库选择 → 数据库重新验证落盘路径，不再依赖 uploader 直返文件；删除素材/恢复历史任务时清理残留选择。受影响面测试 29 passed（本会话复核）；**打包 App 尚未同步本批**（见 3.1 节） | ✅ 代码已提交，App 待同步 |
 
-> 对应 Git 提交：
-> - `445ee70` docs + 改造方案
-> - `323f6ee` P1 一键全自动模式
-> - `1c7cd1a` 打包签名修复
-> - `f4844de` voice_display 服务
-> - `07fce93` 品牌净化（去上游推广链接）
-> - `6b7a2c5` 精细模式简化 R1
-> - `c45e8e8` 精细模式简化 R2
-> - `de6b174` 全屏 Loading 遮罩 + P2 智能决策（含 style_inference / title_tags 新服务）
-> - `d128b99` 做视频页模式 Tab 切换炸页 + 残留节点修复
-> - `f21162b` 智能包装模板 P1（方案见 `docs/智能包装模板方案.md`）
+> 对应 Git 提交（新→旧，完整以 `git log` 为准）：
+> - `67031e4` 素材选择弹窗化（第四十四批）
+> - `855014a` / `41fbb84` 一键追爆款独立页 + 开发日志（第四十三批）
+> - `8834b77` 运营后台 M1 P0（admin_api/admin-web，第四十一批）
+> - `2da1d48` 做视频页统一四步流程 + AI 文案强化（第四十二批）
+> - `5e4dc72` 素材/模板选择界面卡片化重构
+> - `44521ab` 智能包装规格化模板前两套（干净大方 / 快剪同款）
 > - `157aef7` 精细模式 R3 默认值贯通
-> - （本批）用户成片反馈五连修，见 `git log --oneline -1`
+> - `f21162b` 智能包装模板 P1（方案见 `docs/智能包装模板方案.md`）
+> - `d128b99` 做视频页模式 Tab 切换炸页 + 残留节点修复
+> - `de6b174` 全屏 Loading 遮罩 + P2 智能决策（含 style_inference / title_tags 新服务）
+> - `6b7a2c5` / `c45e8e8` 精细模式简化 R1 / R2
+> - `07fce93` 品牌净化（去上游推广链接）
+> - `f4844de` voice_display 服务
+> - `1c7cd1a` 打包签名修复
+> - `323f6ee` P1 一键全自动模式
+> - `445ee70` docs + 改造方案
 
-## 3.1 交接时的实际落地状态（2026-10-06 23:5x 核对，可直接采信）
+## 3.1 交接时的实际落地状态（2026-10-07 11:10 核对，可直接采信）
 
 | 项目 | 状态 | 证据 |
 |---|---|---|
-| 源码工作区 | 第四十批（智能包装规格化模板前两套：干净大方/快剪同款）已提交 | `git log --oneline -3` |
-| 回归（全量） | **1583 passed / 17 skipped / 16481 subtests，0 失败（新基线）** | 2026-10-06 23:49，绕代理分两段跑（test/services 1582 + 其余 1）。注意：外部负载压到 16 时全量会出现约 20 个超时型假失败（逐个 standalone 复跑全绿证实），两段验证或等负载回落 |
-| 打包 App | 本批已同步 + 重签名（见 4.1 与 sync 记录） | `cmp` + `codesign --verify --deep --strict` |
+| 源码工作区 | 第四十四批（素材选择弹窗化）已提交，工作区干净 | `git log --oneline -1` = `67031e4` |
+| 回归（全量） | **第四十三批基线：1610 passed / 17 skipped / 17405 subtests**。第四十四批后未重跑全量（只改 `test_creation_flow_ux.py` + `test_webui_i18n.py` 两个文件），受影响面 29 passed / 16803 subtests（2026-10-07 复核） | DEVELOPMENT_LOG 第四十三/四十四批 |
+| 打包 App | **停在第四十三批**（一键追爆款已同步 + 重签名 + 8501:200）；**第四十四批（素材弹窗化）未同步**——App 内 `webui/Main.py` 与工作区 `cmp` 不一致。下次同步前须先退出 App + `pgrep -f imageio_ffmpeg` 确认无在跑生成任务，同步后必须重签名 | 本会话 `cmp` + `pgrep` 核对（2026-10-07 11:07） |
 | P3 三链路实测 | **全部收口**：①违禁词改写（改文案重做 → 提交层 auto_rewrite 生效 + 结果区角标逐条）；③轻反馈（反馈条渲染正确、本地素材隐藏「画面不搭」、「节奏太快」→ clip_duration=2 自动重做跑通）；②素材救援逻辑层单测绿、真实跑走本地素材未触发（按设计） | DEVELOPMENT_LOG 第三十六批，`git show 74fb07e` |
 | 卡死排疑收口 | **真根因 = 重签名后 Gatekeeper/syspolicyd 首次执行评估**：包内 ffmpeg 首跑 9.4~12.4s（CPU 仅 0.4s）、二跑 0.03s，撞死 10s 预检超时。config、负载均排除（修复后 4 条真实任务全程跑通） | `app/utils/utils.py` 注释 + DEVELOPMENT_LOG 第三十六批 |
-| App 实测（8501） | 重签名+修复后用户真实提交 2 任务预检通过、成片正常；一键/精细两路均验 | `~/Documents/引知智影/storage/logs/inzir-video.log` 11:12/11:19 两条 `check passed` |
 
 ### 测试环境注意事项（2026-10-06 新增）
 
@@ -82,8 +86,10 @@
 
 ## 4. 接下来可选的推进项（优先级由上到下）
 
-1. **P3 质量闭环**：违禁词预检 + 自动改写、素材不足换词重搜、轻反馈一键重做。
-2. **音乐卡点剪辑**：BGM 节拍检测 + 素材切换对齐节拍。**已有一半**：镜头现在按旁白分句
+0. **收尾**：把第四十四批（素材弹窗化）同步进打包 App + 重签名 + 真机开合验证
+   （`@st.dialog` 此前在真实浏览器有过「时开时不开」记录，本批换顶部统一渲染位，
+   须真机复核）；顺手跑一次全量回归刷新基线。
+1. **音乐卡点剪辑**：BGM 节拍检测 + 素材切换对齐节拍。**已有一半**：镜头现在按旁白分句
    切、且源片段时长会兜底覆盖最长分句；剩下的「对齐音乐节拍」需要音频分析库
    （须先确认选型：librosa vs 自研轻量 onset 检测）。详见 `docs/智能包装模板方案.md` §3。
 3. **数字人**：引入 HeyGem 等口型方案。必须先做许可证/商业授权审计，**不能先写代码**。
@@ -122,13 +128,21 @@
   `webui/Main.py` 的 `_render_trending_page`（独立页，`current_page == "trending"`）；
   文案交接会话键 `quick_prefill_script` / `quick_prefill_script_editor`（快速通道
   第二步「文案已就绪」区块 + `_submit_quick_generation(script=...)`）
+- **素材选择（一键第一步与精细 Step B 共用）**：主界面只渲染「添加素材」按钮 +
+  已选回显卡（`_render_selected_materials_echo`，就地移除/预览）；选材动作在
+  `@st.dialog` 弹窗 `_render_material_picker_dialog`（`material_picker_open` flag
+  驱动，`_render_application` 顶部统一渲染位，与预览/设置弹窗同模式）。挑选走
+  「草稿」两段式：点选只写 `material_picker_draft_ids`，确定才落
+  `selected_local_asset_ids`。生成链路一律吃 `selected_local_asset_ids` →
+  数据库重新验证落盘路径（`task.collect_selected_local_materials` 落参），
+  不再依赖 uploader 直返文件。
 - **任务管线**：`app/services/task.py`（`_resolve_packaging_template` → `_resolve_auto_template`；
   素材/合成阶段的子进度经 `_report_stage_progress` 用 `patch_task` 写 `stage_done/stage_total`）
 - **保存到本机统一入口**：`webui/Main.py` 的 `_render_save_action(source, default_name, key_prefix, label, mime)`——`source` 可以是文件路径或 bytes；桌面端弹系统保存对话框 → 复制到「下载」夹 → 浏览器下载兜底（取消静默）。成片走薄封装 `_render_video_save_action`，设置页的参数预设/密钥备份/诊断包直接调 `_render_save_action`。全套落盘逻辑在 `_save_with_system_dialog`（bytes 先写临时文件再复用对话框逻辑）。**桌面端任何地方都不要裸摆 `st.download_button`**（见第 8 节外壳根因）。
 - **脚本生成/精写**：`app/services/llm.py`（`polish_script`）
 - **视频参数模型**：`app/models/schema.py`
-- **测试回归**：`test/`（当前基线 **1540 passed / 17 skipped**，空闲机器约 4 分钟，
-  必须独占环境）
+- **测试回归**：`test/`（当前基线 **1610 passed / 17 skipped / 17405 subtests**，
+  空闲机器约 4 分钟，必须独占环境）
 - **打包 App 同步**：`/Applications/引知智影.app/Contents/Resources`，
   任何热更新后必须 `codesign --force --deep --sign -` 重签名。
 
@@ -138,7 +152,8 @@
 - **小步提交**：每个逻辑变更单独 commit，message 中英文混合、动词开头，
   写明影响面。
 - **测试必须绿**：提交前跑 `uv run pytest test/ -q`（本机 uv 环境，或
-  `.venv/bin/python -m pytest test/ -q`），基线 **1540 passed / 17 skipped**；
+  `.venv/bin/python -m pytest test/ -q`），基线 **1610 passed / 17 skipped /
+  17405 subtests**（第四十三批；第四十四批后待全量刷新）；
   跑之前必须退出打包 App，**并先看 `uptime`**——load 到 4 以上会把 4 分钟的套件
   拖到 8~11 分钟并产出超时型假失败（此时改用两段验证，见第 8 节）。
 - **打包 App 同步验证**：WebUI 或 app/services 改动后，使用
@@ -260,20 +275,25 @@ DEVELOPMENT_LOG 批次记录。如果某个阻塞项有进展，必须同步到�
    docs/精细模式简化改造方案.md，了解快速通道 + 两步流程 + 包装模板的设计意图。
 3. git log --oneline -5 与 git status 确认工作区状态（交接时干净，HEAD 见 log）。
 
-本次任务：**P3 质量闭环**（违禁词预检 + 自动改写 / 素材不足换词重搜 / 轻反馈一键重做）。
-上一个会话已落地「精细模式 R3 默认值贯通」（精细模式初值取自动决策、记住用户选择、
-「改文案重做」与一键通道共用同一决策源，见 `docs/精细模式简化改造方案.md` R3 章节）。
-P3 的目标：出片前拦一道质量闸——文案命中违禁词时给出替换建议并自动改写；素材数量
-不足时换关键词重搜；成片不满意时提供轻反馈入口（不用重填表单）一键重做。
-可复用已有能力：`app/services/llm.py`（`polish_script` 精写 pass 可作改写载体）、
-`app/services/task.py`（`current_stage` 阶段字段 + 素材检索）、
-`webui/Main.py` 的 `_render_completed_task_actions`（结果闭环，重做按钮已接好决策源）。
-若更想先做**音乐卡点剪辑**：需先定音频分析选型（librosa vs 自研轻量 onset 检测），
-先出方案再写代码，别直接引依赖。
+本次任务：**先收尾，再选方向**。
+1. 收尾（优先）：第四十四批（素材弹窗化 `67031e4`）尚未同步进打包 App——退出 App
+   （先 `pgrep -f imageio_ffmpeg` 确认无在跑生成任务）→ 同步资源 → 重签名 →
+   重启 8501 真机验证选材弹窗开合/挑选/回显/移除（`@st.dialog` 换了顶部统一渲染位
+   + flag 驱动模式，须真机复核）；顺手跑一次全量回归刷新基线（第四十三批基线
+   1610/17/17405）。
+2. 方向二选一（或按用户指示）：
+   - **音乐卡点剪辑**：先出音频分析选型方案（librosa vs 自研轻量 onset 检测），
+     定了再写代码，别直接引依赖；
+   - **一键追爆款接真实网页搜索**：接入点已预留（`trending.fetch_trending_posts`
+     来源扩展位），被博查等搜索 API Key 阻塞，需产品负责人决定采购。
+
+上一个会话已落地「素材选择弹窗化」（一键/精细共用选材弹窗，主界面只留
+「添加素材」按钮 + 已选回显卡，挑选走草稿两段式，生成链路改吃
+`selected_local_asset_ids`）。
 
 硬性纪律（违反会返工）：
 - 全量回归必须独占环境：先退出打包 App（kill 三件套）再跑 uv run pytest test/ -q。
-  当前基线 **1540 passed / 17 skipped**（15997 subtests）。**跑之前先看 `uptime`**：
+  当前基线 **1610 passed / 17 skipped（17405 subtests）**。**跑之前先看 `uptime`**：
   load 到 4 以上时这一套会变慢并制造一堆超时型假失败
   （voice_preview / voices_page / task_retry / webui_bgm，单独跑全绿）——负载高时改用
   「除这四个文件外全跑 + 这四个单独跑」的两段验证。
