@@ -1056,23 +1056,35 @@ div[class*="st-key-cover_preview_"] button:hover {
 }
 
 /* —— 素材点选卡片（做视频页·素材库）：封面点选 + 选中高亮 + 悬停反馈 —— */
-div[class*="st-key-material_pick_"] {
+div[class*="st-key-material_pick_"],
+div[class*="st-key-material_dialog_"],
+div[class*="st-key-material_echo_"] {
     position: relative;
     border-radius: 16px;
     transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
 }
-div[class*="st-key-material_pick_"]:hover {
+div[class*="st-key-material_pick_"]:hover,
+div[class*="st-key-material_dialog_"]:hover,
+div[class*="st-key-material_echo_"]:hover {
     transform: translateY(-2px);
     box-shadow: 0 8px 20px rgba(15, 23, 42, .10);
 }
 /* 选中整卡高亮：容器内存在 .inzir-pick-on 标记即亮绿色描边
-   （:has 选择器，旧壳不支持时只是没有高亮，不影响功能） */
-div[class*="st-key-material_pick_"]:has(.inzir-pick-on) {
+   （:has 选择器，旧壳不支持时只是没有高亮，不影响功能）。
+   回显卡（material_echo_）不参与：全部都是已选状态，绿环会满屏刷。 */
+div[class*="st-key-material_pick_"]:has(.inzir-pick-on),
+div[class*="st-key-material_dialog_"]:has(.inzir-pick-on) {
     border-color: #2E9E5B !important;
     box-shadow: inset 0 0 0 2px #2E9E5B, 0 8px 20px rgba(46, 158, 91, .12);
 }
+/* 回显卡：已选素材的静态展示，浅底描边即可。 */
+div[class*="st-key-material_echo_"] {
+    background: rgba(46, 158, 91, .04);
+    border-color: rgba(46, 158, 91, .35) !important;
+}
 /* 透明按钮盖住封面：点封面任意位置即切换选中（键名定位，同作品卡片手法） */
-div[class*="st-key-material_pick_hit_"] {
+div[class*="st-key-material_pick_hit_"],
+div[class*="st-key-material_dialog_hit_"] {
     position: absolute !important;
     top: 12px !important;
     left: 12px !important;
@@ -1081,13 +1093,15 @@ div[class*="st-key-material_pick_hit_"] {
     height: 150px;
     z-index: 6;
 }
-div[class*="st-key-material_pick_hit_"] button {
+div[class*="st-key-material_pick_hit_"] button,
+div[class*="st-key-material_dialog_hit_"] button {
     width: 100% !important;
     height: 150px;
     min-height: 150px;
     opacity: 0 !important;
 }
-div[class*="st-key-material_pick_hit_"] button:hover {
+div[class*="st-key-material_pick_hit_"] button:hover,
+div[class*="st-key-material_dialog_hit_"] button:hover {
     opacity: .10 !important;
 }
 .inzir-pick-state {

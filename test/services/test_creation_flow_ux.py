@@ -290,19 +290,17 @@ def test_apply_package_respects_cover_title_lock():
 def _local_material_picker_visible(app) -> bool:
     """本地素材选择器是否在前台渲染。
 
-    选择器已卡片化：素材库有货时渲染类型筛选与点选卡片；空库渲染空
-    状态卡片。AppTest 不暴露 file_uploader，用这两类元素作为存在标志。
+    选择器已弹窗化：主界面只渲染「添加素材」按钮与已选回显卡；挑选动作
+    全部收进 @st.dialog 弹窗。AppTest 不暴露 file_uploader，用「添加
+    素材」按钮 / 回显移除按钮作为存在标志。
     """
-    has_cards = any(
-        str(item.key).startswith("material_pick_toggle_") for item in app.button
+    has_add_button = any(
+        str(item.key) == "material_pick_open" for item in app.button
     )
-    has_filter = any(
-        str(item.key).startswith("material_pick_filter") for item in app.radio
+    has_echo_card = any(
+        str(item.key).startswith("material_echo_") for item in app.button
     )
-    has_empty_state = any(
-        "Your material library is empty" in str(item.value) for item in app.markdown
-    )
-    return has_cards or has_filter or has_empty_state
+    return has_add_button or has_echo_card
 
 
 def test_material_pickup_section_switches_video_source():
@@ -352,8 +350,8 @@ def test_font_picker_cards_show_chinese_names_in_zh_ui():
         assert any("微软雅黑" in str(item.label) for item in font_buttons)
 
 
-def test_material_pick_card_click_updates_selection():
-    """素材库有货时：点卡片按钮会把该素材写进 selected_local_asset_ids。"""
+def test_material_dialog_pick_confirm_and_echo():
+    """弹窗式选材：点「添加素材」开弹窗 → 点卡改草稿 → 确定落选并回显主界面。"""
     test_ui_config = dict(config.ui, language="en")
 
     with (
@@ -364,21 +362,73 @@ def test_material_pick_card_click_updates_selection():
         app = _new_create_app()
         _widget_by_key(app.radio, "material_pickup_choice").set_value("local").run()
 
+        # 开弹窗：当前已选快照为草稿。
+        app.button(key="material_pick_open").click().run()
+        assert app.session_state["material_picker_open"] is True
+
         pick_buttons = [
             item
             for item in app.button
-            if str(item.key).startswith("material_pick_toggle_")
+            if str(item.key).startswith("material_dialog_toggle_")
         ]
         if not pick_buttons:
-            # 空素材库环境：只验证空状态卡片渲染（选择器本身已由上一条覆盖）。
-            assert _local_material_picker_visible(app)
+            # 空素材库环境：弹窗只渲染空状态与动作行（选择器存在性已由
+            # 上一条用例覆盖）。
+            assert app.button(key="material_picker_confirm")
+            app.button(key="material_picker_cancel").click().run()
+            assert app.session_state["material_picker_open"] is False
             return
+
         target = pick_buttons[0]
-        asset_id = str(target.key).removeprefix("material_pick_toggle_")
+        asset_id = str(target.key).removeprefix("material_dialog_toggle_")
+        # 弹窗内点卡：只写草稿，正式选择未动。
         target.click().run()
+        assert asset_id in app.session_state["material_picker_draft_ids"]
+        assert asset_id not in app.session_state["selected_local_asset_ids"]
+
+        # 确定：草稿落为正式选择，主界面出现该素材的回显卡。
+        app.button(key="material_picker_confirm").click().run()
+        assert app.session_state["material_picker_open"] is False
         assert asset_id in app.session_state["selected_local_asset_ids"]
-        # 再点一次取消选中。
-        _widget_by_key(app.button, target.key).click().run()
+        assert any(
+            str(item.key) == f"material_echo_remove_{asset_id}"
+            for item in app.button
+        )
+
+        # 回显卡「移除」按钮：就地撤掉该素材。
+        _widget_by_key(
+            app.button, f"material_echo_remove_{asset_id}"
+        ).click().run()
+        assert asset_id not in app.session_state["selected_local_asset_ids"]
+
+
+def test_material_dialog_cancel_discards_draft():
+    """弹窗内选了不点确定而是取消：草稿作废，正式选择保持不变。"""
+    test_ui_config = dict(config.ui, language="en")
+
+    with (
+        patch.object(config, "app", _local_llm_config()),
+        patch.object(config, "ui", test_ui_config),
+        patch.object(config, "try_save_config", return_value=True),
+    ):
+        app = _new_create_app()
+        _widget_by_key(app.radio, "material_pickup_choice").set_value("local").run()
+
+        app.button(key="material_pick_open").click().run()
+        pick_buttons = [
+            item
+            for item in app.button
+            if str(item.key).startswith("material_dialog_toggle_")
+        ]
+        if not pick_buttons:
+            return
+        asset_id = str(pick_buttons[0].key).removeprefix("material_dialog_toggle_")
+        pick_buttons[0].click().run()
+        assert asset_id in app.session_state["material_picker_draft_ids"]
+
+        # 取消：草稿丢弃，正式选择仍是空的。
+        app.button(key="material_picker_cancel").click().run()
+        assert app.session_state["material_picker_open"] is False
         assert asset_id not in app.session_state["selected_local_asset_ids"]
 
 
@@ -388,10 +438,10 @@ def test_material_pick_card_click_updates_selection():
 
 
 def test_quick_material_panel_opens_and_closes():
-    """四步流程第一步：点「挑选素材」展开选素材面板，点「完成」收起。
+    """四步流程第一步：点「添加素材」打开选材弹窗，取消/确定都能收起。
 
-    面板用服务端受控内嵌容器（session flag 驱动），AppTest 直接验证
-    flag 流转与面板内控件的存在性。
+    弹窗用 flag 驱动的 @st.dialog 挂载（同作品预览弹窗先例），AppTest
+    直接验证 flag 流转与弹窗内控件的存在性。
     """
     test_ui_config = dict(config.ui, language="en")
 
@@ -402,11 +452,11 @@ def test_quick_material_panel_opens_and_closes():
     ):
         app = _new_create_app()
         app.button(key="quick_material_pick_open").click().run()
-        assert app.session_state["quick_material_picker_open"] is True
-        # 面板内的「完成」按钮出现 = 面板已渲染。
-        assert app.button(key="quick_material_picker_done")
-        app.button(key="quick_material_picker_done").click().run()
-        assert app.session_state["quick_material_picker_open"] is False
+        assert app.session_state["material_picker_open"] is True
+        # 弹窗内的「确定」按钮出现 = 弹窗已渲染。
+        assert app.button(key="material_picker_confirm")
+        app.button(key="material_picker_cancel").click().run()
+        assert app.session_state["material_picker_open"] is False
 
 
 def test_collect_selected_local_materials_orders_and_caps():

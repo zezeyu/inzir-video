@@ -780,6 +780,9 @@ def _initialize_session_state():
         # 已落盘的本地素材允许用户只修改文案后继续复用。
         "local_video_materials": [],
         "selected_local_asset_ids": [],
+        # 选材弹窗：开窗 flag + 本次挑选草稿（确定才落为正式选择）。
+        "material_picker_open": False,
+        "material_picker_draft_ids": [],
         # 生成按钮回调先登记任务，使顶部入口能立即显示运行中数量。
         "active_generation_tasks": {},
         # 最近一次从当前页面提交的任务。生成改为后台执行后，页面 Fragment
@@ -2166,7 +2169,6 @@ def _apply_restored_params(params):
         params.get("rounded_subtitle_background", False) and background_enabled
     )
 
-    st.session_state.pop("local_video_materials_uploader", None)
     # 历史任务只保存素材路径，不能保证这些文件在当前环境仍然存在。
     # 同时清空当前页面已缓存的上传素材，避免恢复后误用另一个任务的文件。
     st.session_state["local_video_materials"] = []
@@ -8751,31 +8753,61 @@ def _switch_quick_card_to_fine_mode(subject: str) -> None:
     st.session_state[localized_widget_key(CREATE_MODE_TAB_KEY)] = CREATE_MODE_FINE
 
 
-# 四步流程：第一步「选素材」的弹窗开关（选素材 → 想做什么 → 选模板 → 出片）。
-QUICK_MATERIAL_PICKER_OPEN_KEY = "quick_material_picker_open"
-QUICK_MATERIAL_PICK_PREFIX = "quick_material_pick"
+# 选材弹窗（一键第一步与精细模式 Step B 共用）：开窗时把当前已选快照成
+# 「本次挑选草稿」，弹窗内点选只改草稿，点「确定」才落为正式选择。
+MATERIAL_PICKER_OPEN_KEY = "material_picker_open"
+MATERIAL_PICKER_DRAFT_KEY = "material_picker_draft_ids"
 
 
-def _open_quick_material_picker() -> None:
-    st.session_state[QUICK_MATERIAL_PICKER_OPEN_KEY] = True
+def _open_material_picker() -> None:
+    """「添加素材」回调：打开弹窗，当前已选快照为挑选草稿。"""
+    st.session_state[MATERIAL_PICKER_OPEN_KEY] = True
+    st.session_state[MATERIAL_PICKER_DRAFT_KEY] = list(
+        st.session_state.get("selected_local_asset_ids", [])
+    )
 
 
-def _quick_material_step_state() -> dict:
-    """第一步「选素材」的当前状态：用户挑了哪些 / 素材库有多少 / 自动模式。"""
-    assets = _available_creation_assets()
-    selected_ids = set(st.session_state.get("selected_local_asset_ids", []))
-    selected_assets = [asset for asset in assets if asset.id in selected_ids]
-    return {
-        "assets": assets,
-        "selected_assets": selected_assets,
-        "auto_mode": not selected_assets,
-    }
+def _dismiss_material_picker() -> None:
+    """弹窗关闭（确定 / 取消 / 右上角 X 共用）：收 flag，草稿作废。"""
+    st.session_state[MATERIAL_PICKER_OPEN_KEY] = False
 
 
-def _import_quick_material_upload(library, uploaded_files) -> int:
-    """弹窗里上传的素材直接入素材库并选中：选完即生效，不用再点一遍。"""
+def _confirm_material_picker() -> None:
+    """「确定」回调：草稿按点选顺序落为正式选择并关窗。"""
+    st.session_state["selected_local_asset_ids"] = list(
+        st.session_state.get(MATERIAL_PICKER_DRAFT_KEY, [])
+    )
+    st.session_state[MATERIAL_PICKER_OPEN_KEY] = False
+
+
+def _toggle_material_picker_draft(asset_id: str) -> None:
+    """弹窗内点素材卡：切换草稿选中状态。"""
+    selected = list(st.session_state.get(MATERIAL_PICKER_DRAFT_KEY, []))
+    if asset_id in selected:
+        selected.remove(asset_id)
+    else:
+        selected.append(asset_id)
+    st.session_state[MATERIAL_PICKER_DRAFT_KEY] = selected
+
+
+def _clear_material_picker_draft() -> None:
+    st.session_state[MATERIAL_PICKER_DRAFT_KEY] = []
+
+
+def _remove_selected_material(asset_id: str) -> None:
+    """主界面回显卡的移除回调：从正式选择里拿掉该素材。"""
+    selected = [
+        item_id
+        for item_id in st.session_state.get("selected_local_asset_ids", [])
+        if item_id != asset_id
+    ]
+    st.session_state["selected_local_asset_ids"] = selected
+
+
+def _import_material_picker_upload(library, uploaded_files) -> int:
+    """选材弹窗里上传的素材直接入素材库并加入挑选草稿：选完即生效。"""
     imported = 0
-    selected = list(st.session_state.get("selected_local_asset_ids", []))
+    draft = list(st.session_state.get(MATERIAL_PICKER_DRAFT_KEY, []))
     target_dir = utils.storage_dir("material_library", create=True)
     for uploaded_file in uploaded_files:
         try:
@@ -8800,24 +8832,27 @@ def _import_quick_material_upload(library, uploaded_files) -> int:
         except ValueError:
             logger.warning(f"quick material upload rejected: {uploaded_file.name}")
         else:
-            selected.append(asset.id)
+            draft.append(asset.id)
             imported += 1
     if imported:
-        st.session_state["selected_local_asset_ids"] = selected
+        st.session_state[MATERIAL_PICKER_DRAFT_KEY] = draft
     return imported
 
 
-def _render_quick_material_picker_panel():
-    """选素材面板：素材库封面卡片点选 + 上传即入库；选中的直接用于本次生成。
+@st.dialog(tr("Material Picker Title"), width="large", on_dismiss=_dismiss_material_picker)
+def _render_material_picker_dialog():
+    """选材弹窗：上传入库 + 类型筛选 + 封面卡片多选草稿 + 确定/取消。
 
-    用服务端受控的内嵌面板而不是 @st.dialog：st.dialog 依赖「每轮脚本
-    重新调用」维持打开，配合 on_click 回调在真实浏览器里时开时不开
-    （8521 探针实测两开两关）；内嵌面板由 session flag 直接驱动，稳定。
+    主界面只留「添加素材」按钮和已选回显；挑选动作全部收进弹窗，
+    点「确定」草稿落为正式选择并回显到主界面，取消/关闭则全部作废。
+
+    用 flag 驱动的条件调用挂载（同作品预览弹窗先例）：按钮 on_click 回调
+    置 flag，下一轮脚本据此调用本函数维持弹窗打开。
     """
     library = _get_local_library()
     st.caption(tr("Quick Material Picker Help"))
 
-    # 上传即入库并自动选中（与精细模式的 file_uploader 用不同 key，互不冲突）。
+    # 上传即入库并自动加入挑选草稿（不与主界面其它 uploader 撞 key）。
     local_file_types = sorted(
         extension.removeprefix(".") for extension in LOCAL_MATERIAL_EXTENSIONS
     )
@@ -8825,19 +8860,20 @@ def _render_quick_material_picker_panel():
         tr("Upload Local Files"),
         type=local_file_types + [file_type.upper() for file_type in local_file_types],
         accept_multiple_files=True,
-        key="quick_material_uploader",
+        key="material_picker_uploader",
     )
     if uploaded_files:
-        imported = _import_quick_material_upload(library, uploaded_files)
+        imported = _import_material_picker_upload(library, uploaded_files)
         if imported:
             st.toast(tr("Quick Materials Picked").format(count=imported))
         # 入库完成后清掉控件值，避免同一份文件在下轮渲染时被重复入库。
-        st.session_state.pop("quick_material_uploader", None)
+        st.session_state.pop("material_picker_uploader", None)
 
-    assets = _available_creation_assets()
-    if not assets:
+    indexed_assets = _available_creation_assets()
+    if not indexed_assets:
         _render_material_empty_state()
     else:
+        # 类型筛选：素材多起来之后，按视频/图片收窄点选范围。
         filter_labels = {
             "all": tr("All Material Types"),
             "video": tr("Video Materials"),
@@ -8847,36 +8883,36 @@ def _render_quick_material_picker_panel():
             tr("Material Type"),
             options=list(filter_labels),
             format_func=filter_labels.get,
-            key="quick_material_pick_filter",
+            key="material_picker_filter",
             horizontal=True,
             label_visibility="collapsed",
         )
         filtered_assets = [
             asset
-            for asset in assets
+            for asset in indexed_assets
             if pick_filter == "all" or asset.kind == pick_filter
         ]
-        selected_count = len(
-            [asset for asset in assets if asset.id in st.session_state.get("selected_local_asset_ids", [])]
+        draft_ids = list(
+            st.session_state.get(MATERIAL_PICKER_DRAFT_KEY, [])
         )
         count_row = st.columns([3, 1])
         with count_row[0]:
             st.caption(
-                tr("Selected Materials Count").format(count=selected_count)
-                if selected_count
+                tr("Selected Materials Count").format(count=len(draft_ids))
+                if draft_ids
                 else tr("Select Saved Materials Help")
             )
         with count_row[1]:
-            if selected_count:
+            if draft_ids:
                 st.button(
-                    tr("AI Auto Materials"),
-                    key="quick_material_auto_button",
-                    use_container_width=True,
-                    on_click=_clear_selected_local_assets,
+                    tr("Clear Selected Materials"),
+                    key="material_picker_clear",
+                    on_click=_clear_material_picker_draft,
                 )
         if not filtered_assets:
             st.caption(tr("No Matching Materials"))
         else:
+            # 首次渲染会逐个生成封面缩略图（ffmpeg 取首帧），给个加载反馈。
             with st.spinner(tr("Materials Preparing")):
                 card_rows = [
                     filtered_assets[index : index + 4]
@@ -8888,27 +8924,32 @@ def _render_quick_material_picker_panel():
                         with column:
                             _render_material_pick_card(
                                 asset,
-                                key_prefix=QUICK_MATERIAL_PICK_PREFIX,
+                                key_prefix="material_dialog",
                                 show_preview=False,
+                                draft_mode=True,
                             )
 
-    st.button(
-        tr("Material Picker Done"),
-        key="quick_material_picker_done",
-        type="primary",
-        use_container_width=True,
-        on_click=_close_quick_material_picker,
-    )
-
-
-def _close_quick_material_picker() -> None:
-    """「完成」回调：收起选素材面板。"""
-    st.session_state[QUICK_MATERIAL_PICKER_OPEN_KEY] = False
+    # 底部动作行：取消丢弃草稿；确定按点选顺序落为正式选择。
+    action_row = st.columns(2)
+    with action_row[0]:
+        st.button(
+            tr("Material Picker Cancel"),
+            key="material_picker_cancel",
+            use_container_width=True,
+            on_click=_dismiss_material_picker,
+        )
+    with action_row[1]:
+        st.button(
+            tr("Material Picker Confirm"),
+            key="material_picker_confirm",
+            type="primary",
+            use_container_width=True,
+            on_click=_confirm_material_picker,
+        )
 
 
 def _render_quick_material_step() -> None:
     """四步流程第一步：选画面素材（挑过就用挑的，没挑就 AI 自动配）。"""
-    state = _quick_material_step_state()
     with st.container(key="quick_material_step"):
         head_cols = st.columns([4, 1.4])
         with head_cols[0]:
@@ -8921,44 +8962,28 @@ def _render_quick_material_step() -> None:
             )
         with head_cols[1]:
             st.button(
-                tr("Pick Materials"),
+                tr("Add Materials"),
                 key="quick_material_pick_open",
                 icon=":material/video_library:",
                 use_container_width=True,
-                on_click=_open_quick_material_picker,
+                on_click=_open_material_picker,
             )
-        selected_assets = state["selected_assets"]
-        if selected_assets:
-            names = "、".join(asset.name for asset in selected_assets[:4])
-            more = len(selected_assets) - 4
-            summary = (
-                f"{names} …" if more > 0 else names
-            ) if names else ""
-            st.markdown(
-                f'<div class="inzir-quick-decision">'
-                f'<span class="inzir-quick-tag inzir-quick-tag-packaging">'
-                f'{tr("Quick Materials Picked").format(count=len(selected_assets))}'
-                f"</span>"
-                f'<span class="inzir-quick-tag">{summary}</span></div>',
-                unsafe_allow_html=True,
-            )
-        elif state["assets"]:
+        if st.session_state.get("selected_local_asset_ids"):
+            # 弹窗确定后回显：已选素材以封面小卡展示，可就地移除。
+            with st.spinner(tr("Materials Preparing")):
+                _render_selected_materials_echo()
+        elif _available_creation_assets():
             st.caption(
                 tr("Quick Materials Auto Library").format(
-                    count=len(state["assets"])
+                    count=len(_available_creation_assets())
                 )
             )
         else:
             st.caption(tr("Quick Materials Auto Stock"))
 
-        # 选素材面板（服务端受控内嵌，见面板函数注释）：点「挑选素材」展开。
-        if st.session_state.get(QUICK_MATERIAL_PICKER_OPEN_KEY):
-            with st.container(border=True, key="quick_material_picker_panel"):
-                _render_quick_material_picker_panel()
-
 
 def _render_quick_material_picker_if_open() -> None:
-    """兼容占位：选素材面板已改为卡片内内嵌渲染，页面级不再挂载。"""
+    """兼容占位：选素材已改为弹窗，由页面级 dialog 挂载点统一渲染。"""
     return
 
 
@@ -9457,11 +9482,6 @@ def _toggle_local_asset_selection(asset_id: str) -> None:
     st.session_state["selected_local_asset_ids"] = selected
 
 
-def _clear_selected_local_assets() -> None:
-    """「清空已选」回调：一次撤掉全部选中素材。"""
-    st.session_state["selected_local_asset_ids"] = []
-
-
 def _open_material_preview_dialog(asset_id: str) -> None:
     st.session_state["material_preview_target_id"] = asset_id
     st.session_state["material_preview_dialog_open"] = True
@@ -9491,14 +9511,25 @@ def _material_pick_cover_html(
 
 
 def _render_material_pick_card(
-    asset, key_prefix: str = "material_pick", show_preview: bool = True
+    asset,
+    key_prefix: str = "material_pick",
+    show_preview: bool = True,
+    draft_mode: bool = False,
 ) -> None:
     """素材点选卡：封面点任意位置即选中/取消，选中态整卡高亮。
 
-    ``key_prefix`` 允许同一素材在多个选择器（精细模式区块 / 一键弹窗）
+    ``key_prefix`` 允许同一素材在多个选择器（精细模式区块 / 选材弹窗）
     同时存活——两处渲染时互不撞控件 key。弹窗内不开预览（避免弹窗叠弹窗）。
+
+    ``draft_mode`` 供选材弹窗使用：点选写进「本次挑选草稿」，点「确定」
+    才落为正式选择；主界面直选路径仍直接写 selected_local_asset_ids。
     """
-    selected_ids = st.session_state.get("selected_local_asset_ids", [])
+    if draft_mode:
+        selected_ids = st.session_state.get(MATERIAL_PICKER_DRAFT_KEY, [])
+        toggle_selection = _toggle_material_picker_draft
+    else:
+        selected_ids = st.session_state.get("selected_local_asset_ids", [])
+        toggle_selection = _toggle_local_asset_selection
     selected = asset.id in selected_ids
     with st.container(border=True, key=f"{key_prefix}_{asset.id}"):
         st.markdown(
@@ -9513,7 +9544,7 @@ def _render_material_pick_card(
         st.button(
             " ",
             key=f"{key_prefix}_hit_{asset.id}",
-            on_click=_toggle_local_asset_selection,
+            on_click=toggle_selection,
             args=(asset.id,),
             disabled=not asset.is_available,
         )
@@ -9530,7 +9561,7 @@ def _render_material_pick_card(
                 tr("Style Card Selected") if selected else tr("Style Card Use"),
                 key=f"{key_prefix}_toggle_{asset.id}",
                 type="primary" if selected else "secondary",
-                on_click=_toggle_local_asset_selection,
+                on_click=toggle_selection,
                 args=(asset.id,),
                 disabled=not asset.is_available,
                 use_container_width=True,
@@ -9559,83 +9590,81 @@ def _render_material_empty_state() -> None:
     )
 
 
-def _render_local_material_selectors():
-    """本地素材选择器：封面卡片网格点选 + 上传。Step B 内部共用。
+def _render_selected_materials_echo() -> None:
+    """主界面回显已选素材：封面小卡 + 就地移除；空选显示引导文案。
 
-    旧版是纯文件名 multiselect，用户凭名字猜画面；这里改成封面卡片，
-    真实首帧/缩略图一眼识别，点卡片即选中，选中整卡高亮。
+    弹窗「确定」后由一键第一步 / 精细模式 Step B 调用：选中的视频/图片
+    以真实封面展示在主界面，用户一眼看到「这条片子会用到哪些画面」。
     """
-    indexed_assets = _available_creation_assets()
-    # 会话里可能残留已删除/已下架的素材 ID，先过滤一遍再回写。
-    valid_selected_ids = [
+    asset_by_id = {asset.id: asset for asset in _available_creation_assets()}
+    selected_ids = [
         asset_id
         for asset_id in st.session_state.get("selected_local_asset_ids", [])
-        if asset_id in {asset.id for asset in indexed_assets}
+        if asset_id in asset_by_id
     ]
-    st.session_state["selected_local_asset_ids"] = valid_selected_ids
-
-    if not indexed_assets:
-        _render_material_empty_state()
-    else:
-        # 类型筛选：素材多起来之后，按视频/图片收窄点选范围。
-        filter_labels = {
-            "all": tr("All Material Types"),
-            "video": tr("Video Materials"),
-            "image": tr("Image Materials"),
-        }
-        pick_filter = st.radio(
-            tr("Material Type"),
-            options=list(filter_labels),
-            format_func=filter_labels.get,
-            key="material_pick_filter",
-            horizontal=True,
-            label_visibility="collapsed",
-        )
-        filtered_assets = [
-            asset
-            for asset in indexed_assets
-            if pick_filter == "all" or asset.kind == pick_filter
-        ]
-        selected_count = len(valid_selected_ids)
-        count_row = st.columns([3, 1])
-        with count_row[0]:
-            st.caption(
-                tr("Selected Materials Count").format(count=selected_count)
-                if selected_count
-                else tr("Select Saved Materials Help")
-            )
-        with count_row[1]:
-            if selected_count:
-                st.button(
-                    tr("Clear Selected Materials"),
-                    key="material_pick_clear",
-                    on_click=_clear_selected_local_assets,
-                )
-        if not filtered_assets:
-            st.caption(tr("No Matching Materials"))
-        else:
-            # 首次渲染会逐个生成封面缩略图（ffmpeg 取首帧），给个加载反馈。
-            with st.spinner(tr("Materials Preparing")):
-                card_rows = [
-                    filtered_assets[index : index + 4]
-                    for index in range(0, len(filtered_assets), 4)
-                ]
-                for row in card_rows:
-                    columns = st.columns(4, gap="small")
-                    for column, asset in zip(columns, row):
-                        with column:
-                            _render_material_pick_card(asset)
-
-    # Streamlit 的文件类型校验对扩展名大小写敏感，这里同时放行大小写两种形式。
-    local_file_types = sorted(
-        extension.removeprefix(".") for extension in LOCAL_MATERIAL_EXTENSIONS
+    st.session_state["selected_local_asset_ids"] = selected_ids
+    if not selected_ids:
+        st.caption(tr("No Materials Selected Hint"))
+        return
+    st.caption(
+        tr("Selected Materials Count").format(count=len(selected_ids))
     )
-    return st.file_uploader(
-        tr("Upload Local Files"),
-        type=local_file_types + [file_type.upper() for file_type in local_file_types],
-        accept_multiple_files=True,
-        key="local_video_materials_uploader",
+    card_rows = [
+        selected_ids[index : index + 4]
+        for index in range(0, len(selected_ids), 4)
+    ]
+    for row in card_rows:
+        columns = st.columns(4, gap="small")
+        for column, asset_id in zip(columns, row):
+            with column:
+                asset = asset_by_id[asset_id]
+                with st.container(border=True, key=f"material_echo_{asset_id}"):
+                    st.markdown(
+                        _material_pick_cover_html(
+                            asset,
+                            _media_cover_data_uri(asset.file_path, asset.id),
+                            True,
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown(
+                        f'<div class="inzir-pick-name">{asset.name}</div>',
+                        unsafe_allow_html=True,
+                    )
+                    st.button(
+                        tr("Remove Material"),
+                        key=f"material_echo_remove_{asset_id}",
+                        on_click=_remove_selected_material,
+                        args=(asset_id,),
+                        use_container_width=True,
+                    )
+                    if st.button(
+                        tr("Material Preview"),
+                        key=f"material_echo_preview_{asset_id}",
+                        use_container_width=True,
+                    ):
+                        _open_material_preview_dialog(asset_id)
+                        st.rerun(scope="app")
+
+
+def _render_local_material_selectors():
+    """本地素材选择器（弹窗式）：主界面回显已选 + 「添加素材」开弹窗挑选。
+
+    旧版把整面素材卡片网格平铺在 Step B；现收进弹窗——点「添加素材」
+    打开选材弹窗（上传/筛选/多选），确定后选中的素材回显到这里。
+    生成链路改吃素材库选择（selected_local_asset_ids → 落盘路径），
+    不再依赖 uploader 直接返回文件。
+    """
+    _render_selected_materials_echo()
+    st.button(
+        tr("Add Materials"),
+        key="material_pick_open",
+        icon=":material/video_library:",
+        type="primary",
+        use_container_width=True,
+        on_click=_open_material_picker,
     )
+    return []
 
 
 @st.dialog(tr("Preview Work"), width="large", on_dismiss=_dismiss_material_preview_dialog)
@@ -14419,6 +14448,9 @@ def _render_application():
 
     if st.session_state.get("material_preview_dialog_open", False):
         _render_material_preview_dialog()
+
+    if st.session_state.get("material_picker_open", False):
+        _render_material_picker_dialog()
 
     if st.session_state.get("settings_dialog_open", False):
         _render_settings_dialog()
