@@ -114,6 +114,9 @@ def _decision_namespace(
         "_default_free_voice_for_language": lambda: "zh-female",
         "_infer_quick_creation_style": lambda subject: style,
         "_quick_mode_stock_sources": lambda: list(stock_sources),
+        # 全 AI 广告档（PRD 4.2.2）：AI 生成源探测桩 + 组件常量。
+        "create_wizard": create_wizard,
+        "_configured_ai_video_source": lambda: "",
     }
     _exec_webui_functions(
         (

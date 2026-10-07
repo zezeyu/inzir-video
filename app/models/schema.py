@@ -119,6 +119,11 @@ class VideoParams(BaseModel):
     creation_style: Optional[str] = None
     subtitle_template: Optional[str] = None
     voice_template: Optional[str] = None
+    # 全 AI 广告（PRD 4.2.2，可选参数、缺省沿用旧路径）：风格包锚点进镜头
+    # 提示词；ai_fill_missing=「只补缺的镜头」（引擎语义 P0-c 落地前不改变
+    # 生成数量）。历史任务与 API 调用零破坏。
+    style_pack_id: Optional[str] = None
+    ai_fill_missing: bool = False
     # 智能包装模板（"auto" 或 packaging_templates 里的具体 ID）：一套模板
     # 同时决定字幕样式、配音腔调、转场、镜头节奏、配乐与标题条。为空表示
     # 不走包装链路，沿用既有的字幕模板/详细设置行为。

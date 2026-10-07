@@ -26,10 +26,13 @@ WIZARD_TOTAL_STEPS = len(WIZARD_STEP_LABEL_KEYS)
 # 素材来源二选一的取值（quick_material_pickup 会话键的值域）。
 SOURCE_MINE = "mine"
 SOURCE_AI = "ai"
+# 全 AI 广告档（PRD 4.2.2）：画面全由 AI 按台词逐句生成，按用量报价。
+SOURCE_AI_GENERATE = "ai_generate"
 
 _SOURCE_OPTIONS = (
     (SOURCE_MINE, "Wizard Source Mine", "Wizard Source Mine Hint"),
     (SOURCE_AI, "Wizard Source AI", "Wizard Source AI Hint"),
+    (SOURCE_AI_GENERATE, "Wizard Source AI Generate", "Wizard Source AI Generate Hint"),
 )
 
 
@@ -105,7 +108,7 @@ def source_choice(
     覆盖按钮沿用素材点选卡的透明按钮手法（键名定位 + CSS 绝对定位盖满卡片），
     卡片视觉与选中态由 HTML 提供。
     """
-    columns = st.columns(2, gap="medium")
+    columns = st.columns([1] * len(_SOURCE_OPTIONS), gap="medium")
     for column, (value, title_key, hint_key) in zip(columns, _SOURCE_OPTIONS):
         selected = current == value
         state_class = "inzir-wiz-source-on" if selected else "inzir-wiz-source-off"

@@ -1142,6 +1142,26 @@
     "Home Quick Trending Hint": "挑条同行爆款，AI 换成你的内容",
     "Sidebar Group Create": "创 作",
     "Sidebar Group Assets": "资 产",
-    "Sidebar Group Prefs": "偏 好"
+    "Sidebar Group Prefs": "偏 好",
+    "Wizard Source AI Generate": "AI 生成画面",
+    "Wizard Source AI Generate Hint": "画面全由 AI 按台词逐句生成，按用量报价",
+    "Wizard Source AI Generate Caption": "画面由 {provider} 按台词逐句生成（按用量计费）。",
+    "Wizard AI Provider Missing": "还没配置 AI 画面生成的密钥。去「设置 → 素材设置」填任意一家（秘塔 MiniMax / OFox / 火山引擎 Seedance 等）就能用。",
+    "Wizard Fill Missing Only": "只补缺的镜头",
+    "Wizard Fill Missing Only Help": "先用你挑好的实拍/库存画面，缺的镜头才用 AI 生成，更真实也更省钱。",
+    "Wizard Style Question": "想让画面是什么风格？",
+    "Wizard Style Hint": "风格会写进每一个镜头的生成提示词，保证整条片子里的画面是一个感觉。",
+    "Style Pack Cinematic": "电影质感",
+    "Style Pack Cinematic Desc": "大片质感，光影浓、镜头慢，适合品牌形象。",
+    "Style Pack Docu": "实拍纪实",
+    "Style Pack Docu Desc": "自然光手持感，像真实记录，适合工地和日常。",
+    "Style Pack Bright": "明快种草",
+    "Style Pack Bright Desc": "明亮通透，轻推镜头，适合活动和带货。",
+    "Style Pack Clean": "干净商业",
+    "Style Pack Clean Desc": "布光均匀、画面干净，适合产品和报价。",
+    "Wizard Quote Title": "画面用量",
+    "Wizard Quote Detail": "预计 {shots} 个镜头 × 约 {seconds} 秒 ≈ {total} 秒画面（{provider}）",
+    "Wizard Quote Billing Note": "画面按生成秒数计费，最终以服务商结算为准；点「一键剪辑」= 确认本次用量开始生成。",
+    "Wizard Summary Materials AI": "画面：AI 生成"
   }
 }

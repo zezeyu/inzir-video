@@ -7911,6 +7911,84 @@ def _packaging_option_label(template_id: str) -> str:
     return f"{preset.icon} {tr(preset.name_key)}"
 
 
+from app.services import prompt_director, style_packs
+
+
+def _current_style_pack() -> str:
+    """当前风格包 id（未知/空值回落默认）。"""
+    return style_packs.get_style_pack(st.session_state.get("style_pack_id")).id
+
+
+def _select_style_pack(pack_id: str) -> None:
+    """风格包点选回调：锚点在任务层进每一个镜头提示词。"""
+    st.session_state["style_pack_id"] = pack_id
+
+
+def _render_style_pack_picker() -> None:
+    """风格包卡（AI 生成档的第③步，v3 点卡即选中）。
+
+    全 AI 广告的画面风格从模板转移到提示词：选风格包 = 选灌进每个镜头
+    提示词的风格锚点（PRD 4.2.2）。
+    """
+    current = _current_style_pack()
+    columns = st.columns(4, gap="small")
+    for index, pack_id in enumerate(style_packs.style_pack_option_ids()):
+        pack = style_packs.get_style_pack(pack_id)
+        selected = pack_id == current
+        with columns[index % 4]:
+            with st.container(border=True, key=f"quick_style_pack_card_{pack_id}"):
+                state_class = "inzir-tpl-on" if selected else ""
+                check = (
+                    '<span class="inzir-mat-check on">✓</span>' if selected else ""
+                )
+                st.markdown(
+                    f'<div class="inzir-tpl-wrap {state_class}">'
+                    f'{_special_card_preview_html("🎬", tr(pack.name_key))}{check}</div>',
+                    unsafe_allow_html=True,
+                )
+                st.button(
+                    " ",
+                    key=f"quick_style_pack_hit_{pack_id}",
+                    on_click=_select_style_pack,
+                    args=(pack_id,),
+                )
+                st.caption(("✅ " if selected else "") + tr(pack.name_key))
+    st.caption(tr(style_packs.get_style_pack(current).desc_key))
+
+
+def _render_quick_ai_quote() -> None:
+    """出片前报价卡（AI 生成档）：镜头数 × 约秒数 = 画面用量，按用量计费。"""
+    source = _configured_ai_video_source()
+    if not source:
+        st.warning(tr("Wizard AI Provider Missing"))
+        return
+    script_text = _current_quick_prefill_script() or str(
+        st.session_state.get("quick_create_subject") or ""
+    )
+    sentences = prompt_director.split_sentences(script_text) or [script_text]
+    shot_count = max(1, len(sentences))
+    per_shot = max(
+        prompt_director.DEFAULT_CLIP_BOUNDS[0],
+        min(
+            prompt_director.DEFAULT_CLIP_BOUNDS[1],
+            int(
+                sum(prompt_director.estimate_seconds(s) for s in sentences) / shot_count
+            )
+            or 5,
+        ),
+    )
+    total = shot_count * per_shot
+    st.markdown(
+        f'<div class="inzir-wiz-rows"><div class="inzir-wiz-row">'
+        f'<span class="inzir-wiz-row-k">{tr("Wizard Quote Title")}</span>'
+        f'<span class="inzir-wiz-row-v">'
+        f'{tr("Wizard Quote Detail").format(shots=shot_count, seconds=per_shot, total=total, provider=source)}'
+        f"</span></div></div>",
+        unsafe_allow_html=True,
+    )
+    st.caption(tr("Wizard Quote Billing Note"))
+
+
 def _render_quick_packaging_picker() -> None:
     """一键模式的「画面包装」选择区。
 
@@ -8469,6 +8547,26 @@ def _quick_packaging_voice(packaging_id: str) -> str:
     return output_templates.get_voice_template(preset.voice_template).voice_name
 
 
+# 文生视频源 → 配置键（判断「已配置哪家」；顺序即 VIDEO_SOURCE_GROUPS 业务序）。
+_AI_PROVIDER_CONFIG_KEYS = {
+    "metaso_minimax": "metaso_minimax_api_key",
+    "ofox": "ofox_api_key",
+    "loomloom": "loomloom_api_token",
+    "volcengine_seedance": "volcengine_seedance_api_key",
+    "wavespeed": "wavespeed_api_key",
+    "muapi": "muapi_api_key",
+}
+
+
+def _configured_ai_video_source() -> str:
+    """已配置密钥的文生视频源（业务顺序取第一个）；一个都没配返回空串。"""
+    for source in VIDEO_SOURCE_GROUPS["ai_video"]:
+        config_key = _AI_PROVIDER_CONFIG_KEYS.get(source)
+        if config_key and str(config.app.get(config_key, "") or "").strip():
+            return source
+    return ""
+
+
 def _quick_mode_decision(subject_override=None, script_override=""):
     """计算快速通道的自动决策（行业、风格、包装、声音、画幅、素材来源）。
 
@@ -8484,9 +8582,10 @@ def _quick_mode_decision(subject_override=None, script_override=""):
     而不是一键输入框里可能已经换掉的旧主题。不传时行为与原先一致。
     """
     assets = _available_creation_assets()
-    if str(st.session_state.get("quick_material_pickup") or "") == "ai":
-        # 「AI 自动配画面」（create_wizard.SOURCE_AI）：生成忽略已选素材，
-        # 挑选保留不清空，切回「用我的素材」原样恢复。
+    pickup = str(st.session_state.get("quick_material_pickup") or "")
+    if pickup in ("ai", create_wizard.SOURCE_AI_GENERATE):
+        # 「AI 自动配画面」/「AI 生成画面」：忽略已选素材，挑选保留不清空，
+        # 切回「用我的素材」原样恢复。
         assets = []
     rotation = _quick_decision_rotation()
 
@@ -8558,7 +8657,11 @@ def _quick_mode_decision(subject_override=None, script_override=""):
         "platform_hint": quick_publish.detect_platform_hint(subject),
         "video_source": "local"
         if assets
-        else _rotate_quick_choice(_quick_mode_stock_sources(), rotation),
+        else (
+            _configured_ai_video_source()
+            if pickup == create_wizard.SOURCE_AI_GENERATE
+            else _rotate_quick_choice(_quick_mode_stock_sources(), rotation)
+        ),
         "local_asset_count": len(assets),
     }
     return decision
@@ -8680,6 +8783,10 @@ def _submit_quick_generation(subject, decision, script="", overrides=None):
     ).strip()
 
     selected_profile = _selected_merchant_profile()
+    # 全 AI 广告（PRD 4.2.2）：风格包锚点进镜头提示词（任务层 prompt_director
+    # 解析）；「只补缺的镜头」勾选随参传递（引擎语义 P0-c）。
+    params.style_pack_id = str(st.session_state.get("style_pack_id") or "") or None
+    params.ai_fill_missing = bool(st.session_state.get("quick_ai_fill_missing"))
     params.merchant_profile_id = selected_profile.id if selected_profile else None
     params.industry_template = decision.get("industry_template") or "general"
     params.creation_style = decision.get("creation_style") or "professional"
@@ -9118,6 +9225,21 @@ def _render_quick_material_step() -> None:
         if pickup == create_wizard.SOURCE_AI:
             st.caption(tr("Wizard Source AI Caption"))
             return
+        if pickup == create_wizard.SOURCE_AI_GENERATE:
+            # 全 AI 广告档（PRD 4.2.2）：画面逐句生成，按用量报价。
+            source = _configured_ai_video_source()
+            if source:
+                st.caption(
+                    tr("Wizard Source AI Generate Caption").format(provider=source)
+                )
+            else:
+                st.warning(tr("Wizard AI Provider Missing"))
+            st.checkbox(
+                tr("Wizard Fill Missing Only"),
+                key="quick_ai_fill_missing",
+                help=tr("Wizard Fill Missing Only Help"),
+            )
+            return
         library = list(_available_creation_assets())
         known_ids = {asset.id for asset in library}
         selected_ids = [
@@ -9237,7 +9359,9 @@ def _quick_wizard_summary_items(decision: dict) -> list[str]:
     pickup = str(
         st.session_state.get("quick_material_pickup") or create_wizard.SOURCE_MINE
     )
-    if pickup == create_wizard.SOURCE_AI:
+    if pickup == create_wizard.SOURCE_AI_GENERATE:
+        materials = tr("Wizard Summary Materials AI")
+    elif pickup == create_wizard.SOURCE_AI:
         materials = tr("Wizard Summary Materials Auto")
     else:
         count = len(st.session_state.get("selected_local_asset_ids") or [])
@@ -9463,11 +9587,23 @@ def _render_quick_create_card():
 
         # ---- 第③步 · 套什么包装（可选） ----
         with create_wizard.step_card(st, 3, current_step):
-            create_wizard.question(
-                st, tr("Wizard Packaging Question"), tr("Wizard Packaging Hint")
+            pickup = str(
+                st.session_state.get("quick_material_pickup")
+                or create_wizard.SOURCE_MINE
             )
-            # 想自己挑画面包装的用户在这里换；默认「智能推荐」= 交给内容自动匹配。
-            _render_quick_packaging_picker()
+            if pickup == create_wizard.SOURCE_AI_GENERATE:
+                # AI 生成档：画面风格从模板转移到提示词（风格包，PRD 4.2.2），
+                # 后期只留字幕 / 配音 / 配乐三件套。
+                create_wizard.question(
+                    st, tr("Wizard Style Question"), tr("Wizard Style Hint")
+                )
+                _render_style_pack_picker()
+            else:
+                create_wizard.question(
+                    st, tr("Wizard Packaging Question"), tr("Wizard Packaging Hint")
+                )
+                # 想自己挑画面包装的用户在这里换；默认「智能推荐」= 交给内容自动匹配。
+                _render_quick_packaging_picker()
             link_cols = st.columns([1, 1])
             with link_cols[0]:
                 st.button(
@@ -9498,7 +9634,9 @@ def _render_quick_create_card():
                 st.session_state.get("quick_material_pickup")
                 or create_wizard.SOURCE_MINE
             )
-            if pickup == create_wizard.SOURCE_AI:
+            if pickup == create_wizard.SOURCE_AI_GENERATE:
+                materials_value = tr("Wizard Summary Materials AI")
+            elif pickup == create_wizard.SOURCE_AI:
                 materials_value = tr("Wizard Summary Materials Auto")
             else:
                 picked = len(st.session_state.get("selected_local_asset_ids") or [])
@@ -9513,13 +9651,20 @@ def _render_quick_create_card():
             if not subject_text:
                 prefill_text = _current_quick_prefill_script()
                 subject_text = (prefill_text[:14] + "…") if prefill_text else "—"
-            packaging_preset = packaging_templates.get_packaging_template(
-                decision.get("packaging_template")
-            )
-            packaging_value = (
-                f"{packaging_preset.icon} "
-                f"{tr(decision.get('packaging_name_key') or packaging_preset.name_key)}"
-            )
+            if pickup == create_wizard.SOURCE_AI_GENERATE:
+                packaging_value = tr(
+                    style_packs.get_style_pack(
+                        st.session_state.get("style_pack_id")
+                    ).name_key
+                )
+            else:
+                packaging_preset = packaging_templates.get_packaging_template(
+                    decision.get("packaging_template")
+                )
+                packaging_value = (
+                    f"{packaging_preset.icon} "
+                    f"{tr(decision.get('packaging_name_key') or packaging_preset.name_key)}"
+                )
             voice_value = _friendly_voice_label(decision["voice_name"])
             script_len = len(_current_quick_prefill_script() or subject_text)
             seconds = max(15, min(60, int(script_len / 4.5 / 5) * 5 or 30))
@@ -9569,6 +9714,10 @@ def _render_quick_create_card():
                     args=(3,),
                     use_container_width=True,
                 )
+
+            # 全 AI 广告档：出片前报价卡（镜头数 × 秒 = 用量，按用量计费）。
+            if pickup == create_wizard.SOURCE_AI_GENERATE:
+                _render_quick_ai_quote()
 
             # 出片按钮（v3 原型）：一键剪辑大按钮为主，精细剪辑为次入口。
             # 已有任务在排队/生成中时禁用「开始制作」：重复提交不会取消旧任务，

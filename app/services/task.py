@@ -13,6 +13,7 @@ from app.models import const
 from app.models.schema import VideoAspect, VideoConcatMode, VideoParams
 from app.services import bgm as bgm_service
 from app.services import (
+    prompt_director,
     elevenlabs_music,
     llm,
     loomloom,
@@ -469,6 +470,28 @@ def generate_terms(task_id, params, video_script):
             video_subject=params.video_subject,
             search_terms=video_terms,
         )
+
+    # 全 AI 广告（PRD 4.2.2）：文生视频源 + 风格包时，用提示词导演的逐句
+    # 镜头提示词（句意 + 运镜 + 风格锚点）替换搜索词——画面风格从模板转移到
+    # 提示词。style_pack_id 缺省为空走旧路径（历史任务与 API 零破坏）；
+    # 只对生成源生效，库存素材搜索塞风格词反而搜不准。
+    style_pack_id = str(getattr(params, "style_pack_id", "") or "")
+    if (
+        style_pack_id
+        and str(params.video_source or "") in prompt_director.GENERATIVE_VIDEO_SOURCES
+    ):
+        scene_shots = prompt_director.build_scene_shots(
+            utils.remove_pause_tags(video_script) if video_script else params.video_subject,
+            subject=params.video_subject,
+            style_pack_id=style_pack_id,
+        )
+        director_terms = prompt_director.prompts_for_terms(scene_shots)
+        if director_terms:
+            logger.info(
+                f"prompt director wrote {len(director_terms)} scene prompts "
+                f"(style_pack={style_pack_id}, source={params.video_source})"
+            )
+            video_terms = director_terms
 
     return video_terms
 
