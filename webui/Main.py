@@ -8651,7 +8651,8 @@ def _submit_quick_generation(subject, decision, script="", overrides=None):
         script, compliance_changes = script_compliance.auto_rewrite(script)
     params.video_script = script
     params.video_language = str(st.session_state.get("video_language") or "")
-    params.video_count = 1
+    # 版本数：第④步「想做几个版本？」的选择（1 或 3，批量失败隔离由管线负责）。
+    params.video_count = int(st.session_state.get("quick_video_count") or 1)
     params.video_aspect = decision.get("video_aspect") or VideoAspect.portrait.value
     params.voice_name = decision.get("voice_name") or ""
     params.subtitle_enabled = True
@@ -8665,6 +8666,12 @@ def _submit_quick_generation(subject, decision, script="", overrides=None):
     params.video_script_prompt = str(
         st.session_state.get("video_script_prompt", "")
     ).strip()
+    # 口气预设真正进提示词：选「实在老板」就生成直来直去报实价的文案。
+    tone_fragment = _quick_tone_prompt()
+    if tone_fragment:
+        params.video_script_prompt = " ".join(
+            part for part in (params.video_script_prompt, tone_fragment) if part
+        ).strip()
     # 一键追爆款：同行爆款参照只影响文案生成（学手法不抄内容）。
     # 长度由输入框 max_chars 与 VideoParams.max_length 双重约束。
     params.viral_reference = str(
@@ -9093,6 +9100,55 @@ def _render_quick_material_picker_if_open() -> None:
     return
 
 
+# 常用主题胶囊：点一下直接填进主题框。商家表单不许出裸填空题（PRD 3.1）——
+# 抽象字段给预设选项 + 示例占位，用户「也知道填什么」。
+QUICK_SUBJECT_CHIPS = (
+    ("Wizard Subject Chip Store Event", "门店活动"),
+    ("Wizard Subject Chip New Arrival", "新品上架"),
+    ("Wizard Subject Chip Case Study", "案例展示"),
+    ("Wizard Subject Chip Price Quote", "价格报价"),
+    ("Wizard Subject Chip Knowledge", "知识科普"),
+    ("Wizard Subject Chip Holiday", "节日促销"),
+)
+
+# 文案口气预设：标签（一句话说明）+ 真正进提示词的语气要求。选「实在老板」
+# 就该生成直来直去报实价的文案——预设值必须进提示词，不是存个标签不用。
+QUICK_TONE_PRESETS = {
+    "boss": ("Wizard Tone Boss", "语气要求：像实在老板，直接报实价、不绕弯、敢承诺。"),
+    "advisor": ("Wizard Tone Advisor", "语气要求：像贴心顾问，帮业主做功课、讲利弊、给建议。"),
+    "teacher": ("Wizard Tone Teacher", "语气要求：像专业老师，把门道讲清楚、有条理、有依据。"),
+    "neighbor": ("Wizard Tone Neighbor", "语气要求：像热心邻居，口语化、亲切、像朋友聊天。"),
+    "custom": ("Wizard Tone Custom", ""),
+}
+
+
+def _quick_tone_prompt() -> str:
+    """口气预设 → 提示词片段：自定义走用户输入，没选就不加戏。"""
+    tone_id = str(st.session_state.get("quick_tone_preset") or "")
+    preset = QUICK_TONE_PRESETS.get(tone_id)
+    if not preset:
+        return ""
+    if tone_id == "custom":
+        custom = str(st.session_state.get("quick_tone_custom_text") or "").strip()
+        return f"语气要求：{custom}" if custom else ""
+    return preset[1]
+
+
+def _set_quick_subject(text: str) -> None:
+    """主题胶囊回调：把示例主题填进输入框（回调写控件键合法）。"""
+    st.session_state["quick_create_subject"] = text
+
+
+def _set_quick_tone_preset(tone_id: str) -> None:
+    """口气胶囊回调（普通会话键，随时可写）。"""
+    st.session_state["quick_tone_preset"] = tone_id
+
+
+def _set_quick_video_count(count: int) -> None:
+    """版本数回调：1 个版本或 3 个版本（挑一条）。"""
+    st.session_state["quick_video_count"] = int(count)
+
+
 def _quick_wizard_step() -> int:
     """四步向导当前步骤（quick_wizard_step 会话键，1~4）。"""
     try:
@@ -9213,13 +9269,106 @@ def _render_quick_create_card():
                 key="quick_create_subject",
                 label_visibility="collapsed",
             ).strip()
-            # 一键追爆款带来的精修文案：文案已就绪，出片不再另写；可就地微调，
-            # 也可以整条丢掉回到「AI 按主题现写」的默认路径。（追爆款已是独立
-            # 模块，主流程不再放它的入口，只留文案交接——PRD 4.2.1）
+
+            # 「AI 帮我写好」：按主题 + 口气现写文案，落进「文案已就绪」编辑区，
+            # 出片直接用它、也可以就地改两句（v3 原型第②步）。
+            if st.button(
+                tr("Wizard Script Draft Button"),
+                key="quick_script_draft_generate",
+                icon=":material/auto_awesome:",
+                type="primary",
+            ):
+                if not subject:
+                    st.warning(tr("Quick Create Empty"))
+                else:
+                    with st.spinner(tr("Wizard Script Draft Working")):
+                        draft = ""
+                        try:
+                            draft = str(
+                                llm.generate_script(
+                                    video_subject=subject,
+                                    language=str(
+                                        st.session_state.get("video_language") or ""
+                                    ),
+                                    video_script_prompt=_quick_tone_prompt(),
+                                    viral_reference=str(
+                                        st.session_state.get("viral_reference_input")
+                                        or ""
+                                    ).strip(),
+                                )
+                                or ""
+                            ).strip()
+                        except Exception as exc:  # noqa: BLE001 - 对用户说人话
+                            logger.warning("quick script draft failed: %s", exc)
+                        time.sleep(0.4)
+                    if draft:
+                        st.session_state[QUICK_PREFILL_SCRIPT_KEY] = draft
+                        st.session_state[QUICK_PREFILL_SCRIPT_EDITOR_KEY] = draft
+                        st.session_state["quick_script_origin"] = "ai"
+                        st.toast(
+                            tr("Wizard Script Draft Done"),
+                            icon=":material/auto_awesome:",
+                        )
+                        st.rerun(scope="app")
+                        return
+                    st.error(tr("Wizard Script Draft Failed"))
+
+            st.markdown(
+                f'<div class="inzir-quick-step-title">'
+                f'{tr("Wizard Subject Chips Title")}</div>',
+                unsafe_allow_html=True,
+            )
+            chip_cols = st.columns([1] * len(QUICK_SUBJECT_CHIPS))
+            for chip_col, (chip_key, chip_fallback) in zip(
+                chip_cols, QUICK_SUBJECT_CHIPS
+            ):
+                with chip_col:
+                    st.button(
+                        tr(chip_key) or chip_fallback,
+                        key=f"quick_subject_chip_{chip_key}",
+                        on_click=_set_quick_subject,
+                        args=(tr(chip_key) or chip_fallback,),
+                        use_container_width=True,
+                    )
+
+            st.markdown(
+                f'<div class="inzir-quick-step-title">'
+                f'{tr("Wizard Tone Title")}</div>',
+                unsafe_allow_html=True,
+            )
+            tone_cols = st.columns([1] * len(QUICK_TONE_PRESETS))
+            current_tone = str(st.session_state.get("quick_tone_preset") or "")
+            for tone_col, (tone_id, (tone_label_key, _fragment)) in zip(
+                tone_cols, QUICK_TONE_PRESETS.items()
+            ):
+                with tone_col:
+                    st.button(
+                        tr(tone_label_key),
+                        key=f"quick_tone_chip_{tone_id}",
+                        type="primary" if current_tone == tone_id else "secondary",
+                        on_click=_set_quick_tone_preset,
+                        args=(tone_id,),
+                        use_container_width=True,
+                    )
+            if current_tone == "custom":
+                st.text_input(
+                    tr("Wizard Tone Custom"),
+                    key="quick_tone_custom_text",
+                    placeholder=tr("Wizard Tone Custom Placeholder"),
+                    label_visibility="collapsed",
+                )
+
+            # 文案已就绪：一键追爆款带来的精修文案，或「AI 帮我写好」的草稿。
+            # 出片不再另写；可就地微调，也可以整条丢掉回到「AI 按主题现写」。
             prefill_script = _current_quick_prefill_script()
             if prefill_script:
                 with st.container(border=True):
-                    st.caption(tr("Trending Prefill Notice"))
+                    st.caption(
+                        tr("Wizard Script Draft Notice")
+                        if str(st.session_state.get("quick_script_origin") or "")
+                        == "ai"
+                        else tr("Trending Prefill Notice")
+                    )
                     st.text_area(
                         tr("Trending Draft Title"),
                         key=QUICK_PREFILL_SCRIPT_EDITOR_KEY,
@@ -9305,6 +9454,32 @@ def _render_quick_create_card():
                 f"</div>",
                 unsafe_allow_html=True,
             )
+
+            st.markdown(
+                f'<div class="inzir-quick-step-title">'
+                f'{tr("Wizard Versions Title")}</div>',
+                unsafe_allow_html=True,
+            )
+            current_versions = int(st.session_state.get("quick_video_count") or 1)
+            version_cols = st.columns([1, 2])
+            with version_cols[0]:
+                st.button(
+                    tr("Wizard Version One"),
+                    key="quick_version_1",
+                    type="primary" if current_versions == 1 else "secondary",
+                    on_click=_set_quick_video_count,
+                    args=(1,),
+                    use_container_width=True,
+                )
+            with version_cols[1]:
+                st.button(
+                    tr("Wizard Version Three"),
+                    key="quick_version_3",
+                    type="primary" if current_versions == 3 else "secondary",
+                    on_click=_set_quick_video_count,
+                    args=(3,),
+                    use_container_width=True,
+                )
 
             # 第四步的按钮：一键剪辑（AI 补充一切）为主按钮；精细剪辑进入手动
             # 微调（选了模板时细节选项自动收起）；「换一批」重算自动决策。

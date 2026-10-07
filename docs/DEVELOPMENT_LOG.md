@@ -11,6 +11,59 @@
 
 - （暂无；完整批次记录从下面开始）
 
+## 2026-10-07（第四十六批）：向导补齐——AI 帮我写好 + 主题/口气预设进提示词 + 版本数
+
+**需求依据**：第四十五批遗留的 v3 第②④步补齐。硬规矩（PRD 3.1 / 产品原则）：
+面向商家的表单不许出裸填空题——抽象字段给预设选项 + 示例占位，且**预设值必须
+真正进提示词**（选「实在老板」就该生成直来直去报实价的文案）。
+
+**修改的主要模块**：
+
+1. `webui/Main.py`：
+   - 第②步新增「✦ AI 帮我写好」：按主题 + 口气现写文案（`llm.generate_script`，
+     附带追爆款参照），落进「文案已就绪」编辑区（复用 `quick_prefill_script`
+     交接链路），`quick_script_origin=ai` 区分文案来源提示；带 spinner 加载
+     反馈与失败文案（说人话，不抛栈）；
+   - 常用主题胶囊 6 个（门店活动 / 新品上架 / 案例展示 / 价格报价 / 知识科普 /
+     节日促销）：点一下回填主题框（回调写控件键）；
+   - 口气预设 5 项（实在老板 / 贴心顾问 / 专业老师 / 热心邻居 / 自定义）：
+     `QUICK_TONE_PRESETS` 映射「标签 + 语气片段」，`_quick_tone_prompt()` 在
+     「AI 帮我写好」与提交生成两条链路都把片段拼进提示词；
+   - 第④步新增「想做几个版本？」（1 / 3 个版本）：`quick_video_count` 落
+     `params.video_count`（管线原生支持多版本、批量失败隔离已有）。
+2. i18n（zh/en + 英文回退白名单）：22 个新键（`Wizard Script Draft *`、
+   `Wizard Subject Chip *`、`Wizard Tone *`、`Wizard Version *`）。
+3. 测试：`test_webui_task.py` 新增
+   `test_submit_quick_generation_tone_goes_into_prompt_and_versions_apply`
+   （真函数 + 从 Main 真实抽取常量表：断言「语气要求/实价」进
+   `video_script_prompt`、`video_count==3`，且未选口气时不加戏）；AST 抽取
+   命名空间补 `_quick_tone_prompt` 与新常量/回调；`test_quick_create_intelligence.py`
+   同步。
+
+**用户可见结果**：第②步不再是裸填空——主题有 6 个常用胶囊一键填、口气有 5 个
+预设（标签带一句话说明）、点「AI 帮我写好」几秒出稿且就地可改；第④步可选
+1 个或 3 个版本出片。
+
+**验证**：
+
+- 全量回归：`test/` **1611 passed / 17 skipped / 17317 subtests**（845 秒，
+  机器高负载时段）；唯一失败 `test_trending_page::test_submit_quick_generation_
+  uses_prefill_script` 为 AST 抽取命名空间缺 `_quick_tone_prompt` 桩（同
+  `test_webui_task` 的两处），补齐后该文件 **37 passed** 复核全绿；改动文件
+  ruff 全清；`git diff --check` 干净。
+- 真机实测（dev 8502 + 预览窗格真实点击）：主题胶囊点「门店活动」→ 主题框
+  回填「门店活动」；点「✦ AI 帮我写好」→ spinner「正在写文案，马上好…」→
+  真实 LLM 出稿 → 「AI 已按你的主题写好这段文案…」就地编辑块出现（来源
+  提示与追爆款交接区分正确）；口气/主题胶囊与版本按钮渲染零异常。
+- 实测确认一个已知现象：`load_locales` 是 lru_cache，i18n 新键必须重启
+  进程才生效（重启后裸键全部解析为中文）。
+
+**已知限制及下一步**：第二批余项——我的作品 / 我的素材 / 我的店铺 / 音色
+选择按 v3 改版、设置页与任务 UI 迁出 Main.py；然后整树同步打包 App
+（含 `webui/components/`）由产品负责人真机验收。
+
+**文档同步**：实施计划「做视频向导改造与 WebUI 组件化专项」补勾。
+
 ## 2026-10-07（第四十五批）：做视频四步向导（原型 v3）——素材弹窗回显 + 模式后置 + WebUI 组件化第一刀
 
 **需求依据**：产品负责人对桌面 UI 的整改要求（原型 `docs/design/desktop-prototype-v3.html`，

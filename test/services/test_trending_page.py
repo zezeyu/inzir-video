@@ -326,6 +326,8 @@ def test_submit_quick_generation_uses_prefill_script():
             "app.models.schema", fromlist=["MaterialInfo"]
         ).MaterialInfo,
         "_selected_merchant_profile": lambda: None,
+        # 口气预设（v3 第②步）：此测试不关心语气，给空片段。
+        "_quick_tone_prompt": lambda: "",
         "_selected_creation_asset_paths": lambda: [],
         "_available_creation_assets": lambda: [],
         "_collect_generation_blockers": (

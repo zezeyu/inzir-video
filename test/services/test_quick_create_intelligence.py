@@ -587,6 +587,14 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
         "_quick_wizard_step": None,
         "_quick_wizard_summary_items": None,
         "_quick_wizard_footer": None,
+        # 第②④步（v3 补齐）：主题/口气胶囊与版本数的常量与回调。
+        "time": __import__("time"),
+        "QUICK_SUBJECT_CHIPS": _webui_module_constant("QUICK_SUBJECT_CHIPS"),
+        "QUICK_TONE_PRESETS": _webui_module_constant("QUICK_TONE_PRESETS"),
+        "_set_quick_subject": MagicMock(),
+        "_set_quick_tone_preset": MagicMock(),
+        "_set_quick_video_count": MagicMock(),
+        "_quick_tone_prompt": lambda: "",
         # 「开始制作」忙碌态：无任务在跑（按钮恢复常态）。
         "_processing_generation_task_id": lambda: None,
         # 追爆款文案交接：无预填时保持原行为（预填路径由 AppTest 覆盖）。
@@ -651,6 +659,14 @@ def _card_namespace(session, current_task_renderer):
         "_quick_wizard_step": None,
         "_quick_wizard_summary_items": None,
         "_quick_wizard_footer": None,
+        # 第②④步（v3 补齐）：主题/口气胶囊与版本数的常量与回调。
+        "time": __import__("time"),
+        "QUICK_SUBJECT_CHIPS": _webui_module_constant("QUICK_SUBJECT_CHIPS"),
+        "QUICK_TONE_PRESETS": _webui_module_constant("QUICK_TONE_PRESETS"),
+        "_set_quick_subject": MagicMock(),
+        "_set_quick_tone_preset": MagicMock(),
+        "_set_quick_video_count": MagicMock(),
+        "_quick_tone_prompt": lambda: "",
         # 「开始制作」忙碌态：无任务在跑（按钮恢复常态）。
         "_processing_generation_task_id": lambda: None,
         # 追爆款文案交接：无预填时保持原行为（预填路径由 AppTest 覆盖）。

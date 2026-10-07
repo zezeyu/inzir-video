@@ -908,6 +908,7 @@ def test_submit_quick_generation_applies_compliance_and_overrides():
         ),
         "_available_creation_assets": lambda: [],
     }
+    namespace.setdefault("_quick_tone_prompt", lambda: "")
     _exec_webui_function("_submit_quick_generation", namespace)
 
     decision = {
@@ -1025,6 +1026,74 @@ def test_collect_generation_blockers_catches_unconfigured_voxcpm():
         )
 
 
+def test_submit_quick_generation_tone_goes_into_prompt_and_versions_apply():
+    """口气预设必须真正进提示词（选「实在老板」就报实价不绕弯），版本数按第④步选择。"""
+    fake_st = MagicMock()
+    fake_st.session_state = {
+        "quick_tone_preset": "boss",
+        "quick_video_count": 3,
+    }
+
+    captured = {}
+
+    def fake_submit_generation(*, task_id, params, capture_logs=True):
+        captured["params"] = params
+
+    namespace = {
+        "st": fake_st,
+        "tr": lambda key: key,
+        "utils": utils,
+        "logger": MagicMock(),
+        "config": SimpleNamespace(ui={}, project_name="t", config_file="t"),
+        "uuid4": lambda: "fixed-uuid",
+        "VideoParams": VideoParams,
+        "MaterialInfo": MaterialInfo,
+        "packaging_templates": packaging_templates,
+        "output_templates": output_templates,
+        "script_compliance": script_compliance,
+        "video_aspect_hint": None,
+        "_collect_generation_blockers": lambda *a, **k: [],
+        "_add_active_generation_task": lambda *a, **k: None,
+        "_remove_active_generation_task": lambda *a, **k: None,
+        "_selected_merchant_profile": lambda: None,
+        "_degrade_quick_local_source": lambda *a, **k: "",
+        "localized_widget_key": lambda key: key,
+        "webui_task": SimpleNamespace(submit_generation=fake_submit_generation),
+        "_available_creation_assets": lambda: [],
+        # 真函数 + 真常量：断言「预设值进提示词」必须走真实映射。
+    }
+    tree = ast.parse(WEBUI_MAIN.read_text(encoding="utf-8"))
+    namespace["QUICK_TONE_PRESETS"] = next(
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(getattr(target, "id", "") == "QUICK_TONE_PRESETS" for target in node.targets)
+    )
+    _exec_webui_function("_quick_tone_prompt", namespace)
+    _exec_webui_function("_submit_quick_generation", namespace)
+
+    decision = {
+        "video_aspect": "9:16",
+        "voice_name": "zh-CN-XiaoxiaoNeural-Female",
+        "video_source": "pexels",
+        "packaging_template": "auto",
+        "creation_style": "professional",
+        "industry_template": "general",
+    }
+    namespace["_submit_quick_generation"]("工地巡检", decision, script="文案")
+
+    params = captured["params"]
+    assert params.video_count == 3
+    assert "语气要求" in params.video_script_prompt
+    assert "实价" in params.video_script_prompt
+
+    # 没选口气就不加戏。
+    fake_st.session_state = {}
+    namespace["_submit_quick_generation"]("工地巡检", decision, script="文案")
+    assert captured["params"].video_script_prompt == ""
+    assert captured["params"].video_count == 1
+
+
 def test_submit_quick_generation_passes_viral_reference():
     """一键追爆款：粘贴框内容必须完整透传到任务参数。"""
     fake_st = MagicMock()
@@ -1057,6 +1126,7 @@ def test_submit_quick_generation_passes_viral_reference():
         "webui_task": SimpleNamespace(submit_generation=fake_submit_generation),
         "_available_creation_assets": lambda: [],
     }
+    namespace.setdefault("_quick_tone_prompt", lambda: "")
     _exec_webui_function("_submit_quick_generation", namespace)
 
     decision = {
