@@ -747,7 +747,7 @@
     "Home Greeting Evening": "Good evening! What shall we make today?",
     "Home Hero Sub": "Tell me about your shop and what you want to say — I'll handle the rest.",
     "Home Quick Create": "Make a new video",
-    "Home Quick Create Hint": "Two simple steps, just follow the prompts",
+    "Home Quick Create Hint": "Four steps, one decision at a time",
     "Home Quick Works": "See what's done",
     "Home Quick Works Hint": "All your finished videos live here",
     "Home Quick Shops": "Complete your shop profile",
@@ -1124,6 +1124,23 @@
     "Wizard Tone Custom Placeholder": "e.g. chatty, with a bit of local flavor",
     "Wizard Versions Title": "How many versions?",
     "Wizard Version One": "1 version",
-    "Wizard Version Three": "3 versions (pick your favorite)"
+    "Wizard Version Three": "3 versions (pick your favorite)",
+    "Materials Drag Hint": "Drag & drop works too",
+    "Wizard Materials Header": "Pick from your library (selected {selected} / {total})",
+    "Wizard Materials Empty Header": "Pick from your library (empty for now — add some clips)",
+    "Wizard Upload From Computer": "Upload from computer",
+    "Wizard Row Materials": "Footage",
+    "Wizard Row Subject": "Topic",
+    "Wizard Row Packaging": "Look",
+    "Wizard Row Voice": "Voice",
+    "Wizard Row Duration": "Est. length",
+    "Wizard Duration Rough": "About {seconds}s",
+    "Wizard Manual Packaging": "Skip the template — I'll set it up",
+    "Wizard Export Footer Hint": "It keeps running in the background — we'll tell you when it's done.",
+    "Home Quick Trending": "Make one like a hit",
+    "Home Quick Trending Hint": "Pick a hit from your niche — AI swaps in your content",
+    "Sidebar Group Create": "CREATE",
+    "Sidebar Group Assets": "ASSETS",
+    "Sidebar Group Prefs": "PREFERENCES"
   }
 }

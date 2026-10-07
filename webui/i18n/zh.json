@@ -433,7 +433,7 @@
     "Home Greeting Afternoon": "下午好，今天想做点什么？",
     "Home Greeting Evening": "晚上好，今天想做点什么？",
     "Home Quick Create": "做一条新视频",
-    "Home Quick Create Hint": "两步就好，全程跟着提示走",
+    "Home Quick Create Hint": "四步就好，全程跟着提示走",
     "Home Quick Works": "看看做到哪了",
     "Home Quick Works Hint": "做好的视频都在这里",
     "Home Quick Shops": "完善店铺资料",
@@ -1125,6 +1125,23 @@
     "Wizard Tone Custom Placeholder": "例：像老板娘唠嗑，带点本地话味道",
     "Wizard Versions Title": "想做几个版本？",
     "Wizard Version One": "1 个版本",
-    "Wizard Version Three": "3 个版本（不同风格，挑一条）"
+    "Wizard Version Three": "3 个版本（不同风格，挑一条）",
+    "Materials Drag Hint": "拖进来也行",
+    "Wizard Materials Header": "从素材库挑（已选 {selected} / {total}）",
+    "Wizard Materials Empty Header": "从素材库挑（素材库还是空的，先加几条）",
+    "Wizard Upload From Computer": "从电脑上传",
+    "Wizard Row Materials": "画面",
+    "Wizard Row Subject": "主题",
+    "Wizard Row Packaging": "包装",
+    "Wizard Row Voice": "声音",
+    "Wizard Row Duration": "预计时长",
+    "Wizard Duration Rough": "大约 {seconds} 秒",
+    "Wizard Manual Packaging": "不套模板，我自己配",
+    "Wizard Export Footer Hint": "制作过程可以放后台，做好了会提醒你。",
+    "Home Quick Trending": "照着爆款做一条",
+    "Home Quick Trending Hint": "挑条同行爆款，AI 换成你的内容",
+    "Sidebar Group Create": "创 作",
+    "Sidebar Group Assets": "资 产",
+    "Sidebar Group Prefs": "偏 好"
   }
 }

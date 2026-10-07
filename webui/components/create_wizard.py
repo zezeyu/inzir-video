@@ -34,25 +34,32 @@ _SOURCE_OPTIONS = (
 
 
 def step_bar(st, labels: Sequence[str], current: int) -> None:
-    """步骤条：序号圆点 + 名称；当前步高亮，走过的步弱化着色。"""
+    """步骤条（v3 原型视觉）：序号圆点在上、名称在下、连接线相连。
+
+    当前步 = 蓝色实心圆 + 高亮文字；走过的步 = 绿色对勾 + 弱化文字；
+    未到的步 = 灰圈灰字。点步骤条不做跳转（步进由卡内按钮负责）。
+    """
     total = len(labels)
     cells = []
     for index in range(1, total + 1):
         if index == current:
-            state = "is-active"
+            state = "now"
         elif index < current:
-            state = "is-done"
+            state = "done"
         else:
             state = ""
         label = labels[index - 1] if index - 1 < len(labels) else ""
+        badge = "✓" if index < current else str(index)
+        connector = '<span class="inzir-wiz-conn"></span>' if index > 1 else ""
         cells.append(
-            f'<div class="inzir-step {state}">'
-            f'<span class="inzir-step-num">{index}</span>'
-            f'<span class="inzir-step-label">{label}</span>'
+            f"{connector}"
+            f'<div class="inzir-wiz-step {state}">'
+            f'<span class="inzir-wiz-step-num">{badge}</span>'
+            f'<span class="inzir-wiz-step-lbl">{label}</span>'
             f"</div>"
         )
     st.markdown(
-        f'<div class="inzir-stepbar">{"".join(cells)}</div>',
+        f'<div class="inzir-wiz-steps">{"".join(cells)}</div>',
         unsafe_allow_html=True,
     )
 
@@ -102,6 +109,8 @@ def source_choice(
     for column, (value, title_key, hint_key) in zip(columns, _SOURCE_OPTIONS):
         selected = current == value
         state_class = "inzir-wiz-source-on" if selected else "inzir-wiz-source-off"
+        # 选中态画在卡内（稳定容器键——键名随状态变会让元素在两次 run 间漂移，
+        # 引发僵尸控件键崩溃）：整卡蓝框 + 底色 + 实心圆点，反馈一眼可见（v3）。
         radio = (
             '<span class="inzir-wiz-radio inzir-wiz-radio-on"></span>'
             if selected

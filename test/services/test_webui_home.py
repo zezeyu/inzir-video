@@ -45,7 +45,7 @@ def test_home_page_renders_by_default_and_navigation_works(monkeypatch, tmp_path
         assert "告诉我你的店铺" in markdown_text
         _widget_by_key(app.button, "home_start_button")
         _widget_by_key(app.button, "home_open_works_button")
-        _widget_by_key(app.button, "home_open_shops_button")
+        _widget_by_key(app.button, "home_open_trending_button")
 
         # 首页点击「做一条新视频」进入创建页。
         _widget_by_key(app.button, "home_start_button").click().run()

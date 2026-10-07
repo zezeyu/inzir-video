@@ -7936,8 +7936,9 @@ def _render_quick_packaging_picker() -> None:
             with st.container(border=True, key=f"quick_packaging_card_{template_id}"):
                 selected = template_id == current
                 state_class = "inzir-tpl-on" if selected else ""
+                tpl_check = '<span class="inzir-mat-check on">✓</span>' if selected else ""
                 st.markdown(
-                    f'<div class="inzir-tpl-wrap {state_class}">{preview}</div>',
+                    f'<div class="inzir-tpl-wrap {state_class}">{preview}{tpl_check}</div>',
                     unsafe_allow_html=True,
                 )
                 # 点整卡即选中（v3 原型）：透明覆盖按钮盖在预览上，选中态由
@@ -8915,6 +8916,24 @@ def _import_material_picker_upload(library, uploaded_files) -> int:
     return imported
 
 
+def _ensure_material_picker_filter_state() -> None:
+    """类型筛选单选的状态兜底（每轮无条件保证键存在且取值合法）。
+
+    该单选只在选材弹窗打开时才渲染；AppTest 的元素树会把上一轮的残留节点
+    留在树里，一旦状态键缺失，``get_widget_states`` 就 KeyError 打崩整轮
+    （实测踩坑）。这里在弹窗挂载前播种/归一化状态：既是控件初值，也让残留
+    节点能安全解析；语言切换后旧值不合法时自动回默认。
+    """
+    options = {
+        tr("All Material Types"),
+        tr("Video Materials"),
+        tr("Image Materials"),
+    }
+    value = st.session_state.get("material_picker_filter")
+    if value not in options:
+        st.session_state["material_picker_filter"] = tr("All Material Types")
+
+
 @st.dialog(tr("Material Picker Title"), width="large", on_dismiss=_dismiss_material_picker)
 def _render_material_picker_dialog():
     """选材弹窗：上传入库 + 类型筛选 + 封面卡片多选草稿 + 确定/取消。
@@ -8968,15 +8987,18 @@ def _render_material_picker_dialog():
         )
         # 吸顶操作条：筛选 + 已选计数 + 清空/取消/确定。素材多时网格很长，
         # 滚动中操作条吸附在弹窗顶部，随时可以确定或取消（样式见 styles.css）。
+        # 筛选单选的「选项值就是显示串」：带 format_func 的控件在 AppTest 的
+        # 状态回放里会 KeyError 打崩整轮脚本（已实测），显示→内部值事后映射。
+        filter_display_to_id = {label: kind for kind, label in filter_labels.items()}
         with st.container(key="material_picker_topbar"):
-            pick_filter = st.radio(
+            pick_filter_label = st.radio(
                 tr("Material Type"),
-                options=list(filter_labels),
-                format_func=filter_labels.get,
+                options=list(filter_labels.values()),
                 key="material_picker_filter",
                 horizontal=True,
                 label_visibility="collapsed",
             )
+            pick_filter = filter_display_to_id.get(pick_filter_label, "all")
             filtered_assets = [
                 asset
                 for asset in indexed_assets
@@ -9049,12 +9071,38 @@ except ImportError:  # pragma: no cover - 取决于启动方式
     from components import create_wizard, material_echo
 
 
-def _render_quick_material_step() -> None:
-    """四步向导第①步「用什么画面」：素材来源二选一 + 已选回显。
+def _quick_material_cover_html(asset, selected: bool) -> str:
+    """原型形态素材卡封面（v3）：真实画面 + 类型角标 + 选中对勾角标。"""
+    kind_word = tr("Scope Video") if asset.kind == "video" else tr("Scope Image")
+    has_picture = bool(asset.is_available)
+    cover = _media_cover_html(
+        color_index=_cover_color_index(asset.id),
+        image_data_uri=_media_cover_data_uri(asset.file_path, asset.id, grid=True)
+        if has_picture
+        else "",
+        word=kind_word,
+        chip="",
+        play_overlay=asset.kind == "video" and has_picture,
+    )
+    check = (
+        '<span class="inzir-mat-check on">✓</span>'
+        if selected
+        else '<span class="inzir-mat-check"></span>'
+    )
+    wrap_state = " sel" if selected else ""
+    return (
+        f'<div class="inzir-mat-wrap{wrap_state}">{cover}{check}'
+        f'<span class="inzir-mat-chip">{kind_word}</span></div>'
+    )
 
-    「用我的素材」时第一格就是「添加素材」入口（点开选材弹窗，复用既有
-    弹窗与逻辑，选定后回显刷新）；「AI 自动配画面」时生成忽略已选素材，
-    用户的挑选保留不清空，随时可切回。
+
+def _render_quick_material_step() -> None:
+    """四步向导第①步「用什么画面」（v3 原型形态）：来源二选一 + 可点选素材网格。
+
+    网格第一格是「添加素材」入口（点开选材弹窗，复用既有弹窗与逻辑，选定后
+    回显刷新）；点素材卡即选中 / 取消，选中态整卡蓝框 + 对勾角标——选中必须
+    有明显反馈。主页面最多显示 10 张，超出进弹窗管理。「AI 自动配画面」时
+    生成忽略已选素材，挑选保留不清空，随时可切回。
     """
     pickup = str(
         st.session_state.get("quick_material_pickup") or create_wizard.SOURCE_MINE
@@ -9070,14 +9118,25 @@ def _render_quick_material_step() -> None:
         if pickup == create_wizard.SOURCE_AI:
             st.caption(tr("Wizard Source AI Caption"))
             return
-        selected_count = len(st.session_state.get("selected_local_asset_ids") or [])
-        head_cols = st.columns([4, 1.4])
+        library = list(_available_creation_assets())
+        known_ids = {asset.id for asset in library}
+        selected_ids = [
+            asset_id
+            for asset_id in st.session_state.get("selected_local_asset_ids", [])
+            if asset_id in known_ids
+        ]
+        st.session_state["selected_local_asset_ids"] = selected_ids
+        head_cols = st.columns([4, 1.2, 1.2])
         with head_cols[0]:
+            header_text = (
+                tr("Wizard Materials Header").format(
+                    selected=len(selected_ids), total=len(library)
+                )
+                if library
+                else tr("Wizard Materials Empty Header")
+            )
             st.markdown(
-                f'<div class="inzir-quick-step-title">'
-                f'{tr("Quick Material Step Title")}'
-                f'<span class="inzir-quick-step-hint">'
-                f'{tr("Quick Material Step Help")}</span></div>',
+                f'<div class="inzir-quick-step-title">{header_text}</div>',
                 unsafe_allow_html=True,
             )
         with head_cols[1]:
@@ -9089,10 +9148,25 @@ def _render_quick_material_step() -> None:
                 use_container_width=True,
                 on_click=_open_material_picker,
             )
-        if selected_count:
-            st.caption(tr("Selected Materials Count").format(count=selected_count))
+        with head_cols[2]:
+            st.button(
+                tr("Wizard Upload From Computer"),
+                key="quick_material_upload_open",
+                icon=":material/upload:",
+                use_container_width=True,
+                on_click=_open_material_picker,
+            )
         with st.spinner(tr("Materials Preparing")):
-            _render_selected_materials_echo(add_tile=True)
+            material_echo.render_pick_grid(
+                st,
+                tr,
+                assets=library,
+                selected_ids=selected_ids,
+                on_toggle=_toggle_local_asset_selection,
+                on_add=_open_material_picker,
+                cover_html=_quick_material_cover_html,
+                total=len(library),
+            )
 
 
 def _render_quick_material_picker_if_open() -> None:
@@ -9394,6 +9468,24 @@ def _render_quick_create_card():
             )
             # 想自己挑画面包装的用户在这里换；默认「智能推荐」= 交给内容自动匹配。
             _render_quick_packaging_picker()
+            link_cols = st.columns([1, 1])
+            with link_cols[0]:
+                st.button(
+                    tr("Quick Create Refresh Decision"),
+                    key="quick_create_refresh_button",
+                    use_container_width=True,
+                    help=tr("Quick Create Refresh Hint"),
+                    on_click=_reroll_quick_decision,
+                )
+            with link_cols[1]:
+                st.button(
+                    tr("Wizard Manual Packaging"),
+                    key="quick_packaging_manual_button",
+                    use_container_width=True,
+                    help=tr("Quick Create Adjust Hint"),
+                    on_click=_switch_quick_card_to_fine_mode,
+                    args=(subject,),
+                )
             _quick_wizard_footer(3)
 
         # ---- 第④步 · 确认出片：AI 自动补齐的部分在这里公示，可一键可精细 ----
@@ -9401,57 +9493,54 @@ def _render_quick_create_card():
             create_wizard.question(
                 st, tr("Wizard Export Question"), tr("Wizard Export Hint")
             )
-            industry_label = tr(
-                _QUICK_CREATE_INDUSTRY_LABELS.get(
-                    decision["industry_template"], "Industry General"
-                )
+            # 汇总行（v3 原型）：AI 会用到的全部内容一眼看全，想改哪项回步骤改。
+            pickup = str(
+                st.session_state.get("quick_material_pickup")
+                or create_wizard.SOURCE_MINE
             )
-            style_label = tr(
-                _QUICK_CREATE_STYLE_LABELS.get(
-                    decision["creation_style"], "Style Professional"
+            if pickup == create_wizard.SOURCE_AI:
+                materials_value = tr("Wizard Summary Materials Auto")
+            else:
+                picked = len(st.session_state.get("selected_local_asset_ids") or [])
+                materials_value = (
+                    tr("Wizard Summary Materials Count").format(count=picked)
+                    if picked
+                    else tr("Wizard Summary Materials None")
                 )
-            )
-            voice_label = _friendly_voice_label(decision["voice_name"])
-            # 包装排在最前：它决定成片的整体观感，也是「换一批」真正会换的东西。
+            subject_text = str(
+                st.session_state.get("quick_create_subject") or ""
+            ).strip()
+            if not subject_text:
+                prefill_text = _current_quick_prefill_script()
+                subject_text = (prefill_text[:14] + "…") if prefill_text else "—"
             packaging_preset = packaging_templates.get_packaging_template(
                 decision.get("packaging_template")
             )
-            packaging_label = (
+            packaging_value = (
                 f"{packaging_preset.icon} "
                 f"{tr(decision.get('packaging_name_key') or packaging_preset.name_key)}"
             )
-            # 素材状态已在第一步区块公示，决策行不再重复；其余自动决策照旧公示。
-            decision_tags = [
-                f'<span class="inzir-quick-tag inzir-quick-tag-packaging">'
-                f"{packaging_label}</span>",
-                f'<span class="inzir-quick-tag">{industry_label}</span>',
-                f'<span class="inzir-quick-tag">{style_label}</span>',
-                f'<span class="inzir-quick-tag">{voice_label}</span>',
+            voice_value = _friendly_voice_label(decision["voice_name"])
+            script_len = len(_current_quick_prefill_script() or subject_text)
+            seconds = max(15, min(60, int(script_len / 4.5 / 5) * 5 or 30))
+            summary_rows = [
+                (tr("Wizard Row Materials"), materials_value),
+                (tr("Wizard Row Subject"), subject_text),
+                (tr("Wizard Row Packaging"), packaging_value),
+                (tr("Wizard Row Voice"), voice_value),
+                (
+                    tr("Wizard Row Duration"),
+                    tr("Wizard Duration Rough").format(seconds=seconds),
+                ),
             ]
-            if decision.get("aspect_hint"):
-                aspect_text = tr(
-                    "Aspect Landscape Short"
-                    if decision["aspect_hint"] == "landscape"
-                    else "Aspect Portrait Short"
-                )
-                platform_hint = str(decision.get("platform_hint") or "")
-                if platform_hint in quick_publish.PUBLISH_PLATFORMS:
-                    aspect_text = (
-                        tr(quick_publish.PUBLISH_PLATFORMS[platform_hint]["name_key"])
-                        + " · "
-                        + aspect_text
-                    )
-                decision_tags.append(
-                    f'<span class="inzir-quick-tag">{aspect_text}</span>'
-                )
-            # 决策行必须拼成一整行输出：多行缩进的 HTML 一旦出现空行，会被
-            # Markdown 判成代码块，尾部的 </div> 就会当作文本显示在页面上。
+            rows_html = "".join(
+                f'<div class="inzir-wiz-row">'
+                f'<span class="inzir-wiz-row-k">{row_label}</span>'
+                f'<span class="inzir-wiz-row-v">{row_value}</span></div>'
+                for row_label, row_value in summary_rows
+            )
             st.markdown(
-                f'<div class="inzir-quick-decision">'
-                f'<span class="inzir-quick-decision-label">'
-                f'{tr("Quick Create Auto Using")}</span>'
-                f'{"".join(decision_tags)}'
-                f"</div>",
+                f'<div class="inzir-wiz-rows">{rows_html}</div>',
                 unsafe_allow_html=True,
             )
 
@@ -9481,46 +9570,35 @@ def _render_quick_create_card():
                     use_container_width=True,
                 )
 
-            # 第四步的按钮：一键剪辑（AI 补充一切）为主按钮；精细剪辑进入手动
-            # 微调（选了模板时细节选项自动收起）；「换一批」重算自动决策。
+            # 出片按钮（v3 原型）：一键剪辑大按钮为主，精细剪辑为次入口。
             # 已有任务在排队/生成中时禁用「开始制作」：重复提交不会取消旧任务，
             # 只会把界面切到 0% 的新任务、把进行中的进度挤出展示（后台运行场景
             # 用户感知为"任务丢失"）。禁用状态每次 rerun 重算，任务结束后自动恢复。
             busy_task_id = _processing_generation_task_id()
-            action_cols = st.columns([3, 1.2, 1])
-            with action_cols[0]:
-                generate_clicked = st.button(
-                    tr("Generate Button In Progress")
-                    if busy_task_id
-                    else tr("Quick Create Generate"),
-                    key="quick_create_generate_button",
-                    type="primary",
-                    use_container_width=True,
-                    icon=":material/auto_awesome:",
-                    help=tr("Generate Busy Hint")
-                    if busy_task_id
-                    else tr("Quick Create Generate Hint"),
-                    disabled=bool(busy_task_id),
-                )
-                if busy_task_id:
-                    st.caption(tr("Generate Busy Hint"))
-            with action_cols[1]:
-                st.button(
-                    tr("Quick Create Fine Mode"),
-                    key="quick_create_adjust_button",
-                    use_container_width=True,
-                    help=tr("Quick Create Adjust Hint"),
-                    on_click=_switch_quick_card_to_fine_mode,
-                    args=(subject,),
-                )
-            with action_cols[2]:
-                st.button(
-                    tr("Quick Create Refresh Decision"),
-                    key="quick_create_refresh_button",
-                    use_container_width=True,
-                    help=tr("Quick Create Refresh Hint"),
-                    on_click=_reroll_quick_decision,
-                )
+            generate_clicked = st.button(
+                tr("Generate Button In Progress")
+                if busy_task_id
+                else tr("Quick Create Generate"),
+                key="quick_create_generate_button",
+                type="primary",
+                use_container_width=True,
+                icon=":material/auto_awesome:",
+                help=tr("Generate Busy Hint")
+                if busy_task_id
+                else tr("Quick Create Generate Hint"),
+                disabled=bool(busy_task_id),
+            )
+            if busy_task_id:
+                st.caption(tr("Generate Busy Hint"))
+            st.button(
+                tr("Quick Create Fine Mode"),
+                key="quick_create_adjust_button",
+                use_container_width=True,
+                help=tr("Quick Create Adjust Hint"),
+                on_click=_switch_quick_card_to_fine_mode,
+                args=(subject,),
+            )
+            st.caption(tr("Wizard Export Footer Hint"))
 
             if generate_clicked:
                 if busy_task_id:
@@ -13936,6 +14014,10 @@ def _render_sidebar_nav():
         st.caption(tr("Sidebar Tagline"))
         st.write("")
 
+        st.markdown(
+            f'<div class="inzir-nav-group">{tr("Sidebar Group Create")}</div>',
+            unsafe_allow_html=True,
+        )
         st.button(
             tr("Nav Home"),
             key="nav_home_button",
@@ -13963,6 +14045,10 @@ def _render_sidebar_nav():
             on_click=_goto_page,
             args=("trending",),
         )
+        st.markdown(
+            f'<div class="inzir-nav-group">{tr("Sidebar Group Assets")}</div>',
+            unsafe_allow_html=True,
+        )
         st.button(
             tr("Works Library"),
             key="open_works_library_button",
@@ -13987,6 +14073,10 @@ def _render_sidebar_nav():
             use_container_width=True,
             on_click=_goto_page,
             args=("shops",),
+        )
+        st.markdown(
+            f'<div class="inzir-nav-group">{tr("Sidebar Group Prefs")}</div>',
+            unsafe_allow_html=True,
         )
         st.button(
             tr("Nav Voices"),
@@ -14295,6 +14385,16 @@ def _render_home_page():
         st.caption(tr("Home Quick Create Hint"))
     with quick_cols[1]:
         st.button(
+            tr("Home Quick Trending"),
+            key="home_open_trending_button",
+            type="secondary",
+            use_container_width=True,
+            on_click=_goto_page,
+            args=("trending",),
+        )
+        st.caption(tr("Home Quick Trending Hint"))
+    with quick_cols[2]:
+        st.button(
             tr("Home Quick Works"),
             key="home_open_works_button",
             type="secondary",
@@ -14302,16 +14402,6 @@ def _render_home_page():
             on_click=_open_works_library_dialog,
         )
         st.caption(tr("Home Quick Works Hint"))
-    with quick_cols[2]:
-        st.button(
-            tr("Home Quick Shops"),
-            key="home_open_shops_button",
-            type="secondary",
-            use_container_width=True,
-            on_click=_goto_page,
-            args=("shops",),
-        )
-        st.caption(tr("Home Quick Shops Hint"))
 
     st.subheader(tr("Home In Progress"))
     summaries = _collect_task_summaries()
@@ -14893,6 +14983,7 @@ def _render_application():
     # 引导浮层放在两个面板之外：面板会被 Tab 折叠，引导必须始终可见。
     render_onboarding_tour()
 
+    _ensure_material_picker_filter_state()
     # 选素材弹窗挂在两个模式面板之外（st.dialog 在容器内不渲染，见函数注释）。
     _render_quick_material_picker_if_open()
 

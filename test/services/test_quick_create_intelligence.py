@@ -614,7 +614,7 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
     for html in blocks:
         assert html.count("<div") == html.count("</div>"), html
         assert not _looks_like_markdown_codeblock(html), html
-    decision = next(html for html in blocks if "inzir-quick-decision" in html)
+    decision = next(html for html in blocks if "inzir-wiz-rows" in html)
     assert decision.count("<span") == decision.count("</span>")
 
 
