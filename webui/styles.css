@@ -2088,3 +2088,185 @@ div[class*="st-key-create_mode_tabs"]
         font-size: 0.9rem !important;
     }
 }
+
+
+/* ===== 四步向导（v3 原型）：分步卡 / 摘要条 / 素材来源二选一 ===== */
+div[class*="st-key-quick_wizard_step_card_"] {
+    background: #FFFFFF !important;
+    border: 1px solid #EDEFF5 !important;
+    border-radius: 20px !important;
+    box-shadow: 0 6px 24px rgba(35, 55, 110, .07) !important;
+    padding: 28px 32px !important;
+    margin-bottom: 18px !important;
+}
+div[class*="st-key-quick_wizard_step_card_"][class*="_hidden"] {
+    display: none !important;
+}
+.inzir-wiz-q {
+    font-size: 21px;
+    font-weight: 800;
+    color: #111827;
+    margin: 0 0 6px;
+}
+.inzir-wiz-hint {
+    font-size: 14px;
+    color: #4B5563;
+    margin: 0 0 18px;
+    line-height: 1.7;
+}
+.inzir-wiz-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 14px 0 18px;
+}
+.inzir-wiz-chip {
+    background: #EEF3FF;
+    color: #1D4ED8;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+/* 素材来源二选一：点整卡切换（透明覆盖按钮，同素材点选卡手法） */
+div[class*="st-key-wizard_source_mine"],
+div[class*="st-key-wizard_source_ai"] {
+    position: relative !important;
+}
+.inzir-wiz-source {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    border: 2px solid #E5E9F2;
+    border-radius: 16px;
+    padding: 18px 20px;
+    min-height: 92px;
+}
+.inzir-wiz-source-on {
+    border-color: #2563EB !important;
+    background: #EEF3FF;
+    box-shadow: 0 8px 22px rgba(37, 99, 235, .14);
+}
+.inzir-wiz-radio {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid #C9D2E3;
+    flex: none;
+    margin-top: 2px;
+    background: #fff;
+}
+.inzir-wiz-radio-on {
+    border: 6px solid #2563EB;
+}
+.inzir-wiz-source-title {
+    font-size: 15.5px;
+    font-weight: 800;
+    color: #111827;
+}
+.inzir-wiz-source-hint {
+    font-size: 13px;
+    color: #4B5563;
+    margin-top: 5px;
+    line-height: 1.6;
+}
+div[class*="st-key-wizard_source_hit_"] {
+    position: absolute !important;
+    top: 12px !important;
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    height: 96px;
+    z-index: 6;
+}
+div[class*="st-key-wizard_source_hit_"] button {
+    width: 100% !important;
+    height: 96px;
+    min-height: 96px;
+    opacity: 0 !important;
+}
+div[class*="st-key-wizard_source_hit_"] button:hover {
+    opacity: .08 !important;
+}
+/* 素材回显首格：添加素材入口（v3：核心控件放视线焦点） */
+.inzir-echo-add {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 2.5px dashed #9DB8EA;
+    background: #EEF3FF;
+    border-radius: 14px;
+    min-height: 118px;
+    color: #2563EB;
+    font-weight: 800;
+}
+.inzir-echo-add-plus {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #2563EB;
+    color: #fff;
+    font-size: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 14px rgba(37, 99, 235, .35);
+}
+.inzir-echo-add-label {
+    font-size: 13px;
+}
+div[class*="st-key-material_echo_add_tile"] {
+    position: relative !important;
+}
+div[class*="st-key-material_echo_add_hit"] {
+    position: absolute !important;
+    top: 12px !important;
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    height: 118px;
+    z-index: 6;
+}
+div[class*="st-key-material_echo_add_hit"] button {
+    width: 100% !important;
+    height: 118px;
+    min-height: 118px;
+    opacity: 0 !important;
+}
+div[class*="st-key-material_echo_add_hit"] button:hover {
+    opacity: .08 !important;
+}
+
+
+/* 模板卡点选（v3）：点整卡即选中，选中态蓝框 + ✅ 标注 */
+div[class*="st-key-quick_packaging_card_"] {
+    position: relative !important;
+}
+.inzir-tpl-wrap {
+    border-radius: 14px;
+}
+.inzir-tpl-wrap.inzir-tpl-on {
+    outline: 3px solid #2563EB;
+    outline-offset: -1px;
+}
+div[class*="st-key-quick_packaging_hit_"] {
+    position: absolute !important;
+    top: 12px !important;
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    height: 150px;
+    z-index: 6;
+}
+div[class*="st-key-quick_packaging_hit_"] button {
+    width: 100% !important;
+    height: 150px;
+    min-height: 150px;
+    opacity: 0 !important;
+}
+div[class*="st-key-quick_packaging_hit_"] button:hover {
+    opacity: .08 !important;
+}

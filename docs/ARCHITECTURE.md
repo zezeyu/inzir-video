@@ -245,3 +245,37 @@ Provider 配置包含超时、重试、熔断、用量、成本与可用地区�
 3. 上游更新先进入集成分支，执行生成回归与许可证差异检查；
 4. 尽量通过适配层扩展，不在上游核心文件中散落商业逻辑；
 5. 每次升级记录上游 commit、数据库变化、Provider 变化和资源许可证变化。
+
+## 10. WebUI 分层架构与组件化（2026-10-07 立项）
+
+`webui/Main.py` 已膨胀到约 14.7k 行（634KB）：导航、页面、弹窗、设置、
+任务 UI 全部挤在一个模块里，改动互相牵连，AST 守护测试的锁面也越来越宽。
+目标结构（渐进迁移，每步跑全量验证门后落地）：
+
+    webui/
+      Main.py        # 装配层：配置加载、session 初始化、弹窗挂载、页面调度
+                     # （目标 ≤ 2000 行，不再放页面实现）
+      core/          # 基础设施：tr/i18n、runtime config 保存、session 注册、
+                     # flash、任务状态、媒体探测、封面 data-URI
+      components/    # 纯渲染组件：步骤条、素材回显卡、模板卡、声音条、
+                     # 进度层、弹窗壳（只吃参数与回调，不 import Main）
+      pages/         # 页面：home / create / trending / works / assets /
+                     # shop / voice / settings
+
+迁移硬约束（每条都踩过坑）：
+
+1. 组件与页面**禁止 import webui.Main**——Main.py 末尾的 ` _render_application()`
+   裸调用会让 import 变成递归执行；共享能力一律进 `core/`，由装配层与
+   组件共同 import。
+2. 守护测试经 `_exec_webui_function` 从 Main.py AST 抽函数执行
+   （`test_quick_create_intelligence.py`）；函数迁出 Main 时同步把测试的
+   抽取源指向新文件，锁行为不锁位置。
+3. i18n 键发现（`test_webui_i18n.py`）目前只扫 Main.py 的 `tr()` 字面量；
+   组件/页面模块里的 tr() 键要同步登记进键集断言（扫描面随迁移扩展）。
+4. `@st.dialog` 渲染位统一在 `_render_application` 顶部挂载、flag 驱动；
+   弹窗实现可迁 components/dialogs/，挂载点留装配层。
+5. 迁移顺序按「被引用最少 → 最多」：纯渲染组件 → 任务 UI → 页面 → 设置
+   （设置最重，最后动）。
+
+当前进度：第一批 = 做视频向导组件化（见实施计划「做视频向导改造与
+WebUI 组件化专项」）。

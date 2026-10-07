@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 from app.models.schema import VideoAspect
 from app.services import llm, output_templates, packaging_templates, quick_publish, style_inference
+from webui.components import create_wizard
 
 ROOT_DIR = Path(__file__).parent.parent.parent
 WEBUI_MAIN = ROOT_DIR / "webui" / "Main.py"
@@ -439,7 +440,7 @@ def test_current_packaging_template_normalizes_bad_state():
     assert namespace["_current_packaging_template"]() == "tech"
 
 
-def test_switch_quick_card_to_fine_mode_sets_subject_step_and_tab(monkeypatch):
+def test_switch_quick_card_to_fine_mode_sets_subject_step_and_mode(monkeypatch):
     session = _FakeSessionState()
     namespace = {
         "st": _fake_st(session),
@@ -457,7 +458,7 @@ def test_switch_quick_card_to_fine_mode_sets_subject_step_and_tab(monkeypatch):
 
     assert session["video_subject"] == "装修公司工地巡检"
     assert session["create_step"] == 1
-    assert session["create_mode_tabs_zh"] == "fine"
+    assert session["create_mode"] == "fine"
 
 
 def test_switch_quick_card_to_fine_mode_ignores_blank_subject():
@@ -474,7 +475,7 @@ def test_switch_quick_card_to_fine_mode_ignores_blank_subject():
     namespace["_switch_quick_card_to_fine_mode"]("   ")
 
     assert session["video_subject"] == "原有主题"
-    assert session["create_mode_tabs_zh"] == "fine"
+    assert session["create_mode"] == "fine"
 
 
 # ---------------------------------------------------------------------------
@@ -581,14 +582,23 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
         "_render_quick_packaging_picker": MagicMock(),
         # 四步流程第一步：选画面素材（面板交互另有 AppTest 用例覆盖）。
         "_render_quick_material_step": MagicMock(),
+        # 四步向导外壳（v3）：步骤条/摘要/分步卡走真实组件，HTML 平衡性照测。
+        "create_wizard": create_wizard,
+        "_quick_wizard_step": None,
+        "_quick_wizard_summary_items": None,
+        "_quick_wizard_footer": None,
         # 「开始制作」忙碌态：无任务在跑（按钮恢复常态）。
         "_processing_generation_task_id": lambda: None,
         # 追爆款文案交接：无预填时保持原行为（预填路径由 AppTest 覆盖）。
         "_current_quick_prefill_script": lambda: "",
-        # 「开始制作」忙碌态：无任务在跑（按钮恢复常态）。
-        "_processing_generation_task_id": lambda: None,
     }
-    _exec_webui_function("_render_quick_create_card", namespace)
+    for fn_name in (
+        "_quick_wizard_step",
+        "_quick_wizard_summary_items",
+        "_quick_wizard_footer",
+        "_render_quick_create_card",
+    ):
+        _exec_webui_function(fn_name, namespace)
     namespace["_render_quick_create_card"]()
 
     blocks = _markdown_html_blocks(fake_st)
@@ -636,6 +646,11 @@ def _card_namespace(session, current_task_renderer):
         "_render_quick_packaging_picker": MagicMock(),
         # 四步流程第一步：选画面素材（面板交互另有 AppTest 用例覆盖）。
         "_render_quick_material_step": MagicMock(),
+        # 四步向导外壳（v3）：步骤条/摘要/分步卡走真实组件，HTML 平衡性照测。
+        "create_wizard": create_wizard,
+        "_quick_wizard_step": None,
+        "_quick_wizard_summary_items": None,
+        "_quick_wizard_footer": None,
         # 「开始制作」忙碌态：无任务在跑（按钮恢复常态）。
         "_processing_generation_task_id": lambda: None,
         # 追爆款文案交接：无预填时保持原行为（预填路径由 AppTest 覆盖）。
@@ -650,7 +665,13 @@ def test_quick_card_renders_task_progress_only_while_quick_tab_is_active():
     )
     namespace = _card_namespace(session, renderer)
     namespace["_active_create_mode"] = lambda: "fine"
-    _exec_webui_function("_render_quick_create_card", namespace)
+    for fn_name in (
+        "_quick_wizard_step",
+        "_quick_wizard_summary_items",
+        "_quick_wizard_footer",
+        "_render_quick_create_card",
+    ):
+        _exec_webui_function(fn_name, namespace)
     namespace["_render_quick_create_card"]()
     renderer.assert_not_called()
 
@@ -659,7 +680,7 @@ def test_quick_card_renders_task_progress_only_while_quick_tab_is_active():
     renderer.assert_called_once()
 
 
-def test_active_create_mode_defaults_to_quick_and_reads_tab_state():
+def test_active_create_mode_defaults_to_quick_and_reads_mode_state():
     session = _FakeSessionState({"ui_language": "zh-CN"})
     namespace = {
         "st": _fake_st(session),
@@ -671,9 +692,9 @@ def test_active_create_mode_defaults_to_quick_and_reads_tab_state():
     _exec_webui_function("_active_create_mode", namespace)
 
     assert namespace["_active_create_mode"]() == "quick"
-    session["create_mode_tabs_zh-CN"] = "fine"
+    session["create_mode"] = "fine"
     assert namespace["_active_create_mode"]() == "fine"
-    session["create_mode_tabs_zh-CN"] = "bogus"
+    session["create_mode"] = "bogus"
     assert namespace["_active_create_mode"]() == "quick"
 
 

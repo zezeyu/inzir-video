@@ -298,7 +298,7 @@ def _local_material_picker_visible(app) -> bool:
         str(item.key) == "material_pick_open" for item in app.button
     )
     has_echo_card = any(
-        str(item.key).startswith("material_echo_") for item in app.button
+        str(item.key).startswith("material_echo_remove_") for item in app.button
     )
     return has_add_button or has_echo_card
 

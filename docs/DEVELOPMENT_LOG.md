@@ -11,6 +11,80 @@
 
 - （暂无；完整批次记录从下面开始）
 
+## 2026-10-07（第四十五批）：做视频四步向导（原型 v3）——素材弹窗回显 + 模式后置 + WebUI 组件化第一刀
+
+**需求依据**：产品负责人对桌面 UI 的整改要求（原型 `docs/design/desktop-prototype-v3.html`，
+决策记录见 `PENDING_CONFIRMATIONS.md` §十）：① 做视频改「一步一决策」四步向导；
+② 主页面素材卡最多显示 10 张，「添加素材」点开选材弹窗（复用既有弹窗与逻辑），
+选定回显主页面并刷新；③ Main.py 组件化（分层架构见 `ARCHITECTURE.md` §10）；
+智能剪辑全屏进度层原样保留。
+
+**修改的主要模块**：
+
+1. `webui/components/`（新增，组件化第一刀）：`create_wizard.py`（步骤条 / 已选
+   摘要条 / 分步卡容器 / 素材来源二选一卡，注入式签名 `st` + `tr`，不 import
+   Main）、`material_echo.py`（素材回显网格：显示上限 10 + 首格「添加素材」
+   入口 + 就地移除 / 预览）。
+2. `webui/Main.py`：
+   - `_render_quick_create_card` 重写为四步向导（`quick_wizard_step` 会话键
+     1~4；步骤卡 `quick_wizard_step_card_{i}_{open|hidden}` CSS 隐藏、DOM 保留
+     兼容回归测试）；每步「上一步 / 下一步」，第④步只留「上一步」；
+   - 第①步 `_render_quick_material_step`：素材来源二选一（`quick_material_pickup`；
+     选「AI 自动配画面」时 `_quick_mode_decision` 忽略已选素材、挑选保留不清空）
+     +「添加素材」主按钮（key `quick_material_pick_open` 不变，守则：入口按钮
+     保留）+ 回显网格（`_render_selected_materials_echo` 委托组件，上限 10，
+     超出提示进弹窗）；
+   - **移除**内嵌「一键追爆款（可选）」折叠块，保留其文案交接（「文案已就绪」
+     可微调 / 可弃用）；
+   - 模式后置：页顶「一键自动剪辑 / 精细模式」页签删除，模式改由第④步按钮
+     决定；模式状态存普通会话键 `create_mode`（旧 Tab 键兜底），精细模式头部
+     新增「返回一键剪辑」（`fine_mode_back_button` → `_switch_fine_to_quick`）；
+   - 模板卡点选化：`_render_quick_packaging_picker` 删除每卡「使用这个」按钮，
+     点整卡即选（覆盖按钮 `quick_packaging_hit_*` + ✅ 标注 / 预览蓝框）。
+3. `webui/styles.css`：向导步骤卡、摘要 chips、来源选择卡、三处覆盖按钮
+   （来源 / 模板 / 回显首格）、模板选中蓝框。
+4. i18n（`zh.json` / `en.json` + `ENGLISH_FALLBACK_KEYS`）：`Wizard *`、
+   `Materials More In Dialog`、`Back To Quick Mode` 等 25 个新键；`Create Page Sub`
+   改为四步文案。
+5. 测试：`test_quick_create_intelligence.py`（模式状态断言改 `create_mode`；
+   AST 抽取面补 `_quick_wizard_step/_summary_items/_footer` 并注入真实组件模块；
+   顺手修重复 dict key）、`test_creation_flow_ux.py`（素材选择器可见性判断对齐
+   其文档意图：按「回显移除按钮」判，不含首格添加入口）。
+
+**用户可见结果**：做视频页变为四步向导（用什么画面 → 想说什么 → 套什么包装 →
+确认出片），步骤条 + 已选摘要（画面 / 主题 / 包装 / 声音）常驻页顶；第①步
+「添加素材」是视觉主角（主按钮 + 网格首格虚线大卡），点开选材弹窗、确定后
+即时回显（主页面最多 10 张，超出提示进弹窗管理）；做视频页不再出现一键追爆款
+入口（文案交接保留）；模式页签消失，出片时才决定一键 / 精细；模板卡点选无按钮；
+每步可回退。智能剪辑全屏进度层原样保留。
+
+**验证**：
+
+- 全量回归（2026-10-07）：`test/` **1611 passed / 17 skipped / 17317 subtests**
+  （6 分 26 秒）；受影响面 5 文件复跑 **100 passed / 16803 subtests**；
+  `ruff check` 改动文件全清（`test/` 下另有 5 条与本批无关的陈年 F401/F841
+  未动）；`git diff --check` 干净。
+- 真机实测（dev 8502 + 桌面预览窗格逐步点击）：四步步进走通（第①步「下一步」、
+  第④步「上一步」都在）、来源二选一切换、模板点卡即选（✅ 随之移动）、页顶
+  模式页签消失；AppTest 探针确认 `fine_mode_back_button`、10 个
+  `quick_packaging_hit_*`、`wizard_source_hit_mine/ai`、`material_echo_add_hit`
+  全部渲染且零异常。
+- 实测当场抓到并修复：第①步漏「下一步」（用户无法前进）、第④步漏「上一步」、
+  摘要条 0 条时文案、页副标题未同步。
+
+**已知限制及下一步**：
+
+- v3 第②步的「✦ AI 帮我写好」与常用主题 / 口气预设胶囊、第④步版本数选择
+  未进本批（一键出片仍单版本、文案生成时写）——列入第二批；
+- 组件化仅第一刀（向导外壳 + 素材回显）；`webui/core/`（tr / runtime config
+  下沉）与其余页面迁移见实施计划专项；`test_webui_i18n.py` 的 tr() 键扫描面
+  尚未扩展到 `webui/components/`（组件内 tr 键走参数传入，暂无漏检风险）；
+- 打包 App 未同步（同第四十四批：需整树 rsync `app/` + `webui/` 且**包含新
+  `webui/components/`**，否则安装包 ImportError 白屏）。
+
+**文档同步**：PRD 4.2.1、ARCHITECTURE §10、实施计划「做视频向导改造与 WebUI
+组件化专项」+ 当前执行项、PENDING_CONFIRMATIONS §十。
+
 ## 2026-10-07（第四十四批）：素材选择弹窗化——一键与精细模式共享 @st.dialog 选材弹窗
 
 **需求依据**：延续第四十二批的卡片化/界面收敛方向：选素材内嵌面板把整面
