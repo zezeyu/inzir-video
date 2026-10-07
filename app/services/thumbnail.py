@@ -22,6 +22,7 @@ from loguru import logger
 from app.utils import utils
 
 COVER_WIDTH = 480
+GRID_COVER_WIDTH = 240
 COVER_JPEG_QUALITY = 4
 EXTRACT_TIMEOUT_SECONDS = 20
 
@@ -64,7 +65,9 @@ def _is_cache_fresh(cover_path: Path, source_path: Path) -> bool:
         return False
 
 
-def _extract_first_frame(source_path: Path, target_path: Path) -> bool:
+def _extract_first_frame(
+    source_path: Path, target_path: Path, *, width: int = COVER_WIDTH
+) -> bool:
     """用 FFmpeg 抽取首帧为 JPEG，写入 target_path。成功返回 True。"""
     ffmpeg = utils.get_ffmpeg_binary()
     handle, tmp_name = tempfile.mkstemp(
@@ -85,7 +88,7 @@ def _extract_first_frame(source_path: Path, target_path: Path) -> bool:
             "-frames:v",
             "1",
             "-vf",
-            f"scale={COVER_WIDTH}:-2",
+            f"scale={width}:-2",
             "-q:v",
             str(COVER_JPEG_QUALITY),
             str(tmp_path),
@@ -114,14 +117,16 @@ def _extract_first_frame(source_path: Path, target_path: Path) -> bool:
                 pass
 
 
-def _extract_image_cover_with_pillow(source_path: Path, target_path: Path) -> bool:
+def _extract_image_cover_with_pillow(
+    source_path: Path, target_path: Path, *, width: int = COVER_WIDTH
+) -> bool:
     """FFmpeg 不可用时的图片封面兜底（只处理图片，不碰视频）。"""
     try:
         from PIL import Image
 
         with Image.open(source_path) as image:
             image = image.convert("RGB")
-            image.thumbnail((COVER_WIDTH, COVER_WIDTH * 4))
+            image.thumbnail((width, width * 4))
             handle, tmp_name = tempfile.mkstemp(
                 prefix=".cover-",
                 suffix=".jpg",
@@ -151,10 +156,14 @@ def ensure_media_cover(
     cache_key: str,
     *,
     cache_dir: str | Path | None = None,
+    grid: bool = False,
 ) -> str | None:
     """确保（视频/图片）源文件的封面 JPEG 已生成，返回封面文件路径。
 
     - 命中缓存直接复用；源文件更新后自动重抽；
+    - ``grid=True`` 生成 240px 网格小图（卡片封面展示宽度远小于 480px，
+      且弹窗一次要内嵌几十张 base64 小图——2026-10-07 实测大图会把
+      @st.dialog 的消息流撑死，页面假死）；失败只降级不抛错；
     - 任何失败只记警告并返回 None（调用方回退纯色封面）。
     """
     source = Path(str(source_path or "")).expanduser()
@@ -163,13 +172,19 @@ def ensure_media_cover(
 
     directory = Path(cache_dir) if cache_dir else cover_cache_dir()
     os.makedirs(directory, exist_ok=True)
-    target = directory / f"{_safe_cache_key(cache_key)}.jpg"
+    target = directory / (
+        f"{_safe_cache_key(cache_key)}_grid.jpg"
+        if grid
+        else f"{_safe_cache_key(cache_key)}.jpg"
+    )
     if _is_cache_fresh(target, source):
         return str(target)
 
-    extracted = _extract_first_frame(source, target)
+    extracted = _extract_first_frame(source, target, width=GRID_COVER_WIDTH if grid else COVER_WIDTH)
     if not extracted:
-        extracted = _extract_image_cover_with_pillow(source, target)
+        extracted = _extract_image_cover_with_pillow(
+            source, target, width=GRID_COVER_WIDTH if grid else COVER_WIDTH
+        )
     if not extracted or not target.is_file():
         return None
     try:

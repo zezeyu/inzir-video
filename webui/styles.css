@@ -1082,6 +1082,28 @@ div[class*="st-key-material_echo_"] {
     background: rgba(46, 158, 91, .04);
     border-color: rgba(46, 158, 91, .35) !important;
 }
+
+/* —— 选材弹窗动作行吸底：素材多时网格很长，确定/取消常驻可见 ——
+   2026-10-07：弹窗限高滚动（见 stDialog 通用样式）后，动作行沉在
+   几千像素的网格底部，用户要滚很久才能找到「确定」。sticky 吸底后
+   任何滚动位置都可见；实底背景遮住滚过的卡片，不留透字。
+   Streamlit 在 sticky 元素外面包了一层 stLayoutWrapper（高度只有
+   元素自身），sticky 被约束在里面动不了——用 display:contents 打穿
+   它，sticky 才能相对整条网格（大 stVerticalBlock）生效。
+   旧壳不支持 :has 时只是退化为「滚到底部才见动作行」，功能不受损。 */
+div[data-testid="stLayoutWrapper"]:has(
+        > div[class*="st-key-material_picker_actions"]
+    ) {
+    display: contents;
+}
+div[class*="st-key-material_picker_actions"] {
+    position: sticky;
+    bottom: -0.5rem;
+    z-index: 3;
+    background: #FFFFFF;
+    padding: 0.5rem 0.25rem 0.75rem;
+    border-radius: 0 0 20px 20px;
+}
 /* 透明按钮盖住封面：点封面任意位置即切换选中（键名定位，同作品卡片手法） */
 div[class*="st-key-material_pick_hit_"],
 div[class*="st-key-material_dialog_hit_"] {

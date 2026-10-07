@@ -1031,6 +1031,44 @@ def _remove_active_generation_task(task_id):
         del st.session_state["pending_generation_task_id"]
 
 
+def _processing_generation_task_id():
+    """返回仍在排队或生成中的任务 ID；没有则返回空串。
+
+    以实时任务状态为准，而不是只信会话登记：任务结束后登记项由各渲染点
+    移除，但用户停留在其它页面期间可能残留。「开始制作」类按钮的禁用
+    状态每次重算都从这里取值，任务完成或失败后按钮自动恢复可用。
+
+    查不到状态的登记项视为残留垃圾直接清理：正常提交路径一定先写任务
+    状态再返回，登记了却查不到只可能是失败清理没走到的边角。
+    """
+    candidates = []
+    pending_id = st.session_state.get("pending_generation_task_id")
+    if pending_id:
+        candidates.append(pending_id)
+    candidates.extend(_active_generation_tasks().keys())
+    current_id = st.session_state.get("current_generation_task_id")
+    if current_id and current_id not in candidates:
+        candidates.append(current_id)
+
+    for task_id in candidates:
+        try:
+            task = sm.state.get_task(task_id)
+        except Exception:
+            logger.exception(f"failed to query task state: task_id={task_id}")
+            continue
+        if not task:
+            _remove_active_generation_task(task_id)
+            continue
+        state = _normalize_task_state(task.get("state"))
+        if state in {const.TASK_STATE_COMPLETE, const.TASK_STATE_FAILED}:
+            _remove_active_generation_task(task_id)
+            continue
+        # 其余状态（processing 等）一律视为占用中，包括刚提交、进度还没
+        # 推进的窗口期——宁可让按钮多禁用一瞬，也不能挤掉进行中的任务。
+        return task_id
+    return ""
+
+
 def _prepare_generation_task():
     # st.button 的 on_click 会在页面脚本重新执行前触发。这里提前生成任务 ID，
     # 顶部任务管理入口就能在同一次 rerun 中显示“生成中”数量。
@@ -2514,7 +2552,7 @@ def _render_material_card(asset, profiles_by_id: dict) -> None:
             _media_cover_html(
                 color_index=_cover_color_index(asset.id),
                 image_data_uri=(
-                    _media_cover_data_uri(asset.file_path, asset.id)
+                    _media_cover_data_uri(asset.file_path, asset.id, grid=True)
                     if asset.is_available
                     else ""
                 ),
@@ -2668,12 +2706,18 @@ def _cover_color_index(seed: str) -> int:
 
 
 def _cover_data_uri_cached(
-    source_path: str, source_mtime: float, source_size: int, cache_key: str
+    source_path: str,
+    source_mtime: float,
+    source_size: int,
+    cache_key: str,
+    grid: bool = False,
 ) -> str:
     """（缓存）源媒体 → 封面 JPEG 的 data URI；失败返回空字符串走纯色封面。"""
     if thumbnail is None:
         return ""
-    cover_path = thumbnail.ensure_media_cover(source_path, cache_key)
+    cover_path = thumbnail.ensure_media_cover(
+        source_path, cache_key, grid=grid
+    )
     if not cover_path:
         return ""
     try:
@@ -2688,8 +2732,15 @@ _cover_data_uri_cached = st.cache_data(
 )(_cover_data_uri_cached)
 
 
-def _media_cover_data_uri(source_path: str, cache_key: str) -> str:
-    """真实封面（视频首帧/图片缩略图）的 data URI，源文件缺失时返回空。"""
+def _media_cover_data_uri(
+    source_path: str, cache_key: str, *, grid: bool = False
+) -> str:
+    """真实封面（视频首帧/图片缩略图）的 data URI，源文件缺失时返回空。
+
+    ``grid=True`` 取 240px 网格小图：卡片封面展示宽度用不到 480px 大图，
+    且弹窗一次内嵌几十张 base64 图，大图会把 @st.dialog 的消息流撑死
+    （真机实测：弹窗假死、关一次后再也打不开）。
+    """
     if not source_path:
         return ""
     try:
@@ -2697,7 +2748,11 @@ def _media_cover_data_uri(source_path: str, cache_key: str) -> str:
     except OSError:
         return ""
     return _cover_data_uri_cached(
-        str(source_path), source_stat.st_mtime, source_stat.st_size, cache_key
+        str(source_path),
+        source_stat.st_mtime,
+        source_stat.st_size,
+        cache_key,
+        grid,
     )
 
 
@@ -8768,12 +8823,12 @@ def _open_material_picker() -> None:
 
 
 def _dismiss_material_picker() -> None:
-    """弹窗关闭（确定 / 取消 / 右上角 X 共用）：收 flag，草稿作废。"""
+    """弹窗关闭（右上角 X 的 on_dismiss）：收 flag，草稿作废。"""
     st.session_state[MATERIAL_PICKER_OPEN_KEY] = False
 
 
-def _confirm_material_picker() -> None:
-    """「确定」回调：草稿按点选顺序落为正式选择并关窗。"""
+def _apply_material_picker_confirm() -> None:
+    """「确定」的状态写入：草稿按点选顺序落为正式选择并收 flag。"""
     st.session_state["selected_local_asset_ids"] = list(
         st.session_state.get(MATERIAL_PICKER_DRAFT_KEY, [])
     )
@@ -8930,22 +8985,29 @@ def _render_material_picker_dialog():
                             )
 
     # 底部动作行：取消丢弃草稿；确定按点选顺序落为正式选择。
-    action_row = st.columns(2)
-    with action_row[0]:
-        st.button(
-            tr("Material Picker Cancel"),
-            key="material_picker_cancel",
-            use_container_width=True,
-            on_click=_dismiss_material_picker,
-        )
-    with action_row[1]:
-        st.button(
-            tr("Material Picker Confirm"),
-            key="material_picker_confirm",
-            type="primary",
-            use_container_width=True,
-            on_click=_confirm_material_picker,
-        )
+    # 素材多时网格很长，动作行吸底常驻（样式见 styles.css），不用滚到底。
+    # 关闭弹窗必须走「按钮体 + st.rerun()」：st.dialog 是 fragment，
+    # on_click 回调里触发全页 rerun 会把前端搞成白屏（真机实测），
+    # 而只写状态不 rerun 又没人卸载弹窗、主界面回显也不刷新。
+    with st.container(key="material_picker_actions"):
+        action_row = st.columns(2)
+        with action_row[0]:
+            if st.button(
+                tr("Material Picker Cancel"),
+                key="material_picker_cancel",
+                use_container_width=True,
+            ):
+                _dismiss_material_picker()
+                st.rerun()
+        with action_row[1]:
+            if st.button(
+                tr("Material Picker Confirm"),
+                key="material_picker_confirm",
+                type="primary",
+                use_container_width=True,
+            ):
+                _apply_material_picker_confirm()
+                st.rerun()
 
 
 def _render_quick_material_step() -> None:
@@ -9129,16 +9191,27 @@ def _render_quick_create_card():
 
         # 第四步的按钮：一键剪辑（AI 补充一切）为主按钮；精细剪辑进入手动
         # 微调（选了模板时细节选项自动收起）；「换一批」重算自动决策。
+        # 已有任务在排队/生成中时禁用「开始制作」：重复提交不会取消旧任务，
+        # 只会把界面切到 0% 的新任务、把进行中的进度挤出展示（后台运行场景
+        # 用户感知为"任务丢失"）。禁用状态每次 rerun 重算，任务结束后自动恢复。
+        busy_task_id = _processing_generation_task_id()
         action_cols = st.columns([3, 1.2, 1])
         with action_cols[0]:
             generate_clicked = st.button(
-                tr("Quick Create Generate"),
+                tr("Generate Button In Progress")
+                if busy_task_id
+                else tr("Quick Create Generate"),
                 key="quick_create_generate_button",
                 type="primary",
                 use_container_width=True,
                 icon=":material/auto_awesome:",
-                help=tr("Quick Create Generate Hint"),
+                help=tr("Generate Busy Hint")
+                if busy_task_id
+                else tr("Quick Create Generate Hint"),
+                disabled=bool(busy_task_id),
             )
+            if busy_task_id:
+                st.caption(tr("Generate Busy Hint"))
         with action_cols[1]:
             st.button(
                 tr("Quick Create Fine Mode"),
@@ -9158,6 +9231,10 @@ def _render_quick_create_card():
             )
 
         if generate_clicked:
+            if busy_task_id:
+                # 按钮禁用后正常点不进来；兜底拦截，保证进行中的任务不受影响。
+                st.warning(tr("Generate Busy Hint"))
+                return
             # 追爆款路径下文案已就绪：主题可为空，任务标题退回文案首句。
             prefill_script = _current_quick_prefill_script()
             if not subject and not prefill_script:
@@ -9535,7 +9612,7 @@ def _render_material_pick_card(
         st.markdown(
             _material_pick_cover_html(
                 asset,
-                _media_cover_data_uri(asset.file_path, asset.id),
+                _media_cover_data_uri(asset.file_path, asset.id, grid=True),
                 selected,
             ),
             unsafe_allow_html=True,
@@ -9622,7 +9699,9 @@ def _render_selected_materials_echo() -> None:
                     st.markdown(
                         _material_pick_cover_html(
                             asset,
-                            _media_cover_data_uri(asset.file_path, asset.id),
+                            _media_cover_data_uri(
+                                asset.file_path, asset_id, grid=True
+                            ),
                             True,
                         ),
                         unsafe_allow_html=True,
@@ -13039,13 +13118,28 @@ def _render_generation_controls(
 
     _render_settings_transfer(params)
 
+    # 与一键模式同一规则：已有任务在排队/生成中时禁用生成按钮，防止重复
+    # 提交把进行中的任务从界面上挤掉。精细面板即使处于样式隐藏状态也会
+    # 执行到这里，因此禁用判定必须看全局任务状态而不是本面板的提交记录。
+    busy_task_id = _processing_generation_task_id()
     start_button = st.button(
-        tr("Generate Video"),
+        tr("Generate Button In Progress") if busy_task_id else tr("Generate Video"),
         use_container_width=True,
         type="primary",
         key="generate_video_button",
         on_click=_prepare_generation_task,
+        disabled=bool(busy_task_id),
+        help=tr("Generate Busy Hint") if busy_task_id else "",
     )
+    if busy_task_id:
+        st.caption(tr("Generate Busy Hint"))
+    if start_button and busy_task_id:
+        # 按钮已禁用，正常点不进来；兜底回收 on_click 预登记的任务占位。
+        _remove_active_generation_task(
+            st.session_state.get("pending_generation_task_id") or ""
+        )
+        st.warning(tr("Generate Busy Hint"))
+        return False
     if start_button:
         _save_runtime_config()
         task_id = st.session_state.get("pending_generation_task_id") or str(uuid4())

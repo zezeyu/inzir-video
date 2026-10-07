@@ -217,6 +217,8 @@
     "Restore Default Subtitle Settings": "恢复默认字幕设置",
     "Default Subtitle Settings Restored": "已恢复默认字幕设置",
     "Generate Video": "开始制作",
+    "Generate Button In Progress": "正在制作中…",
+    "Generate Busy Hint": "视频正在制作中，请等待制作完成后再操作",
     "Video Script and Subject Cannot Both Be Empty": "视频主题 和 视频文案，不能同时为空",
     "Generating Video": "正在做视频，请稍候…",
     "Start Generating Video": "开始做视频",

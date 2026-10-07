@@ -276,6 +276,8 @@ ENGLISH_FALLBACK_KEYS = frozenset(
         "Generate Publish Text",
         "Generating Publish Text",
         "Publish Text Generation Failed",
+        "Generate Button In Progress",
+        "Generate Busy Hint",
         "Subtitle Style Template",
         "Subtitle Style Template Help",
         "Voice Style Template",
