@@ -94,7 +94,7 @@ import py_compile
 import sys
 
 stage = os.environ["STAGE"]
-from app.services import diagnostics, quick_publish, template_matcher, thumbnail  # noqa: F401
+from app.services import diagnostics, prompt_director, quick_publish, style_packs, template_matcher, thumbnail  # noqa: F401
 from webui.components import create_wizard, material_echo  # noqa: F401
 
 py_compile.compile(os.path.join(stage, "webui", "Main.py"), doraise=True)
