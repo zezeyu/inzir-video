@@ -135,7 +135,10 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  // 点红叉/关窗口就彻底退出：macOS 默认关窗口不退出应用，会导致接口进程
+  // 残留，下次 npm start 复用老进程（"拉了新代码却跑着旧后端"）。桌面工具
+  // 不需要常驻行为，关窗口即退出最符合预期。
+  app.quit();
 });
 
 app.on("before-quit", () => {

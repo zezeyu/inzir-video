@@ -14,6 +14,49 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第七十批）：一键刷新脚本 + 关窗口彻底退出 + 中文删除确认
+
+**需求依据**：用户反馈 4 点：①作品删除弹窗按钮是英文、点删除没反应；
+②素材列表突然变空（怀疑换了路径）；③音色列表变空；④要一个一键拉代码
+本地看效果的命令。
+
+**根因**：
+① 原生 `confirm()` 在 Electron 里按钮跟系统语言走（英文），且删除失败时
+   mutation 没有错误展示，"没反应"。
+②③ 真机排查：9b98892 的后端改动经代码审查+沙盒实测（/api/voices 返回
+   331 条）不可能删数据；真正的残留进程陷阱在 `desktop-shell/main.js`——
+   macOS 点红叉默认不退出应用，`window-all-closed` 里只对非 darwin 调用
+   `app.quit()`，导致 Python 接口进程残留，下次 `npm start` 走
+   "reusing existing client_api" 复用老进程，"拉了新代码却跑着旧后端"。
+   另前端此前无法区分"列表为空"和"列表加载失败"，本次一并补上。
+④ 给一键脚本。
+
+**修改的主要模块**：
+1. `desktop-shell/main.js`：`window-all-closed` 直接 `app.quit()`（全平台），
+   关窗口即彻底退出并杀掉接口进程，不再残留。
+2. `scripts/refresh.sh`（新增，可执行）：一键=杀残留进程（client_api.main、
+   Electron，检查 8765 端口）→ `git pull --ff-only` → `npm run build` →
+   数据自检（打印数据目录与 local_assets/local_works/merchant_profiles
+   条数）→ `npm start` 前台启动。
+3. `desktop-web/src/pages/Works.tsx`：删除改用应用内中文二次确认
+   （取消/确认删除），删除失败显示红字原因，不再用原生 confirm。
+4. `desktop-web/src/pages/Materials.tsx`、`Voice.tsx`：列表请求失败时显示
+   "没加载出来+重试"，与"空列表"区分开。
+
+**用户可见结果**：以后更新只跑 `bash scripts/refresh.sh` 一条命令；
+删除弹窗是中文的，失败有提示；关窗口不会再残留老后端。
+
+**验证**：冒烟 **9 passed**；`npm run build` 通过；`ruff`（client_api）
+/ `node --check` / `bash -n` / `git diff --check` 全干净。
+
+**已知限制及下一步**：素材/音色变空一事，待用户跑一键脚本干净重启后看
+第 4 步自检输出：若条数恢复即为残留老进程所致；若仍为 0 则是库文件本身
+问题，再深入查（原始视频文件都在用户电脑上，可重新登记）。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第六十九批）：结果页"视频文件还没准备好"修复 + 服务端视频缩略图
 
 **需求依据**：用户 Mac 真机实测：①做完视频后结果页显示"视频文件还没准备好"

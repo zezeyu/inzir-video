@@ -49,6 +49,18 @@ export function VoicePage() {
           <Loader2 className="animate-spin" size={16} />
           正在加载…
         </div>
+      ) : q.isError ? (
+        <Card className="mt-5">
+          <CardBody className="p-10 text-center text-sm">
+            <div className="text-red-500">声音列表没加载出来，点重试或重启应用</div>
+            <button
+              className="mt-3 text-primary text-sm underline underline-offset-4"
+              onClick={() => q.refetch()}
+            >
+              重试
+            </button>
+          </CardBody>
+        </Card>
       ) : voices.length === 0 ? (
         <Card className="mt-5">
           <CardBody className="p-10 text-center text-ink-mute text-sm">

@@ -114,6 +114,17 @@ export function Materials() {
           <Loader2 className="animate-spin" size={16} />
           正在加载…
         </div>
+      ) : q.isError ? (
+        <Card className="mt-5">
+          <CardBody className="p-10 text-center text-sm">
+            <div className="text-red-500">列表没加载出来，点左下角重试或重启应用</div>
+            <div className="mt-3">
+              <Button variant="outline" size="sm" onClick={() => q.refetch()}>
+                重试
+              </Button>
+            </div>
+          </CardBody>
+        </Card>
       ) : materials.length === 0 ? (
         <Card className="mt-5">
           <CardBody className="p-10 text-center text-ink-mute text-sm">

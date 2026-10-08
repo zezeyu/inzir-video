@@ -39,6 +39,8 @@ function WorkModal({
       onClose();
     },
   });
+  // 删除二次确认：不用系统原生 confirm（Electron 里按钮是英文的），用应用内中文确认
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   return (
     <div
@@ -102,19 +104,44 @@ function WorkModal({
               <Pencil size={14} />
               改名
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="!text-red-600 !border-red-200 hover:!bg-red-50"
-              onClick={() => {
-                if (confirm("确定删除这条作品吗？")) delM.mutate();
-              }}
-              disabled={delM.isPending}
-            >
-              <Trash2 size={14} />
-              删除
-            </Button>
+            {!confirmingDelete ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="!text-red-600 !border-red-200 hover:!bg-red-50"
+                onClick={() => setConfirmingDelete(true)}
+                disabled={delM.isPending}
+              >
+                <Trash2 size={14} />
+                删除
+              </Button>
+            ) : (
+              <div className="flex items-center gap-2 text-sm">
+                <span className="text-ink-mute">确定删除？做好的视频文件还留在电脑上。</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfirmingDelete(false)}
+                  disabled={delM.isPending}
+                >
+                  取消
+                </Button>
+                <Button
+                  size="sm"
+                  className="!bg-red-600 hover:!bg-red-700 !text-white"
+                  onClick={() => delM.mutate()}
+                  disabled={delM.isPending}
+                >
+                  {delM.isPending ? "删除中…" : "确认删除"}
+                </Button>
+              </div>
+            )}
           </div>
+          {delM.isError && (
+            <div className="text-red-500 text-xs mt-2">
+              删除失败：{(delM.error as ApiError).message}
+            </div>
+          )}
           {renameM.isError && (
             <div className="text-red-500 text-xs mt-2">
               {(renameM.error as ApiError).message}
