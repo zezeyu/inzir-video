@@ -54,10 +54,14 @@ export interface TaskView {
   stages: TaskStage[];
   subject: string;
   title: string;
+  script: string;
   error: string | null;
   failed_stage?: string | null;
   video_files: string[];
   combined_video?: string | null;
+  video_url?: string | null;
+  video_urls: string[];
+  updated_at?: string | null;
 }
 
 export interface PageData<T> {

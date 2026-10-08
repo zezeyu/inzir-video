@@ -135,7 +135,11 @@
    - [x] Slice A（FastAPI 本地接口层 `client_api/`，:8765）——第六十一批
    - [x] Slice B（desktop-web 设计系统：React18+TS+Vite+Tailwind+shadcn）
      ——第六十二批（首页 + 向导第一屏可渲染，npm run build 通过）
-   - [ ] Slice C（四步向导 + 素材弹窗 + 全屏进度 + 结果区，真实出片走通）
+   - [x] Slice C（四步向导 + 素材弹窗 + 全屏进度 + 结果区，真实出片走通）
+     ——第六十三批（报价接口/结果视频直读/video_url；npm run build 通过；
+     真实管线验证：写文案阶段通过→进入配音阶段；
+     沙盒无 LLM/TTS Key，完整出片待 Mac 真机验收）
+   - [ ] Slice D（作品/素材/店铺/音色/设置页 + Electron 壳 + 自动更新占位）
    - [ ] Slice D（作品/素材/店铺/音色/设置页 + Electron 壳）
 2. **全 AI 广告专项 P0（进行中）**：提示词导演 + 风格包 + 三档画面来源 +
    报价卡（PRD 4.2.2）。做完再收口第二批页面。

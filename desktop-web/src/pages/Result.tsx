@@ -1,0 +1,119 @@
+import { Download, Loader2, Play, Plus, Share2, Undo2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { PageHeader } from "../components/PageHeader";
+import { Button } from "../components/ui/button";
+import { Card, CardBody } from "../components/ui/card";
+import { get, mediaUrl, type TaskView } from "../lib/api";
+import { useWizard } from "../lib/wizard";
+
+/**
+ * 结果区：播放 / 下载 / 发出去 / 换文案重做 / 再做一条。
+ */
+export function Result() {
+  const { taskId } = useParams();
+  const nav = useNavigate();
+  const reset = useWizard((s) => s.reset);
+  const [view, setView] = useState<TaskView | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!taskId) return;
+    get<TaskView>(`/api/tasks/${taskId}`)
+      .then(setView)
+      .finally(() => setLoading(false));
+  }, [taskId]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-[60vh] gap-2 text-ink-mute text-sm">
+        <Loader2 className="animate-spin" size={16} />
+        正在加载…
+      </div>
+    );
+  }
+  if (!view) {
+    return (
+      <div className="card p-10 text-center text-ink-mute text-sm">
+        找不到这条视频
+      </div>
+    );
+  }
+
+  const videoUrl = view.video_url ? mediaUrl(view.video_url) : null;
+  const again = () => {
+    reset();
+    nav("/create");
+  };
+
+  return (
+    <div>
+      <PageHeader title="做好了" sub={view.subject || view.title} backTo="/" />
+
+      <div className="grid grid-cols-5 gap-6 mt-5">
+        {/* 播放区 */}
+        <div className="col-span-3">
+          <Card className="overflow-hidden">
+            {videoUrl ? (
+              <video
+                src={videoUrl}
+                controls
+                className="w-full aspect-video bg-black"
+              />
+            ) : (
+              <div className="aspect-video bg-canvas flex flex-col items-center justify-center gap-3 text-ink-mute">
+                <Play size={36} />
+                <span className="text-sm">视频文件还没准备好</span>
+              </div>
+            )}
+          </Card>
+          <div className="flex gap-3 mt-4 flex-wrap">
+            {videoUrl && (
+              <a href={videoUrl} download>
+                <Button>
+                  <Download size={16} />
+                  保存到电脑
+                </Button>
+              </a>
+            )}
+            <Button variant="outline">
+              <Share2 size={16} />
+              发出去
+            </Button>
+          </div>
+        </div>
+
+        {/* 文案 + 操作 */}
+        <div className="col-span-2 space-y-4">
+          <Card>
+            <CardBody>
+              <div className="text-sm font-bold mb-2">这条的文案</div>
+              <div className="text-[13.5px] text-ink-soft leading-relaxed whitespace-pre-wrap line-clamp-6">
+                {view.script || "—"}
+              </div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody className="space-y-2.5">
+              <Button
+                variant="outline"
+                className="w-full justify-start"
+                onClick={() => nav("/create")}
+              >
+                <Undo2 size={16} />
+                文案可编辑，重做一条
+              </Button>
+              <div className="text-xs text-ink-mute px-1">
+                不喜欢这版？微调文案或换画面，再做一次。
+              </div>
+              <Button className="w-full justify-start" onClick={again}>
+                <Plus size={16} />
+                再做一条
+              </Button>
+            </CardBody>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

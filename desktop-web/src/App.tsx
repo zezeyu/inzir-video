@@ -2,6 +2,8 @@ import { Route, Routes } from "react-router-dom";
 import { PageHeader } from "./components/PageHeader";
 import { Sidebar } from "./components/Sidebar";
 import { Home } from "./pages/Home";
+import { Progress } from "./pages/Progress";
+import { Result } from "./pages/Result";
 import { Wizard } from "./pages/Wizard";
 
 function Stub({ title, sub }: { title: string; sub?: string }) {
@@ -49,8 +51,9 @@ export default function App() {
           />
           <Route
             path="/progress/:taskId"
-            element={<Stub title="制作进度" sub="正在为你剪辑视频" />}
+            element={<Progress />}
           />
+          <Route path="/result/:taskId" element={<Result />} />
         </Routes>
       </main>
     </div>

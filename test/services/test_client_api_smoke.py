@@ -275,6 +275,34 @@ async def test_shops_crud(app_client):
 
 
 @pytest.mark.anyio
+async def test_quote_estimate(app_client):
+    async with app_client as client:
+        # 未配置 AI 源 → 人话拦下
+        resp = await client.get(
+            "/api/quote/estimate", params={"script": "第一句。第二句。"}
+        )
+        assert resp.status_code == 422
+        assert resp.json()["code"] == 42202
+
+        # 有源时正常估算（临时给一个假 Key，只走本地估算逻辑）
+        from app.config import config as config_module
+
+        config_module.app["ofox_api_key"] = "test-key"
+        try:
+            resp = await client.get(
+                "/api/quote/estimate",
+                params={"script": "第一句。第二句。第三句。", "source": "ai"},
+            )
+        finally:
+            config_module.app["ofox_api_key"] = ""
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        assert data["shots"] == 3
+        assert data["total_seconds"] == 3 * data["seconds_per_shot"]
+        assert "镜头" in data["detail"]
+
+
+@pytest.mark.anyio
 async def test_options_from_real_registries(app_client):
     async with app_client as client:
         packaging = await client.get("/api/options/packaging")

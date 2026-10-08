@@ -14,6 +14,51 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第六十三批）：重构 Slice C——四步向导 + 素材弹窗 + 进度页 + 结果区
+
+**需求依据**：重构任务书 §6 Slice C（8~12h）+ §5 快速出片语义 +
+原型 v3（步骤 2~4 与进度 overlay 细节）。
+
+**修改的主要模块**：
+
+1. `client_api/`（加法）：
+   - 新增 `routers/quote.py`：`GET /api/quote/estimate?script=&source=ai`
+     （AI 生成档用量预估：`prompt_director.split_sentences` 计数 ×
+     `estimate_seconds`/`DEFAULT_CLIP_BOUNDS` 夹取 ≈ 总秒数；无已配 Key
+     时 42202 人话拦下；估算全本地，不调外部服务）。
+   - `engine.task_progress_view`：`combined_video`/`video_files`（任务目录下
+     绝对路径，防穿越校验）→ `/media/task/{id}/{rel}` 直读地址
+     （`video_url`/`video_urls`）；快照同时暴露 `script`。
+2. `desktop-web/`：
+   - `Wizard.tsx` 重写：第②步（想说什么：主题输入 + 口气预设 +
+     「AI 帮我写好」调 `/api/script/plan`，文案可精修，空主题人话校验）；
+     第③步（包装模板卡片点选 + AI 档风格包 + 声音选择）；
+     第④步（汇总行/文案预览/版本数 1 或 3/AI 档报价卡/一键剪辑调
+     `POST /api/tasks` 成功进进度页、失败人话提示）。
+   - `components/MaterialModal.tsx`：素材弹窗（类型筛选/多选/吸顶操作条/
+     点卡即选）；第①步改用弹窗 + 已选条展示。
+   - `pages/Progress.tsx`：全屏进度（六阶段 + 大百分比 + 进度条，
+     `subscribeTaskEvents` SSE 优先、1s 轮询兜底；做完跳结果页；
+     失败人话提示 + 换个做法重来；后台运行回首页）。
+   - `pages/Result.tsx`：播放（`/media` 直读）/ 保存到电脑 /
+     发出去（占位）/ 文案区 / 重做一条 / 再做一条。
+   - `App.tsx` 路由：`/progress/:taskId`、`/result/:taskId`。
+
+**用户可见结果**：`/create` 四步向导完整可用；出片后全屏进度→结果页。
+
+**验证**：`npm run build`（tsc+vite）通过；冒烟测试 8 passed
+（含新增报价接口测试）。真实管线验证：本机生成 2 段测试视频 →
+`POST /api/materials/upload` 登记 → `POST /api/tasks`（自带文案、
+local 档、material_ids）→ 任务真实进入引擎管线：写文案阶段直接通过
+（自带文案免 LLM 精修）、进入配音阶段。
+
+**已知限制及下一步**：① 本沙盒无 LLM Key、EdgeTTS 网络不通、
+无 AI 画面 Key——完整出片（配音→字幕→挑画面→剪辑合成）需在用户
+Mac 真机（有真实配置）验收；② 「发出去」「精细剪辑」「从电脑上传」
+为占位，Slice D 或后续补；③ 音色试听需 TTS，待 Slice D。
+
+**文档同步**：本条目；`IMPLEMENTATION_PLAN.md` 记 Slice C 完成。
+
 ## 2026-10-09（第六十二批）：重构 Slice B——desktop-web 设计系统（React18+TS+Vite+Tailwind+shadcn）
 
 **需求依据**：重构任务书 §6 Slice B（4~8h）+ §7 设计规范：仓库内新建

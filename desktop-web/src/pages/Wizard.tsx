@@ -1,11 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, ImagePlus, Loader2, Sparkles, Upload } from "lucide-react";
+import {
+  Check,
+  ImagePlus,
+  Loader2,
+  Sparkles,
+  Upload,
+  Wand2,
+} from "lucide-react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CoverCard } from "../components/CoverCard";
+import { MaterialModal } from "../components/MaterialModal";
 import { Stepper } from "../components/Stepper";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
-import { get, mediaUrl } from "../lib/api";
+import { Textarea } from "../components/ui/input";
+import { ApiError, get, mediaUrl, post } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useWizard } from "../lib/wizard";
 import { cn } from "../lib/utils";
@@ -25,14 +35,29 @@ interface Material {
   media_url: string;
 }
 
+interface OptionItem {
+  id: string;
+  name: string;
+  desc?: string;
+  cover_url?: string | null;
+}
+
+interface Voice {
+  id: string;
+  name: string;
+  note: string;
+}
+
+/* ---------------- 第①步：用什么画面 ---------------- */
 function Step1() {
   const wiz = useWizard();
+  const [modalOpen, setModalOpen] = useState(false);
   const sourcesQ = useQuery({
     queryKey: ["video-sources"],
     queryFn: () => get<VideoSource[]>("/api/options/video-sources"),
   });
   const materialsQ = useQuery({
-    queryKey: ["materials"],
+    queryKey: ["materials", "video"],
     queryFn: () => get<Material[]>("/api/materials?kind=video"),
     enabled: wiz.source === "local",
   });
@@ -75,7 +100,9 @@ function Step1() {
                         sel ? "border-primary bg-primary" : "border-line",
                       )}
                     >
-                      {sel && <Check size={12} strokeWidth={3.5} className="text-white" />}
+                      {sel && (
+                        <Check size={12} strokeWidth={3.5} className="text-white" />
+                      )}
                     </span>
                     {s.id !== "local" && (
                       <Sparkles size={15} className="text-primary" />
@@ -106,7 +133,7 @@ function Step1() {
                 </span>
               </div>
               <div className="flex gap-2.5">
-                <Button size="sm">
+                <Button size="sm" onClick={() => setModalOpen(true)}>
                   <ImagePlus size={15} />
                   添加素材
                 </Button>
@@ -123,15 +150,24 @@ function Step1() {
               </div>
             ) : (
               <div className="grid grid-cols-5 gap-3">
-                {materials.map((m) => (
-                  <CoverCard
-                    key={m.id}
-                    selected={wiz.materialIds.includes(m.id)}
-                    onToggle={() => wiz.toggleMaterial(m.id)}
-                    cover={mediaUrl(m.media_url)}
-                    className="[&>div:first-child]:h-[104px]"
-                  />
-                ))}
+                {materials
+                  .filter((m) => wiz.materialIds.includes(m.id))
+                  .map((m) => (
+                    <CoverCard
+                      key={m.id}
+                      selected
+                      onToggle={() => wiz.toggleMaterial(m.id)}
+                      cover={mediaUrl(m.media_url)}
+                      className="[&>div:first-child]:h-[104px]"
+                    />
+                  ))}
+                <button
+                  onClick={() => setModalOpen(true)}
+                  className="rounded-2xl border-[1.5px] border-dashed border-line h-[104px] flex flex-col items-center justify-center gap-1 text-ink-mute hover:border-primary/50 hover:text-primary transition-colors"
+                >
+                  <span className="text-2xl leading-none">＋</span>
+                  <span className="text-xs">添加素材</span>
+                </button>
                 {materials.length === 0 && (
                   <div className="col-span-5 text-center text-ink-mute text-sm py-8 card">
                     素材库是空的，点「从电脑上传」加几段视频吧
@@ -160,32 +196,445 @@ function Step1() {
             </div>
           </div>
         )}
+
+        <MaterialModal
+          open={modalOpen}
+          selected={wiz.materialIds}
+          onToggle={wiz.toggleMaterial}
+          onClear={() => wiz.set({ materialIds: [] })}
+          onClose={() => setModalOpen(false)}
+        />
       </CardBody>
     </Card>
   );
 }
 
-function StepPlaceholder({ n }: { n: number }) {
+/* ---------------- 第②步：想说什么 ---------------- */
+function Step2() {
   const wiz = useWizard();
+  const [writing, setWriting] = useState(false);
+  const [error, setError] = useState("");
+  const tonesQ = useQuery({
+    queryKey: ["tone-presets"],
+    queryFn: () => get<OptionItem[]>("/api/options/tone-presets"),
+  });
+  const tones = tonesQ.data ?? [];
+
+  const writeScript = async () => {
+    if (!wiz.subject.trim()) {
+      setError("先说一句想做什么视频吧");
+      return;
+    }
+    setWriting(true);
+    setError("");
+    try {
+      const data = await post<{ script: string; plan: Record<string, unknown> | null }>(
+        "/api/script/plan",
+        {
+          subject: wiz.subject,
+          tone_preset: wiz.tonePreset,
+          merchant_profile_id: wiz.merchantProfileId,
+          has_local_materials: wiz.materialIds.length > 0,
+        },
+      );
+      wiz.set({ script: data.script, directorPlan: data.plan });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "文案没写出来，请稍后重试");
+    } finally {
+      setWriting(false);
+    }
+  };
+
   return (
     <Card>
-      <CardBody className="text-center py-14">
-        <div className="text-ink-mute text-sm">第 {n} 步界面即将到来</div>
-        <Button
-          variant="outline"
-          className="mt-5"
-          onClick={() => wiz.set({ step: n - 1 })}
-        >
-          返回上一步
-        </Button>
+      <CardBody>
+        <div className="text-[19px] font-extrabold">这条视频想说什么？</div>
+        <div className="hint mb-5">
+          用大白话写个大概意思就行，我来帮你写好全部文案。
+        </div>
+
+        <Textarea
+          value={wiz.subject}
+          onChange={(e) => wiz.set({ subject: e.target.value })}
+          placeholder="例：给我们的装修公司做一条工地巡检宣传视频，突出安全和施工规范"
+          rows={3}
+        />
+
+        <div className="flex items-center gap-3 mt-4 flex-wrap">
+          <Button onClick={writeScript} disabled={writing}>
+            {writing ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <Wand2 size={16} />
+            )}
+            {writing ? "正在写…" : "AI 帮我写好"}
+          </Button>
+          {tones.length > 0 && (
+            <div className="flex gap-2 flex-wrap">
+              {tones.map((tone) => (
+                <button
+                  key={tone.id}
+                  onClick={() =>
+                    wiz.set({ tonePreset: wiz.tonePreset === tone.id ? "" : tone.id })
+                  }
+                  className={cn(
+                    "px-4 py-1.5 rounded-full text-[13px] border transition-colors",
+                    wiz.tonePreset === tone.id
+                      ? "bg-primary border-primary text-white font-bold"
+                      : "border-line text-ink-soft hover:border-primary/40",
+                  )}
+                >
+                  {tone.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {wiz.script && (
+          <div className="mt-6">
+            <div className="text-sm font-bold mb-2">我的文案（可精修）</div>
+            <Textarea
+              value={wiz.script}
+              onChange={(e) => wiz.set({ script: e.target.value })}
+              rows={8}
+            />
+            <div className="hint">直接改，改完就按改好的出片。</div>
+          </div>
+        )}
+
+        {error && (
+          <div className="mt-4 rounded-xl bg-red-50 text-red-600 text-sm px-4 py-3">
+            {error}
+          </div>
+        )}
       </CardBody>
     </Card>
   );
 }
 
+/* ---------------- 第③步：套什么包装 ---------------- */
+function Step3() {
+  const wiz = useWizard();
+  const packagingQ = useQuery({
+    queryKey: ["packaging"],
+    queryFn: () => get<OptionItem[]>("/api/options/packaging"),
+  });
+  const styleQ = useQuery({
+    queryKey: ["style-packs"],
+    queryFn: () => get<OptionItem[]>("/api/options/style-packs"),
+    enabled: wiz.source === "ai",
+  });
+  const voicesQ = useQuery({
+    queryKey: ["voices"],
+    queryFn: () => get<Voice[]>("/api/voices"),
+  });
+
+  const packaging = packagingQ.data ?? [];
+  const styles = styleQ.data ?? [];
+  const voices = (voicesQ.data ?? []).slice(0, 6);
+
+  return (
+    <Card>
+      <CardBody>
+        <div className="text-[19px] font-extrabold">想套个现成的包装吗？（可选）</div>
+        <div className="hint mb-5">
+          选了模板，字幕、配音、节奏就照模板来，不用再设置。点卡片就选中。
+        </div>
+
+        {packagingQ.isLoading ? (
+          <div className="flex items-center gap-2 text-ink-mute text-sm py-6">
+            <Loader2 className="animate-spin" size={16} />
+            正在加载…
+          </div>
+        ) : (
+          <div className="grid grid-cols-4 gap-3.5">
+            {packaging.map((p) => {
+              const sel = wiz.packagingTemplate === p.id;
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => wiz.set({ packagingTemplate: p.id })}
+                  className={cn(
+                    "card overflow-hidden text-left transition-all hover:-translate-y-1 relative",
+                    sel
+                      ? "ring-2 ring-primary ring-offset-2 ring-offset-canvas"
+                      : "border-[1.5px] border-transparent hover:border-primary/30",
+                  )}
+                >
+                  <div
+                    className="h-[92px] bg-cover bg-center bg-primary-tint/60 flex items-center justify-center"
+                    style={
+                      p.cover_url
+                        ? { backgroundImage: `url(${mediaUrl(p.cover_url)})` }
+                        : undefined
+                    }
+                  >
+                    {!p.cover_url && (
+                      <Sparkles className="text-primary/50" size={26} />
+                    )}
+                  </div>
+                  {sel && (
+                    <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-primary flex items-center justify-center shadow-primary">
+                      <Check size={14} strokeWidth={3} className="text-white" />
+                    </div>
+                  )}
+                  <div className="p-3.5">
+                    <div className="text-sm font-bold">{p.name}</div>
+                    {p.desc && (
+                      <div className="text-ink-mute text-xs mt-1 line-clamp-2">
+                        {p.desc}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {wiz.source === "ai" && (
+          <>
+            <div className="text-[15px] font-extrabold mt-8 mb-3">
+              画面走什么风格？
+            </div>
+            {styleQ.isLoading ? (
+              <div className="text-ink-mute text-sm">正在加载…</div>
+            ) : (
+              <div className="grid grid-cols-4 gap-3">
+                {styles.map((s) => {
+                  const sel = wiz.stylePackId === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      onClick={() =>
+                        wiz.set({ stylePackId: sel ? null : s.id })
+                      }
+                      className={cn(
+                        "rounded-2xl border-[1.5px] p-4 text-left transition-all",
+                        sel
+                          ? "border-primary bg-primary-tint/50 shadow-primary"
+                          : "border-line bg-white hover:border-primary/40",
+                      )}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="font-bold text-sm">{s.name}</span>
+                        {sel && (
+                          <Check size={15} strokeWidth={3} className="text-primary" />
+                        )}
+                      </div>
+                      {s.desc && (
+                        <div className="text-ink-mute text-xs leading-relaxed line-clamp-2">
+                          {s.desc}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="text-[15px] font-extrabold mt-8 mb-3">用谁的声音念？</div>
+        {voicesQ.isLoading ? (
+          <div className="text-ink-mute text-sm">正在加载…</div>
+        ) : (
+          <div className="grid grid-cols-3 gap-3">
+            {voices.map((v) => {
+              const sel = wiz.voiceName === v.id;
+              return (
+                <button
+                  key={v.id}
+                  onClick={() => wiz.set({ voiceName: sel ? "" : v.id })}
+                  className={cn(
+                    "rounded-2xl border-[1.5px] p-4 flex items-center gap-3 text-left transition-all",
+                    sel
+                      ? "border-primary bg-primary-tint/50 shadow-primary"
+                      : "border-line bg-white hover:border-primary/40",
+                  )}
+                >
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#5B8DF6] to-[#8FB4F8] shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <div className="font-bold text-sm">{v.name}</div>
+                    <div className="text-ink-mute text-xs truncate">{v.note}</div>
+                  </div>
+                  {sel && (
+                    <Check size={16} strokeWidth={3} className="text-primary shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="hint">不选就用默认声音。</div>
+      </CardBody>
+    </Card>
+  );
+}
+
+/* ---------------- 第④步：确认出片 ---------------- */
+function Step4() {
+  const wiz = useWizard();
+  const nav = useNavigate();
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  const sourcesQ = useQuery({
+    queryKey: ["video-sources"],
+    queryFn: () => get<VideoSource[]>("/api/options/video-sources"),
+  });
+  const packagingQ = useQuery({
+    queryKey: ["packaging"],
+    queryFn: () => get<OptionItem[]>("/api/options/packaging"),
+  });
+  const voicesQ = useQuery({
+    queryKey: ["voices"],
+    queryFn: () => get<Voice[]>("/api/voices"),
+  });
+  const quoteQ = useQuery({
+    queryKey: ["quote", wiz.script, wiz.source],
+    queryFn: () =>
+      get<{ title: string; detail: string; note: string }>(
+        `/api/quote/estimate?script=${encodeURIComponent(wiz.script || wiz.subject)}&source=${wiz.source}`,
+      ),
+    enabled: wiz.source === "ai" && !!(wiz.script || wiz.subject),
+    retry: false,
+  });
+
+  const sourceName =
+    sourcesQ.data?.find((s) => s.id === wiz.source)?.name ?? "";
+  const packagingName =
+    packagingQ.data?.find((p) => p.id === wiz.packagingTemplate)?.name ?? "";
+  const voiceName =
+    voicesQ.data?.find((v) => v.id === wiz.voiceName)?.name ?? "默认声音";
+
+  const rows: Array<[string, string]> = [
+    ["画面", wiz.source === "local" ? `我的素材 · ${wiz.materialIds.length} 条` : sourceName],
+    ["主题", wiz.subject || "（未填）"],
+    ["包装", packagingName || "智能推荐"],
+    ["声音", voiceName],
+    ["预计时长", "大约 30 秒"],
+  ];
+
+  const submit = async () => {
+    setSubmitting(true);
+    setError("");
+    try {
+      const data = await post<{ task_id: string }>("/api/tasks", {
+        subject: wiz.subject,
+        script: wiz.script,
+        video_source: wiz.source,
+        material_ids: wiz.materialIds,
+        packaging_template: wiz.packagingTemplate,
+        style_pack_id: wiz.source === "ai" ? wiz.stylePackId : null,
+        voice_name: wiz.voiceName,
+        video_count: wiz.videoCount,
+        tone_preset: wiz.tonePreset,
+        merchant_profile_id: wiz.merchantProfileId,
+        director_plan: wiz.directorPlan,
+      });
+      wiz.set({ taskId: data.task_id });
+      nav(`/progress/${data.task_id}`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "提交失败，请稍后重试");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardBody>
+        <div className="text-[19px] font-extrabold">看一眼，没问题就开始</div>
+        <div className="hint mb-5">
+          这些就是会用到的全部内容，想改哪项点上方步骤回去。
+        </div>
+
+        <div>
+          {rows.map(([k, v]) => (
+            <div
+              key={k}
+              className="flex py-3 border-b border-line/70 text-[14.5px]"
+            >
+              <span className="w-20 shrink-0 text-ink-mute">{k}</span>
+              <span className="font-bold truncate">{v}</span>
+            </div>
+          ))}
+        </div>
+
+        {wiz.script && (
+          <div className="mt-5 rounded-2xl bg-canvas p-5">
+            <div className="text-sm font-bold mb-2">文案</div>
+            <div className="text-[13.5px] text-ink-soft leading-relaxed line-clamp-4 whitespace-pre-wrap">
+              {wiz.script}
+            </div>
+          </div>
+        )}
+
+        <div className="text-sm font-bold mt-7 mb-2.5">想做几个版本？</div>
+        <div className="flex gap-2.5">
+          {[1, 3].map((n) => (
+            <button
+              key={n}
+              onClick={() => wiz.set({ videoCount: n })}
+              className={cn(
+                "px-5 py-2 rounded-full text-sm border transition-colors",
+                wiz.videoCount === n
+                  ? "bg-primary border-primary text-white font-bold"
+                  : "border-line text-ink-soft hover:border-primary/40",
+              )}
+            >
+              {n === 1 ? "1 个版本" : "3 个版本（不同风格，挑一条）"}
+            </button>
+          ))}
+        </div>
+
+        {wiz.source === "ai" && quoteQ.data && (
+          <div className="mt-6 rounded-2xl border-[1.5px] border-primary/25 bg-primary-tint/40 p-5">
+            <div className="flex py-1 text-[14.5px]">
+              <span className="w-20 shrink-0 text-ink-mute">
+                {quoteQ.data.title}
+              </span>
+              <span className="font-bold">{quoteQ.data.detail}</span>
+            </div>
+            <div className="hint !mt-2">{quoteQ.data.note}</div>
+          </div>
+        )}
+
+        {error && (
+          <div className="mt-5 rounded-xl bg-red-50 text-red-600 text-sm px-4 py-3">
+            {error}
+          </div>
+        )}
+
+        <div className="mt-7">
+          <Button size="lg" onClick={submit} disabled={submitting}>
+            {submitting ? (
+              <Loader2 size={18} className="animate-spin" />
+            ) : (
+              <Sparkles size={18} />
+            )}
+            {submitting ? "正在提交…" : "一键剪辑"}
+          </Button>
+          <div className="text-center mt-3.5 text-[13px] text-ink-mute">
+            文案、字幕、配乐想自己细调？{" "}
+            <span className="text-primary font-bold cursor-pointer">
+              去精细剪辑 →
+            </span>
+          </div>
+          <div className="hint text-center">
+            制作过程可以放后台，做好了会提醒你。
+          </div>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+/* ---------------- 向导外壳 ---------------- */
 export function Wizard() {
   const { t } = useI18n();
-  const nav = useNavigate();
   const wiz = useWizard();
   const steps = [
     { key: "s1", label: t("wizard.step1") },
@@ -199,7 +648,14 @@ export function Wizard() {
       ? `画面：我的素材 ${wiz.materialIds.length} 条`
       : `画面：${wiz.source === "stock" ? "AI 自动配" : "AI 生成"}`,
     wiz.subject ? `主题：${wiz.subject.slice(0, 12)}` : null,
+    wiz.packagingTemplate && wiz.packagingTemplate !== "auto"
+      ? `包装：${wiz.packagingTemplate}`
+      : null,
+    wiz.voiceName ? `声音：${wiz.voiceName}` : null,
   ].filter(Boolean);
+
+  const canNext =
+    wiz.step !== 2 || wiz.subject.trim() || wiz.script.trim();
 
   return (
     <div>
@@ -226,26 +682,39 @@ export function Wizard() {
       )}
 
       {wiz.step === 1 && <Step1 />}
-      {wiz.step !== 1 && <StepPlaceholder n={wiz.step} />}
+      {wiz.step === 2 && <Step2 />}
+      {wiz.step === 3 && <Step3 />}
+      {wiz.step === 4 && <Step4 />}
 
-      <div className="flex justify-between mt-6">
-        <Button
-          variant="outline"
-          disabled={wiz.step === 1}
-          onClick={() => wiz.set({ step: wiz.step - 1 })}
-        >
-          ← {t("wizard.prev")}
-        </Button>
-        {wiz.step < 4 ? (
-          <Button onClick={() => wiz.set({ step: wiz.step + 1 })}>
-            {t("wizard.next")}：{steps[wiz.step].label} →
+      {wiz.step < 4 && (
+        <div className="flex justify-between mt-6">
+          <Button
+            variant="outline"
+            disabled={wiz.step === 1}
+            onClick={() => wiz.set({ step: wiz.step - 1 })}
+          >
+            ← {t("wizard.prev")}
           </Button>
-        ) : (
-          <Button size="lg" className="!w-auto px-10" onClick={() => nav("/")}>
-            开始制作
+          <div className="flex flex-col items-end gap-1.5">
+            {!canNext && (
+              <span className="text-red-500 text-xs">先说一句想做什么视频吧</span>
+            )}
+            <Button
+              disabled={!canNext}
+              onClick={() => wiz.set({ step: wiz.step + 1 })}
+            >
+              {t("wizard.next")}：{steps[wiz.step].label} →
+            </Button>
+          </div>
+        </div>
+      )}
+      {wiz.step === 4 && (
+        <div className="flex justify-start mt-6">
+          <Button variant="outline" onClick={() => wiz.set({ step: 3 })}>
+            ← {t("wizard.prev")}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

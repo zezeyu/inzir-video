@@ -74,3 +74,4 @@ packaging/**/.cache/
 # 前端构建中间产物
 *.tsbuildinfo
 vite.config.d.ts
+desktop-web/vite.config.js

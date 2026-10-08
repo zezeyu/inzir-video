@@ -289,6 +289,21 @@ def get_task_snapshot(task_id: str) -> dict | None:
     return dict(snap) if snap else None
 
 
+def _media_url_for_task_file(task_id: str, abs_path: str) -> str | None:
+    """任务目录下的绝对路径 → /media 直读地址（防穿越）。"""
+    from pathlib import Path
+
+    from app.utils import utils
+
+    try:
+        root = Path(utils.task_dir(task_id)).resolve()
+        target = Path(abs_path).resolve()
+        rel = target.relative_to(root)
+    except Exception:  # noqa: BLE001 — 路径非法时返回空地址
+        return None
+    return f"/media/task/{task_id}/{rel.as_posix()}"
+
+
 def task_progress_view(snap: dict) -> dict:
     """任务快照 → 前端进度视图（含六阶段映射）。"""
     state = snap.get("state")
@@ -312,17 +327,27 @@ def task_progress_view(snap: dict) -> dict:
         }
         for i, key in enumerate(STAGE_ORDER)
     ]
+    task_id = snap.get("task_id") or ""
+    combined = snap.get("combined_video")
+    video_files = snap.get("video_files") or []
     return {
-        "task_id": snap.get("task_id"),
+        "task_id": task_id,
         "status": status,
         "progress": int(snap.get("progress") or 0),
         "stage": stage_key or None,
         "stages": stages,
         "subject": snap.get("video_subject") or "",
         "title": snap.get("title") or "",
+        "script": snap.get("script") or "",
         "error": snap.get("error") if status == "failed" else None,
         "failed_stage": snap.get("failed_stage"),
         "video_files": snap.get("video_files") or [],
-        "combined_video": snap.get("combined_video"),
+        "combined_video": combined,
+        "video_url": _media_url_for_task_file(task_id, combined) if combined else None,
+        "video_urls": [
+            u for u in
+            (_media_url_for_task_file(task_id, p) for p in video_files)
+            if u
+        ],
         "updated_at": snap.get("updated_at"),
     }
