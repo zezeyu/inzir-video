@@ -68,6 +68,7 @@ except Exception:  # noqa: BLE001 — 封面只是展示增强：模块缺失/�
     thumbnail = None
 from app.services import diagnostics as diagnostics_service
 from app.services import demo_content
+from app.services import director
 from app.services import output_templates
 from app.services import packaging_templates
 from app.services import script_compliance
@@ -8858,6 +8859,22 @@ def _submit_quick_generation(subject, decision, script="", overrides=None):
     params.viral_reference = str(
         st.session_state.get("viral_reference_input", "")
     ).strip()
+    # 剪辑指导方案（内部合同，用户永远看不到 JSON）：随任务落盘由引擎执行；
+    # 文案以确认页改后的内容为准，方案句子同步（角色/画面指导按序对位）。
+    plan_data = st.session_state.get("quick_director_plan") or {}
+    if plan_data:
+        plan = director.DirectorPlan.from_dict(dict(plan_data))
+        if script.strip():
+            plan = director.sync_plan_sentences(plan, script)
+        params.director_plan = plan.to_dict()
+        rebuilt = director.plan_to_script(plan).strip()
+        if rebuilt:
+            # 停顿记号从方案回注：确认区看的是干净稿，TTS 要的是带节奏稿。
+            params.video_script = rebuilt
+        if plan.title_text:
+            params.title_lines = [plan.title_text]
+        if plan.title_style_id:
+            params.title_style = plan.title_style_id
 
     selected_profile = _selected_merchant_profile()
     # 全 AI 广告（PRD 4.2.2）：风格包锚点进镜头提示词（任务层 prompt_director
@@ -9395,6 +9412,118 @@ QUICK_TONE_PRESETS = {
 }
 
 
+# 「AI 帮我写好」的草稿走 pending 中转：确认区编辑框在按钮上方、本轮已
+# 实例化，直接写它的控件键会被 Streamlit 拒绝；下一轮渲染前统一落键。
+QUICK_PLAN_PENDING_KEY = "quick_plan_pending"
+
+
+def _quick_generate_plan_draft(subject: str) -> None:
+    """「AI 帮我写好」：一次调用出剪辑指导方案（标题+文案+逐句剪辑指导）。
+
+    用户只看文案（进确认区可改）；方案 JSON 存会话、随提交进任务，机器
+    执行。方案失败降级为「只出文案」老路径；再失败明确报错，绝不假装
+    成功（此前有"说写好了、框里是空的"实案）。
+    """
+    if not str(subject or "").strip():
+        st.session_state[QUICK_PLAN_PENDING_KEY] = {"warning": tr("Quick Create Empty")}
+        return
+    draft = ""
+    plan_dict: dict = {}
+    with st.spinner(tr("Wizard Script Draft Working")):
+        try:
+            profile = _selected_merchant_profile()
+            merchant_text = (
+                "、".join(
+                    bit
+                    for bit in (
+                        getattr(profile, "industry", ""),
+                        getattr(profile, "main_business", ""),
+                        getattr(profile, "target_customer", ""),
+                    )
+                    if bit
+                )
+                if profile
+                else ""
+            )
+            plan = director.generate_director_plan(
+                _quick_script_subject_anchor(subject),
+                merchant_text=merchant_text,
+                tone=_quick_tone_prompt(),
+                packaging_id=str(st.session_state.get("packaging_template") or ""),
+                has_local_materials=bool(
+                    st.session_state.get("selected_local_asset_ids")
+                ),
+                title_styles=tuple(text_templates.TEXT_TEMPLATES),
+                subtitle_styles=tuple(output_templates.SUBTITLE_TEMPLATES),
+                transitions=tuple(
+                    sorted(
+                        {
+                            preset.transition
+                            for preset in packaging_templates.PACKAGING_TEMPLATES.values()
+                            if preset.transition
+                        }
+                    )
+                ),
+            )
+        except Exception as exc:  # noqa: BLE001 - 对用户说人话
+            logger.warning(f"director plan failed: {exc}")
+            plan = None
+        if plan is not None:
+            draft = director.plan_to_script(plan).strip()
+            plan_dict = plan.to_dict()
+    if not draft:
+        # 降级链：方案没成，至少把文案写出来（老路径，用户可继续）。
+        try:
+            draft = str(
+                llm.generate_script(
+                    video_subject=_quick_script_subject_anchor(subject),
+                    language=str(st.session_state.get("video_language") or ""),
+                    video_script_prompt=_quick_tone_prompt(),
+                    viral_reference=str(
+                        st.session_state.get("viral_reference_input") or ""
+                    ).strip(),
+                )
+                or ""
+            ).strip()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"quick script draft failed: {exc}")
+    st.session_state[QUICK_PLAN_PENDING_KEY] = {
+        "draft": draft,
+        "plan": plan_dict,
+    }
+
+
+def _apply_pending_quick_script() -> None:
+    """把 AI 草稿从 pending 中转落进确认区（控件键必须在实例化前写）。"""
+    pending = st.session_state.pop(QUICK_PLAN_PENDING_KEY, None) or {}
+    if not pending:
+        return
+    if pending.get("warning"):
+        st.warning(str(pending["warning"]))
+        return
+    draft = str(pending.get("draft") or "").strip()
+    if not draft:
+        st.error(tr("Wizard Script Draft Failed"))
+        return
+    st.session_state[QUICK_PREFILL_SCRIPT_KEY] = draft
+    # 确认区给用户看干净口播稿；[pause] 停顿记号留在方案里，出片时注入。
+    st.session_state[QUICK_PREFILL_SCRIPT_EDITOR_KEY] = (
+        utils.remove_pause_tags(draft).strip() or draft
+    )
+    st.session_state["quick_script_origin"] = "ai"
+    if pending.get("plan"):
+        st.session_state["quick_director_plan"] = dict(pending["plan"])
+    st.toast(tr("Wizard Script Draft Done"), icon=":material/auto_awesome:")
+
+
+def _clear_quick_script_draft() -> None:
+    """「不用这条文案，重新写」回调（回调里写控件键合法）。"""
+    st.session_state.pop(QUICK_PREFILL_SCRIPT_KEY, None)
+    st.session_state.pop(QUICK_PREFILL_SCRIPT_EDITOR_KEY, None)
+    st.session_state.pop("quick_script_origin", None)
+    st.session_state.pop("quick_director_plan", None)
+
+
 def _quick_script_subject_anchor(subject: str) -> str:
     """主题锚点：把所选商家档案拼进主题，防止宽泛主题写成别人家的故事。
 
@@ -9517,6 +9646,14 @@ def _quick_wizard_footer(step_index: int, show_next: bool = True) -> None:
             type="primary",
             use_container_width=True,
         ):
+            if step_index == 2 and not (
+                str(st.session_state.get("quick_create_subject") or "").strip()
+                or _current_quick_prefill_script()
+            ):
+                # 前置校验：内容问题在第②步就说，不许拖到第④步才报
+                # （用户实报"都到最后一步了才说没写想做什么样的视频"）。
+                st.warning(tr("Quick Create Empty"))
+                return
             st.session_state["quick_wizard_step"] = step_index + 1
             st.rerun(scope="app")
 
@@ -9593,50 +9730,6 @@ def _render_quick_create_card():
                 label_visibility="collapsed",
             ).strip()
 
-            # 「AI 帮我写好」：按主题 + 口气现写文案，落进「文案已就绪」编辑区，
-            # 出片直接用它、也可以就地改两句（v3 原型第②步）。
-            if st.button(
-                tr("Wizard Script Draft Button"),
-                key="quick_script_draft_generate",
-                icon=":material/auto_awesome:",
-                type="primary",
-            ):
-                if not subject:
-                    st.warning(tr("Quick Create Empty"))
-                else:
-                    with st.spinner(tr("Wizard Script Draft Working")):
-                        draft = ""
-                        try:
-                            draft = str(
-                                llm.generate_script(
-                                    video_subject=_quick_script_subject_anchor(
-                                        subject
-                                    ),
-                                    language=str(
-                                        st.session_state.get("video_language") or ""
-                                    ),
-                                    video_script_prompt=_quick_tone_prompt(),
-                                    viral_reference=str(
-                                        st.session_state.get("viral_reference_input")
-                                        or ""
-                                    ).strip(),
-                                )
-                                or ""
-                            ).strip()
-                        except Exception as exc:  # noqa: BLE001 - 对用户说人话
-                            logger.warning("quick script draft failed: %s", exc)
-                        time.sleep(0.4)
-                    if draft:
-                        st.session_state[QUICK_PREFILL_SCRIPT_KEY] = draft
-                        st.session_state[QUICK_PREFILL_SCRIPT_EDITOR_KEY] = draft
-                        st.session_state["quick_script_origin"] = "ai"
-                        st.toast(
-                            tr("Wizard Script Draft Done"),
-                            icon=":material/auto_awesome:",
-                        )
-                        st.rerun(scope="app")
-                        return
-                    st.error(tr("Wizard Script Draft Failed"))
 
 
             st.markdown(
@@ -9666,31 +9759,44 @@ def _render_quick_create_card():
                     label_visibility="collapsed",
                 )
 
-            # 文案已就绪：一键追爆款带来的精修文案，或「AI 帮我写好」的草稿。
-            # 出片不再另写；可就地微调，也可以整条丢掉回到「AI 按主题现写」。
-            prefill_script = _current_quick_prefill_script()
-            if prefill_script:
-                with st.container(border=True):
-                    st.caption(
-                        tr("Wizard Script Draft Notice")
-                        if str(st.session_state.get("quick_script_origin") or "")
-                        == "ai"
-                        else tr("Trending Prefill Notice")
-                    )
-                    st.text_area(
-                        tr("Trending Draft Title"),
-                        key=QUICK_PREFILL_SCRIPT_EDITOR_KEY,
-                        height=140,
-                        label_visibility="collapsed",
-                    )
+            # ---- 文案确认区（常驻）：AI 的方案草稿或自己写的文案 ----
+            # 文案是这条片的"合同"：生成前必须看到、能改（2026-10-08 拍板：
+            # 不能整条视频做完了才知道说了什么）；自己写的文案同等出片效力。
+            _apply_pending_quick_script()
+            with st.container(border=True):
+                if str(st.session_state.get("quick_script_origin") or "") == "ai":
+                    st.caption(tr("Wizard Script Draft Notice"))
+                elif str(
+                    st.session_state.get(QUICK_PREFILL_SCRIPT_KEY) or ""
+                ).strip():
+                    st.caption(tr("Trending Prefill Notice"))
+                else:
+                    st.caption(tr("Wizard Script Editor Help"))
+                st.text_area(
+                    tr("Trending Draft Title"),
+                    key=QUICK_PREFILL_SCRIPT_EDITOR_KEY,
+                    height=170,
+                    label_visibility="collapsed",
+                )
+                action_cols = st.columns([1.6, 1])
+                with action_cols[0]:
+                    if st.button(
+                        tr("Wizard Script Draft Button"),
+                        key="quick_script_draft_generate",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        _quick_generate_plan_draft(subject)
+                        st.rerun(scope="app")
+                        return
+                with action_cols[1]:
                     if st.button(
                         tr("Trending Prefill Clear"),
                         key="quick_prefill_clear_button",
                         icon=":material/refresh:",
                         use_container_width=True,
                     ):
-                        st.session_state.pop(QUICK_PREFILL_SCRIPT_KEY, None)
-                        st.session_state.pop(QUICK_PREFILL_SCRIPT_EDITOR_KEY, None)
+                        _clear_quick_script_draft()
                         st.rerun(scope="app")
                         return
             _quick_wizard_footer(2)
@@ -14456,12 +14562,12 @@ def _handoff_trending_to_create(script: str, keyword: str) -> None:
 
 
 def _current_quick_prefill_script() -> str:
-    """四步流程「文案已就绪」的当前值：一键追爆款带来的精修文案。"""
-    if not str(st.session_state.get(QUICK_PREFILL_SCRIPT_KEY) or "").strip():
-        return ""
-    return str(
-        st.session_state.get(QUICK_PREFILL_SCRIPT_EDITOR_KEY) or ""
-    ).strip()
+    """四步流程「我的文案」当前值：AI 写的草稿或用户自己写的文案。
+
+    一律取编辑框当前内容——自己写的文案同样是出片依据（此前只有 AI 草稿
+    才生效、自己写的会被无视，且空稿 bug 让"写好了"变谎言）。
+    """
+    return str(st.session_state.get(QUICK_PREFILL_SCRIPT_EDITOR_KEY) or "").strip()
 
 
 def _render_trending_page() -> None:

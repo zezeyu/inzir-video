@@ -585,6 +585,12 @@ def test_quick_card_markdown_has_no_stray_div_or_codeblock_risk():
         "_render_quick_packaging_picker": MagicMock(),
         # 四步流程第一步：选画面素材（面板交互另有 AppTest 用例覆盖）。
         "_render_quick_material_step": MagicMock(),
+        # 文案确认区（第五十四批）：pending 中转 / 方案草稿 / 清空走桩。
+        "_apply_pending_quick_script": MagicMock(),
+        "_quick_generate_plan_draft": MagicMock(),
+        "_clear_quick_script_draft": MagicMock(),
+        "QUICK_PREFILL_SCRIPT_KEY": "quick_prefill_script",
+        "QUICK_PREFILL_SCRIPT_EDITOR_KEY": "quick_prefill_script_editor",
         # 四步向导外壳（v3）：步骤条/摘要/分步卡走真实组件，HTML 平衡性照测。
         "create_wizard": create_wizard,
         "_quick_wizard_step": None,
@@ -657,6 +663,12 @@ def _card_namespace(session, current_task_renderer):
         "_render_quick_packaging_picker": MagicMock(),
         # 四步流程第一步：选画面素材（面板交互另有 AppTest 用例覆盖）。
         "_render_quick_material_step": MagicMock(),
+        # 文案确认区（第五十四批）：pending 中转 / 方案草稿 / 清空走桩。
+        "_apply_pending_quick_script": MagicMock(),
+        "_quick_generate_plan_draft": MagicMock(),
+        "_clear_quick_script_draft": MagicMock(),
+        "QUICK_PREFILL_SCRIPT_KEY": "quick_prefill_script",
+        "QUICK_PREFILL_SCRIPT_EDITOR_KEY": "quick_prefill_script_editor",
         # 四步向导外壳（v3）：步骤条/摘要/分步卡走真实组件，HTML 平衡性照测。
         "create_wizard": create_wizard,
         "_quick_wizard_step": None,

@@ -1,0 +1,95 @@
+"""剪辑指导方案（director）守护：封闭词表、降级链、文案同步。
+
+产品定位：JSON 是引擎与大模型的内部合同，用户只看文案。方案必须可降级
+（解析失败 → None → 调用方退回只出文案老路径），永不挡出片。
+"""
+
+import json
+
+from app.services import director
+
+
+def _plan_payload() -> dict:
+    return {
+        "title_text": "汽车托运三千公里，到底怎么收费？",
+        "title_style_id": "open_headline",
+        "title_start_sec": 0,
+        "title_end_sec": 3,
+        "sentences": [
+            {
+                "id": "s1",
+                "text": "三千多公里你不会真的托运回去吧？",
+                "role": "hook",
+                "emphasis": ["三千多公里"],
+                "pause_after_sec": 0.5,
+            },
+            {
+                "id": "s2",
+                "text": "现在汽车托运每公里不到5毛钱，比油费还划算",
+                "role": "point",
+                "emphasis": ["不到5毛钱"],
+            },
+        ],
+        "visuals": [
+            {
+                "sentence_id": "s1",
+                "source": "local",
+                "hint": "运车板车在高速上行驶",
+                "camera": "push_in",
+            }
+        ],
+        "subtitle_style_id": "hot_quote",
+        "transition": "ZoomIn",
+    }
+
+
+def test_generate_plan_parses_fenced_json():
+    raw = "好的，方案如下：\n```json\n" + json.dumps(_plan_payload(), ensure_ascii=False) + "\n```"
+    plan = director.generate_director_plan(
+        "汽车托运价格", llm_fn=lambda prompt: raw
+    )
+    assert plan is not None
+    assert plan.title_text.startswith("汽车托运")
+    assert plan.sentences[0].role == "hook"
+    assert plan.visuals[0].camera == "push_in"
+    assert plan.packaging_id == ""
+
+
+def test_generate_plan_rejects_garbage_and_returns_none():
+    assert director.generate_director_plan("x", llm_fn=lambda p: "Error: no key") is None
+    assert director.generate_director_plan("x", llm_fn=lambda p: '{"sentences": []}') is None
+
+
+def test_plan_clamps_unknown_values_to_engine_menu():
+    """LLM 发明菜要被拒：坏词表值回落默认，不进引擎。"""
+    payload = _plan_payload()
+    payload["sentences"][0]["role"] = "cinematic_magic"
+    payload["visuals"][0]["camera"] = "dolly_zoom_9000"
+    payload["visuals"][0]["source"] = "hologram"
+    plan = director.DirectorPlan.from_dict(payload)
+    assert plan.sentences[0].role == "point"
+    assert plan.visuals[0].camera == "static"
+    assert plan.visuals[0].source == "stock"
+
+
+def test_plan_to_script_keeps_pause_markers():
+    plan = director.DirectorPlan.from_dict(_plan_payload())
+    script = director.plan_to_script(plan)
+    assert script.startswith("三千多公里")
+    assert "[pause: 0.5s]" in script
+    assert "[pause: 0.4s]" in script  # 第二句默认停顿
+
+
+def test_sync_plan_sentences_same_count_keeps_guides():
+    plan = director.DirectorPlan.from_dict(_plan_payload())
+    director.sync_plan_sentences(plan, "第一句改了。第二句也改了。")
+    assert [s.text for s in plan.sentences] == ["第一句改了", "第二句也改了"]
+    assert plan.visuals[0].sentence_id == "s1"  # 逐句指导保留
+    assert plan.sentences[0].emphasis == []  # 改过的句子不再背旧强调词
+
+
+def test_sync_plan_sentences_rebuilds_on_count_change():
+    plan = director.DirectorPlan.from_dict(_plan_payload())
+    director.sync_plan_sentences(plan, "只留一句。")
+    assert len(plan.sentences) == 1
+    assert plan.visuals[0].sentence_id == "s1"

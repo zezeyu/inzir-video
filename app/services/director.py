@@ -1,0 +1,307 @@
+"""剪辑指导方案（导演方案）——大模型 × 引擎能力的内部合同。
+
+产品定位（2026-10-08 拍板）：JSON 只给机器看，用户只看文案和成片。
+大模型从引擎的**有限能力菜单**里"点菜"（标题样式/字幕样式/转场/运镜/
+强调词），不允许发明菜——方案字段全是封闭词表，生成后逐项校验，坏值
+回落默认；整体校验不过则降级为"只出文案 + 包装模板"老路径，永不出坏片。
+
+风格纪律：**包装模板是风格基调，导演只做基调内的逐句微调**（防"情感字幕
+配快切"式混搭）。配音先行：句长时间轴 TTS 后回填，方案里不写死每句几秒。
+
+降级链：方案(校验通过) → 只出文案(方案解析失败) → 现有管线(无方案)。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import asdict, dataclass, field
+
+from loguru import logger
+
+# 引擎能力菜单（封闭词表）：与 app/services/output_templates、
+# app/services/text_templates、app/services/packaging_templates 的注册 id
+# 对齐；generate_director_plan 的提示词从这里取，校验器也从这里拒。
+CAMERA_MOVES: tuple[str, ...] = ("static", "push_in", "pull_out", "pan")
+SENTENCE_ROLES: tuple[str, ...] = ("hook", "point", "proof", "cta")
+VISUAL_SOURCES: tuple[str, ...] = ("local", "stock", "ai")
+
+DEFAULT_SUBTITLE_STYLE = "hot_quote"
+DEFAULT_TRANSITION = "ZoomIn"
+DEFAULT_TITLE_STYLE = "open_headline"
+
+_TITLE_WINDOW_MAX_END_SEC = 5.0
+
+
+@dataclass
+class SentencePlan:
+    """一句口播的处理方式。id 供 visuals 对位；实际时间轴 TTS 后回填。"""
+
+    id: str
+    text: str
+    role: str = "point"
+    emphasis: list[str] = field(default_factory=list)
+    pause_after_sec: float = 0.4
+
+
+@dataclass
+class VisualPlan:
+    """一句话配什么画面。source=ai 时 hint 进提示词导演；local/stock 是挑选意象。"""
+
+    sentence_id: str
+    source: str = "stock"
+    hint: str = ""
+    camera: str = "static"
+
+
+@dataclass
+class DirectorPlan:
+    """整条片的拍摄剪辑方案（内部合同）。缺省字段走包装模板。"""
+
+    title_text: str = ""
+    title_style_id: str = ""
+    title_start_sec: float = 0.0
+    title_end_sec: float = 3.0
+    sentences: list[SentencePlan] = field(default_factory=list)
+    visuals: list[VisualPlan] = field(default_factory=list)
+    subtitle_style_id: str = ""
+    transition: str = ""
+    voice_template_id: str = ""
+    packaging_id: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "DirectorPlan":
+        sentences = [
+            SentencePlan(
+                id=str(item.get("id") or f"s{index + 1}"),
+                text=str(item.get("text") or "").strip(),
+                role=_clamp(item.get("role"), SENTENCE_ROLES, "point"),
+                emphasis=[str(word) for word in (item.get("emphasis") or []) if word],
+                pause_after_sec=_clamp_float(item.get("pause_after_sec"), 0.0, 2.0, 0.4),
+            )
+            for index, item in enumerate(data.get("sentences") or [])
+            if str(item.get("text") or "").strip()
+        ]
+        visuals = [
+            VisualPlan(
+                sentence_id=str(item.get("sentence_id") or ""),
+                source=_clamp(item.get("source"), VISUAL_SOURCES, "stock"),
+                hint=str(item.get("hint") or "").strip(),
+                camera=_clamp(item.get("camera"), CAMERA_MOVES, "static"),
+            )
+            for item in data.get("visuals") or []
+        ]
+        title_start = _clamp_float(data.get("title_start_sec"), 0.0, 10.0, 0.0)
+        title_end = _clamp_float(data.get("title_end_sec"), 1.0, 30.0, 3.0)
+        if title_end <= title_start:
+            title_end = min(title_start + 3.0, _TITLE_WINDOW_MAX_END_SEC + 10.0)
+        return cls(
+            title_text=str(data.get("title_text") or "").strip(),
+            title_style_id=str(data.get("title_style_id") or "").strip(),
+            title_start_sec=title_start,
+            title_end_sec=title_end,
+            sentences=sentences,
+            visuals=visuals,
+            subtitle_style_id=str(data.get("subtitle_style_id") or "").strip(),
+            transition=str(data.get("transition") or "").strip(),
+            voice_template_id=str(data.get("voice_template_id") or "").strip(),
+            packaging_id=str(data.get("packaging_id") or "").strip(),
+        )
+
+
+def _clamp(value, allowed: tuple[str, ...], default: str) -> str:
+    text = str(value or "").strip()
+    return text if text in allowed else default
+
+
+def _clamp_float(value, low: float, high: float, default: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    return min(max(number, low), high)
+
+
+def plan_to_script(plan: DirectorPlan) -> str:
+    """方案 → 口播全文（TTS 输入）：句间按 pause_after_sec 插停顿标记。"""
+    parts: list[str] = []
+    for sentence in plan.sentences:
+        text = sentence.text.strip()
+        if not text:
+            continue
+        parts.append(text)
+        if sentence.pause_after_sec > 0:
+            parts.append(f"[pause: {sentence.pause_after_sec:.1f}s]")
+    return "".join(parts).replace("[pause: 0.0s]", "").strip()
+
+
+def plan_to_visual_hints(plan: DirectorPlan) -> list[str]:
+    """方案 → 逐句画面意象（按叙述顺序），供素材匹配/搜索词消费。"""
+    hints: list[str] = []
+    for visual in plan.visuals:
+        hint = visual.hint.strip()
+        if hint and hint not in hints:
+            hints.append(hint)
+    return hints
+
+
+def sync_plan_sentences(plan: DirectorPlan, edited_text: str) -> DirectorPlan:
+    """用户在确认页改过文案后，把方案的 sentences 同步成改后的句子。
+
+    句数对得上就原位替换（保住逐句 visual/role 指导）；对不上按句号重建
+    （visual 按顺序对位，多退少补不发明）。emphasis 清空——改过的句子
+    里哪些词该强调已经不是模型当时看的那句了。
+    """
+    edited = [
+        part.strip()
+        for part in re.split(r"[。！？!?\n]+", edited_text or "")
+        if part.strip()
+    ]
+    if not edited:
+        return plan
+    if len(edited) == len(plan.sentences):
+        for sentence, text in zip(plan.sentences, edited):
+            sentence.text = text
+            sentence.emphasis = []
+        return plan
+    plan.sentences = [
+        SentencePlan(id=f"s{index + 1}", text=text) for index, text in enumerate(edited)
+    ]
+    for index, visual in enumerate(plan.visuals):
+        visual.sentence_id = f"s{index + 1}" if index < len(edited) else ""
+    plan.visuals = [
+        visual for visual in plan.visuals if visual.sentence_id
+    ]
+    return plan
+
+
+_DIRECTOR_SYSTEM_PROMPT = """# Role：短视频导演
+给一条商家短视频出「拍摄剪辑方案」，只输出 JSON（不要解释、不要 markdown）。
+
+## 纪律
+1. 所有样式/手法字段只能从给出的菜单里选，不许发明。
+2. 口播文案口语化、像真人说话：4~6 句，第一句是钩子，最后一句引导互动。
+3. emphasis 是句子里真正要强调的词（0~2 个，必须是句中原文）。
+4. visuals.hint 是这句的画面意象（6~12 字，中文）；有实拍素材可选时偏 local。
+5. 整条片一个感觉：字幕/转场服从包装模板的基调。
+
+## 输出 JSON 结构
+{
+  "title_text": "标题（12~20 字钩子）",
+  "title_style_id": "<菜单>",
+  "title_start_sec": 0, "title_end_sec": 3,
+  "sentences": [{"id": "s1", "text": "…", "role": "hook|point|proof|cta",
+                 "emphasis": ["…"], "pause_after_sec": 0.5}],
+  "visuals": [{"sentence_id": "s1", "source": "local|stock|ai",
+               "hint": "…", "camera": "<菜单>"}],
+  "subtitle_style_id": "<菜单>", "transition": "<菜单>",
+  "voice_template_id": "", "packaging_id": ""
+}
+"""
+
+
+def _build_director_prompt(
+    subject: str,
+    merchant_text: str,
+    tone: str,
+    packaging_desc: str,
+    has_local_materials: bool,
+    title_styles: tuple[str, ...],
+    subtitle_styles: tuple[str, ...],
+    transitions: tuple[str, ...],
+) -> str:
+    source_hint = (
+        "商家有实拍素材，visuals 优先 source=local。"
+        if has_local_materials
+        else "没有实拍素材，visuals 用 stock 或 ai。"
+    )
+    return (
+        f"{_DIRECTOR_SYSTEM_PROMPT}\n"
+        f"## 输入\n"
+        f"- 主题：{subject}\n"
+        f"- 这家店：{merchant_text or '通用'}\n"
+        f"- 口气：{tone or '不限'}\n"
+        f"- 风格基调（包装模板）：{packaging_desc or '不限'}\n"
+        f"- {source_hint}\n"
+        f"## 菜单\n"
+        f"- title_style_id：{', '.join(title_styles)}\n"
+        f"- subtitle_style_id：{', '.join(subtitle_styles)}\n"
+        f"- transition：{', '.join(transitions)}\n"
+        f"- camera：{', '.join(CAMERA_MOVES)}\n"
+    )
+
+
+def _extract_json(raw: str) -> dict:
+    """从模型回复里抠出 JSON 对象（容忍 ```json 围栏与前后废话）。"""
+    text = str(raw or "").strip()
+    if not text:
+        return {}
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
+    if fenced:
+        text = fenced.group(1)
+    else:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start < 0 or end <= start:
+            return {}
+        text = text[start : end + 1]
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def generate_director_plan(
+    subject: str,
+    *,
+    merchant_text: str = "",
+    tone: str = "",
+    packaging_id: str = "",
+    packaging_desc: str = "",
+    has_local_materials: bool = False,
+    title_styles: tuple[str, ...] = (DEFAULT_TITLE_STYLE,),
+    subtitle_styles: tuple[str, ...] = (DEFAULT_SUBTITLE_STYLE,),
+    transitions: tuple[str, ...] = (DEFAULT_TRANSITION,),
+    llm_fn=None,
+    max_attempts: int = 2,
+) -> DirectorPlan | None:
+    """生成剪辑指导方案；失败返回 None（调用方降级为"只出文案"老路径）。
+
+    ``llm_fn(prompt) -> str`` 便于测试注入；默认走 llm._generate_response。
+    至多尝试 max_attempts 次，坏 JSON / 空文案算失败。
+    """
+    prompt = _build_director_prompt(
+        subject=subject,
+        merchant_text=merchant_text,
+        tone=tone,
+        packaging_desc=packaging_desc,
+        has_local_materials=has_local_materials,
+        title_styles=title_styles,
+        subtitle_styles=subtitle_styles,
+        transitions=transitions,
+    )
+    if llm_fn is None:
+        from app.services import llm as llm_module
+
+        llm_fn = llm_module._generate_response
+    for attempt in range(max_attempts):
+        try:
+            raw = llm_fn(prompt)
+        except Exception as exc:  # noqa: BLE001 - 方案失败不挡出片
+            logger.warning(f"director plan call failed (attempt {attempt + 1}): {exc}")
+            continue
+        data = _extract_json(raw)
+        if not data:
+            logger.warning(f"director plan returned no JSON (attempt {attempt + 1})")
+            continue
+        plan = DirectorPlan.from_dict(data)
+        if not plan.sentences:
+            logger.warning(f"director plan has no sentences (attempt {attempt + 1})")
+            continue
+        plan.packaging_id = str(packaging_id or "").strip()
+        return plan
+    return None

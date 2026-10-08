@@ -385,6 +385,18 @@ def generate_script(task_id, params):
     logger.info("\n\n## generating video script")
     video_script = params.video_script.strip()
     if not video_script:
+        # 剪辑指导方案（内部合同）：确认页没改文案时，口播全文直接取方案，
+        # 不再单独跑一次文案生成——方案一次调用已含文案 + 逐句剪辑指导。
+        plan_data = getattr(params, "director_plan", None) or {}
+        if plan_data:
+            from app.services import director
+
+            video_script = director.plan_to_script(
+                director.DirectorPlan.from_dict(plan_data)
+            )
+            if video_script:
+                logger.info("video script taken from director plan")
+    if not video_script:
         # P1：自动文案带上「爆款结构参照 + 历史去重」，同一家店连着生成
         # 也不再听到同一个开头。用户手填文案不经过这里，行为不变。
         hook_style, structure_reference, dedup_context, script_meta = (

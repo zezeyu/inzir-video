@@ -113,6 +113,9 @@ class VideoParams(BaseModel):
     # 本地商家档案关联，仅用于作品归属与再次生成时恢复选择；
     # Worker 不依赖该字段正确执行。
     merchant_profile_id: Optional[str] = None
+    # 剪辑指导方案（director.py，内部合同）：dict 形式进 script.json 快照；
+    # None = 无方案，走旧文案/素材路径（历史任务与 API 零破坏）。
+    director_plan: Optional[dict] = None
     # 创建页辅助元数据（稳定业务 ID），随参数快照保存并在再次生成时恢复；
     # 同样不参与 Worker 执行。
     industry_template: Optional[str] = None

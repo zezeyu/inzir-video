@@ -229,10 +229,13 @@ def test_create_page_prefill_notice_and_clear():
         item.key == "quick_prefill_script_editor" for item in app.text_area
     )
 
-    # 丢弃：两个会话键都清掉。
+    # 丢弃：草稿键清掉；编辑区常驻后控件键随控件存在，
+    # 新契约是"值清空"（键本身由 text_area 常驻持有）。
     _widget_by_key(app.button, "quick_prefill_clear_button").click().run()
     assert "quick_prefill_script" not in app.session_state
-    assert "quick_prefill_script_editor" not in app.session_state
+    assert not str(
+        app.session_state["quick_prefill_script_editor"] or ""
+    ).strip()
 
 
 def test_fine_mode_switch_carries_prefill_script():
