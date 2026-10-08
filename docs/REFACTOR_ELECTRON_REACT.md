@@ -261,6 +261,67 @@ UI/视觉改动要真截图过目（工具验不了审美）。
 
 ---
 
+## 附录 B：补全清单（2026-10-09 产品负责人验收后下发，优先级从高到低）
+
+> 背景：四切片交付验收通过（引擎零改动、全量绿），但对表旧界面发现**功能
+> 面缺失**：旧设置弹窗七个页签整体没进新 UI、音色试听做成了占位。本附录
+> 是补全任务书，逐项照做，纪律沿用正文 §3/§9/§10。
+
+### B-1（P0）设置页补全——对表旧设置弹窗七页签
+
+旧位置：`webui/Main.py::_render_settings_dialog`（`settings_tab_specs`）。
+新位置：`desktop-web/src/pages/Settings.tsx` + `client_api/routers/settings.py`（新建）。
+
+| 旧页签 | 新 UI 落点 | 要点 |
+|---|---|---|
+| llm（AI 模型） | 设置页「AI 服务」卡片 | 服务商选择（选项来自 `app.models.llm_provider.get_llm_provider` 注册表 + 说明文案 `llm_provider_tips.<id>`）、服务口令、模型档位、测试连接按钮、保存；**文案零技术词**：不叫 API Key/Token，叫「服务口令/授权码」 |
+| voice_engine（声音引擎） | 设置页「声音引擎」卡片 | 配音引擎选择（EdgeTTS 默认免费档 + 付费档置灰标注「即将开放」或按附录 B-3 接入）、口令、试音按钮 |
+| material（素材服务） | 设置页「素材服务」卡片 | stock 素材源口令（Pexels 等） |
+| interface（界面） | 设置页「界面」卡片 | 语言（已做）+ 主题/字号等旧界面有的项 |
+| key_backup（口令备份） | 设置页「口令备份」卡片 | 导出/导入口令配置（旧实现 `_render_settings_transfer`） |
+| cache（缓存管理） | 设置页「缓存」卡片 | 清理缓存/查看占用 |
+| diagnostics（诊断） | 设置页「诊断」卡片 | 版本号、日志导出（内部排查用） |
+
+接口面：`GET /api/settings`（分组返回全部配置）、`PUT /api/settings/{group}`、
+`POST /api/settings/test-connection`（给「测试连接」按钮）。写配置落
+`config.toml` 现有键（`llm_provider`、`<provider>_api_key`、`<provider>_model_name`
+等，键名以 `app/config/config.py` 为准），**不新增配置格式**。
+
+### B-2（P0）音色试听补回
+
+旧实现参考：`webui/Main.py::_get_voice_preview_sample`（预录样本，秒开）+
+完整试听（TTS 生成短句，真实语速）。新落点：
+
+1. `client_api/routers/voice.py` 加：
+   - `GET /api/voices/{voice_id}/sample` → 预录样本音频（无样本回落 404，前端降级为即时合成）
+   - `POST /api/voices/{voice_id}/preview` body `{text?}` → 调引擎 TTS 生成 3~5 秒音频，走 media 路由播放
+2. `desktop-web/src/pages/Voice.tsx`：音色卡上加「试听」按钮（播放态圆形动画反馈），删「暂未开放」占位注释。
+
+### B-3（P1）音频能力接入（已拍板方案）
+
+- **配音默认免费档**：EdgeTTS（现管线默认）；付费档（MiniMax/Fish Audio/
+  ElevenLabs）接口预留、UI 置灰标注「即将开放」。
+- **克隆音色「我的声音」**：录音/上传 10~30 秒样本 → 引擎克隆
+  （`app/services/voice.py` 已有能力：VoxCPM/Chatterbox 本地免费档、
+  Fish Audio/MiniMax 付费档）→ 落到音色列表并可试听。
+- **BGM**：①内置免版权曲库（按情绪分类：轻快/温暖/节奏/大气）②用户上传
+  （`app/services/bgm.py` 已有，30MB 上限）③AI 生成（ElevenLabs Music/
+  Sonilo 已有接入，付费档进报价）。默认走 ①②，③进「AI 广告档」报价行。
+- 付费铁律不变：任何付费生成先报价确认，永不自动扣费。
+
+### B-4（P1）其余页签与遗留接续
+
+按附录 B-1 表格把 material/interface/key_backup/cache/diagnostics 补齐；
+「发出去」「音色试听→克隆」与自动更新源配置按 A 的遗留清单接续。
+
+### 验收（每项都要真机走一遍）
+
+1. 设置页七个卡片齐全，改口令→保存→重启服务后配置生效；
+2. 音色页试听：预录样本秒开、无样本走即时合成、失败给"说人话"提示；
+3. 克隆链路走通一条（录 10 秒→新音色出现在列表→试听）；
+4. BGM 上传→任务参数带上→成片有配乐；
+5. 全量测试 0 failed + 前端 build 过 + 开发日志 + 中文约定式提交推送。
+
 ## 附录 A：执行记录（Muse 追加，倒序）
 
 ### 2026-10-09（执行代理，Linux 云端无人值守，约 18h）
