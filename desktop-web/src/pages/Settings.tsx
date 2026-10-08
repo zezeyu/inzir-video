@@ -1,6 +1,7 @@
 import {
   Bot,
   Check,
+  CheckCircle2,
   Database,
   Download,
   Globe,
@@ -14,6 +15,7 @@ import {
   Store,
   Trash2,
   Upload,
+  XCircle,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -45,6 +47,7 @@ interface SettingsData {
     provider: string;
     providers: LlmProvider[];
     has_api_key: boolean;
+    api_key_tail: string;
     model_name: string;
     base_url: string;
     api_key_url: string;
@@ -56,6 +59,7 @@ interface SettingsData {
       provider: string;
       providers: Array<{ id: string; label: string; enabled: boolean }>;
       has_api_key: boolean;
+      api_key_tail: string;
       model_id: string;
       base_url: string;
     };
@@ -105,6 +109,7 @@ function LlmCard() {
   const [baseUrl, setBaseUrl] = useState("");
   const [dirty, setDirty] = useState(false);
   const [testMsg, setTestMsg] = useState("");
+  const [testOk, setTestOk] = useState<boolean | null>(null);
   const [testing, setTesting] = useState(false);
 
   const spec = llm?.providers.find((p) => p.id === (dirty ? provider : llm.provider));
@@ -128,13 +133,16 @@ function LlmCard() {
   const test = async () => {
     setTesting(true);
     setTestMsg("");
+    setTestOk(null);
     try {
       const r = await post<{ success: boolean; message: string }>("/api/settings/test-connection", {
         group: "llm",
       });
       setTestMsg(r.message);
+      setTestOk(r.success);
     } catch (e) {
       setTestMsg(e instanceof ApiError ? e.message : "测试失败，请稍后重试");
+      setTestOk(false);
     } finally {
       setTesting(false);
     }
@@ -168,7 +176,9 @@ function LlmCard() {
               <FieldLabel>
                 服务口令
                 {llm.has_api_key && !apiKey && (
-                  <span className="ml-2 text-xs font-normal text-green-600">已填写（不改请留空）</span>
+                  <span className="ml-2 text-xs font-normal text-green-600">
+                    已保存{llm.api_key_tail ? `（尾号 ${llm.api_key_tail}）` : ""}，不改请留空
+                  </span>
                 )}
               </FieldLabel>
               <Input
@@ -224,7 +234,16 @@ function LlmCard() {
             {testing ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
             测试连接
           </Button>
-          {testMsg && <span className="text-sm text-ink-soft">{testMsg}</span>}
+          {testMsg && (
+            <span
+              className={`text-sm flex items-center gap-1.5 ${
+                testOk ? "text-green-600" : testOk === false ? "text-red-500" : "text-ink-soft"
+              }`}
+            >
+              {testOk ? <CheckCircle2 size={15} /> : testOk === false ? <XCircle size={15} /> : null}
+              {testMsg}
+            </span>
+          )}
         </div>
       </CardBody>
     </Card>
@@ -340,7 +359,9 @@ function VoiceEngineCard() {
               <FieldLabel>
                 服务口令
                 {ve.clone.has_api_key && !cloneKey && (
-                  <span className="ml-2 text-xs font-normal text-green-600">已填写（不改请留空）</span>
+                  <span className="ml-2 text-xs font-normal text-green-600">
+                    已保存{ve.clone.api_key_tail ? `（尾号 ${ve.clone.api_key_tail}）` : ""}，不改请留空
+                  </span>
                 )}
               </FieldLabel>
               <Input

@@ -63,6 +63,12 @@ def _has(value) -> bool:
     return bool(str(value or "").strip())
 
 
+def _tail(value) -> str:
+    """口令尾 4 位（打码显示用，不回显全文）。"""
+    s = str(value or "").strip()
+    return s[-4:] if len(s) >= 4 else ("*" * len(s) if s else "")
+
+
 def _llm_view() -> dict:
     provider_id = str(
         config.app.get("llm_provider", DEFAULT_LLM_PROVIDER_ID) or DEFAULT_LLM_PROVIDER_ID
@@ -89,10 +95,12 @@ def _llm_view() -> dict:
             }
         )
     spec = get_llm_provider(provider_id)
+    api_key_val = config.app.get(spec.config_key("api_key"), "")
     return {
         "provider": provider_id,
         "providers": providers,
-        "has_api_key": _has(config.app.get(spec.config_key("api_key"), "")),
+        "has_api_key": _has(api_key_val),
+        "api_key_tail": _tail(api_key_val),
         "model_name": str(config.app.get(spec.config_key("model_name"), "") or ""),
         "base_url": str(config.app.get(spec.config_key("base_url"), "") or ""),
         "api_key_url": spec.api_key_url,
@@ -139,6 +147,7 @@ def _voice_engine_view() -> dict:
                 {"id": "minimax", "label": "MiniMax（备份档，即将开放）", "enabled": False},
             ],
             "has_api_key": _has(config.voxcpm.get("api_key", "")),
+            "api_key_tail": _tail(config.voxcpm.get("api_key", "")),
             "model_id": str(config.voxcpm.get("model_id", "") or ""),
             "base_url": str(config.voxcpm.get("base_url", "") or ""),
         },
@@ -306,13 +315,13 @@ def test_connection(body: dict) -> dict:
     if group != "llm":
         raise BAD_PARAM("只支持测试 AI 服务连接")
     try:
-        success, message, latency = llm_service.test_connection()
+        success, _message, latency = llm_service.test_connection()
     except Exception as exc:  # noqa: BLE001 — 测试失败转人话
         logger.exception(f"client_api test llm connection failed: {exc}")
-        return ok({"success": False, "message": "连接失败，请检查服务口令与网络"})
+        return ok({"success": False, "message": "口令不对或已过期，请检查后重试"})
     if success:
         return ok({"success": True, "message": f"连接正常（{latency:.1f} 秒）"})
-    return ok({"success": False, "message": message or "连接失败，请检查服务口令"})
+    return ok({"success": False, "message": "口令不对或已过期，请检查后重试"})
 
 
 @router.get("/key-backup/export", summary="导出口令备份")

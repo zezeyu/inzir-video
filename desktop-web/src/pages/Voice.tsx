@@ -247,6 +247,7 @@ function CloneStudio() {
           )}
 
           {/* 录音 / 上传 */}
+          <div className="hint mb-2.5">点录音后如弹出系统提示，请允许使用麦克风——需要麦克风权限才能录你的声音。</div>
           <div className="flex flex-wrap items-center gap-2.5">
             {!recording ? (
               <Button variant="outline" size="sm" onClick={startRecord}>
@@ -300,7 +301,8 @@ function CloneStudio() {
           {saveError && <div className="mt-2 text-red-500 text-xs">{saveError}</div>}
 
           {/* 已克隆列表 */}
-          {q.isLoading ? (
+
+      {q.isLoading ? (
             <div className="flex items-center gap-2 text-ink-mute text-sm py-4">
               <Loader2 className="animate-spin" size={14} />
               正在加载…
@@ -440,6 +442,8 @@ export function VoicePage() {
         sub="选一个默认声音，做视频时自动用它"
         backTo="/"
       />
+      <CloneStudio />
+
       {q.isLoading ? (
         <div className="flex items-center gap-2 text-ink-mute text-sm py-16 justify-center">
           <Loader2 className="animate-spin" size={16} />
@@ -529,8 +533,6 @@ export function VoicePage() {
       <div className="hint">
         点卡片即设为默认，再点一次取消。试听先找缓存样本，没有就现场合成。做视频第③步里也能单独换。
       </div>
-
-      <CloneStudio />
     </div>
   );
 }
