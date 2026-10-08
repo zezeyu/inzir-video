@@ -1587,12 +1587,16 @@ div[class*="st-key-packaging_card_"] button {
    选中态走按钮 type=primary 的蓝底，这里只管"小、圆、轻"。 */
 div[class*="st-key-quick_subject_chip_"] button[kind],
 div[class*="st-key-quick_tone_chip_"] button[kind] {
-  height: 34px !important;
+  /* 长标签（"实在老板（报实价，不绕弯）"）会折行：固定高度会让第二行
+     冲出胶囊（用户实报），改 min-height + 自动高度，折行留在胶囊里。 */
+  height: auto !important;
   min-height: 34px !important;
-  padding: 0 14px !important;
-  border-radius: 999px !important;
+  padding: 6px 14px !important;
+  border-radius: 16px !important;
   font-size: 13px !important;
   font-weight: 600 !important;
+  line-height: 1.35 !important;
+  white-space: normal !important;
 }
 .inzir-subject-chips-title {
   font-size: 13px !important;

@@ -672,6 +672,7 @@ def test_completed_task_actions_render_script_and_redo_loop():
         "_toast_quick_submission_feedback": lambda: None,
         # 反馈条有自己的测试；文案闭环用例里 stub 掉。
         "_render_quick_feedback_bar": lambda *args, **kwargs: None,
+        "_finish_task_and_restart": lambda _task_id: None,
     }
     _exec_webui_function("_render_completed_task_actions", namespace)
 
@@ -691,7 +692,12 @@ def test_completed_task_actions_render_script_and_redo_loop():
     )
     # 三个闭环按钮都要渲染（重做 / 转精细 / 发布）。
     labels = [call.args[0] for call in fake_st.button.call_args_list]
-    assert labels == ["Quick Result Redo", "Quick Result Refine", "Quick Result Publish"]
+    assert labels == [
+        "Quick Result Redo",
+        "Quick Result Refine",
+        "Quick Result Publish",
+        "Regenerate From Work",
+    ]
     assert submitted == {}
 
     # 没有脚本时整个闭环区不渲染（比如素材预处理任务）。
@@ -708,7 +714,7 @@ def test_completed_task_actions_redo_resubmits_with_edited_script():
     fake_st.expander = _FakeExpander(fake_st)
     fake_st.text_area.return_value = "改过的逐字稿"
     # 第一个按钮（重做）返回 True 模拟点击。
-    fake_st.button.side_effect = [True, False, False]
+    fake_st.button.side_effect = [True, False, False, False]
 
     submitted = {}
 
@@ -732,6 +738,7 @@ def test_completed_task_actions_redo_resubmits_with_edited_script():
         "_submit_quick_generation": fake_submit,
         "_toast_quick_submission_feedback": lambda: None,
         "_render_quick_feedback_bar": lambda *args, **kwargs: None,
+        "_finish_task_and_restart": lambda _task_id: None,
     }
     _exec_webui_function("_render_completed_task_actions", namespace)
 

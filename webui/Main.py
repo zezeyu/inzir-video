@@ -3944,6 +3944,26 @@ def _render_video_version_statuses(task):
                 st.caption(str(version["error"]))
 
 
+def _finish_task_and_restart(task_id: str) -> None:
+    """任务收尾验收：清掉当前任务展示，四步向导归位，重新开一条。
+
+    用户视角：看完成片（好或不好）总得能"翻篇"——完成任务占着做视频主
+    界面不放，就永远开始不了下一条。只清本次任务相关的状态；店铺档案、
+    素材选择、包装与声音这些店级选择保留，下一条直接复用。
+    """
+    _remove_active_generation_task(task_id)
+    if str(st.session_state.get("current_generation_task_id") or "") == task_id:
+        st.session_state.pop("current_generation_task_id", None)
+    if str(st.session_state.get("handled_generation_task_id") or "") == task_id:
+        st.session_state.pop("handled_generation_task_id", None)
+    st.session_state.pop(GENERATION_OVERLAY_MINIMIZED_KEY, None)
+    st.session_state["quick_wizard_step"] = 1
+    st.session_state["quick_create_subject"] = ""
+    st.session_state.pop(QUICK_PREFILL_SCRIPT_KEY, None)
+    st.session_state.pop(QUICK_PREFILL_SCRIPT_EDITOR_KEY, None)
+    st.session_state.pop("quick_script_origin", None)
+
+
 def _render_completed_task_actions(task_id, task):
     """任务完成后的快速闭环：看文案（可编辑）→ 改文案重做 / 转精细模式 / 发布。
 
@@ -4033,6 +4053,17 @@ def _render_completed_task_actions(task_id, task):
                 )
 
     _render_quick_feedback_bar(task_id, task, script)
+
+    st.write("")
+    # 任务收尾：好或不好都能"翻篇"，清掉当前任务回到向导开头开下一条
+    # （完成任务占着主界面，用户就永远开始不了新视频）。
+    st.button(
+        tr("Regenerate From Work"),
+        key=f"quick_result_done_{task_id}",
+        on_click=_finish_task_and_restart,
+        args=(task_id,),
+        use_container_width=True,
+    )
 
 
 def _load_task_params_data(task_id: str) -> dict:
@@ -4176,13 +4207,19 @@ def _render_generation_task_snapshot(task_id, task):
             key_prefix="snapshot",
         )
         _render_video_version_statuses(task)
-        _render_generation_logs(task_id)
+        st.write("")
+        st.button(
+            tr("Regenerate From Work"),
+            key=f"quick_result_done_{task_id}",
+            on_click=_finish_task_and_restart,
+            args=(task_id,),
+            use_container_width=True,
+        )
         return
 
     video_files = task.get("videos") or []
     if state != const.TASK_STATE_COMPLETE or not video_files:
         st.error(tr("Video Generation Failed"))
-        _render_generation_logs(task_id)
         return
 
     st.success(tr("Video Generation Completed"))
@@ -4261,7 +4298,6 @@ def _render_generation_task_snapshot(task_id, task):
         )
 
     _render_completed_task_actions(task_id, task)
-    _render_generation_logs(task_id)
     if st.session_state.get("handled_generation_task_id") != task_id:
         # Fragment 可能重复渲染同一个完成任务。无论是否开启自动打开目录，
         # 每个任务都只处理一次完成事件，避免重复弹出资源管理器或重复写入日志。
