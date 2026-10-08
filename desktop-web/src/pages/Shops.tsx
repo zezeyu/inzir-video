@@ -60,12 +60,20 @@ function ShopForm({
   const [form, setForm] = useState<Shop>(initial);
   const [error, setError] = useState("");
   const isNew = !initial.id;
+  // 卖点输入框存原文（空格/空行照打），只在保存时按行清洗。
+  // 之前 onChange 里直接 split+trim+filter，导致空格打不出来、回车换不动。
+  const [pointsText, setPointsText] = useState(
+    (initial.selling_points ?? []).join("\n"),
+  );
 
   const saveM = useMutation({
     mutationFn: async () => {
       const payload = {
         ...form,
-        selling_points: form.selling_points,
+        selling_points: pointsText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
       };
       if (isNew) return post("/api/shops", payload);
       return put(`/api/shops/${form.id}`, payload);
@@ -97,14 +105,8 @@ function ShopForm({
               {f.textarea ? (
                 <Textarea
                   rows={3}
-                  value={
-                    Array.isArray(form[f.key])
-                      ? (form[f.key] as string[]).join("\n")
-                      : (form[f.key] as string)
-                  }
-                  onChange={(e) =>
-                    set(f.key, e.target.value.split("\n").map((s) => s.trim()).filter(Boolean))
-                  }
+                  value={pointsText}
+                  onChange={(e) => setPointsText(e.target.value)}
                   placeholder={f.placeholder}
                 />
               ) : (
