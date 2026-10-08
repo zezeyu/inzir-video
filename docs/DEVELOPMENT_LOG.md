@@ -14,6 +14,51 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第七十五批）：附录 D 收口——克隆状态反馈/口令持久化验证/测试隔离修复/打包前置检查
+
+**需求依据**：docs/REFACTOR_ELECTRON_REACT.md 附录 D「今晚冲刺清单」收口批
+（第七十四批 D-1/D-3/D-4/D-5 已落地，本批补齐任务书细节并扫尾验证）。
+
+**修改的主要模块**：
+1. D-3 克隆状态反馈：`desktop-web/src/pages/Voice.tsx` CloneStudio 新增
+   `cloneStage`——「正在把声音样本送上云…」→「云端克隆中，请稍候…」→
+   「克隆完成，已加入「我的声音」」；失败文案「克隆失败，请检查网络后重试」。
+2. D-1 口令持久化验证：冒烟新增
+   `test_settings_key_masked_and_test_connection_human`——PUT 填口令 →
+   GET 只回尾 4 位（全文永不出现在响应体）→ toml 落盘重读仍在（模拟重启）→
+   测试连接抛异常时回统一人话「口令不对或已过期，请检查后重试」，无技术词。
+   顺带修真 bug：`app/config/config.py::save_config` 跨文件系统
+   `os.replace` 抛 EXDEV 未处理（配置在别的卷上时设置保存直接 500），
+   改为同 EBUSY 一样回退原地写。注：`app/config` 不在冻结的
+   `app/services/`/`app/models/` 内，引擎零改动。
+3. D-4 测试隔离修复：e2e 测试 `POST /api/voices/cloned` 把「测试声音」
+   写进了仓库真实 `storage/clone_voices/`，污染了冒烟
+   `test_voice_preview_and_clone_list`（全量里断言 items==[] 失败）。
+   根因：`clone_voices` 是 `from app.utils.utils import storage_dir` 直接绑定，
+   只 patch `utils` 模块属性盖不住它。e2e 与冒烟都补上对
+   `clone_voices.storage_dir` 的 patch（与 `test_clone_voices_management.py`
+   同款做法）；污染文件已移入回收站（trash_id 可恢复）。
+4. D-5 打包：新增 `desktop-shell/scripts/pre-dist-check.js`（15 项：appId/
+   productName/mac dmg 目标/main+preload/dist 产物/file:// 相对路径/
+   electron-builder 依赖等）并挂为 `npm run predist`；前置检查通过。
+   `npm run dist` 真出 macOS 包留给 Mac 真机，不在云端硬试。
+
+**用户可见结果**：克隆时有清晰的三段状态提示；设置页口令只显尾号，
+重启不丢；打包前一键 `npm run predist` 自检。
+
+**验证**：冒烟 15 + e2e 1 = **16 passed**；`npm run build`（tsc+vite）通过；
+`ruff` 本批文件干净（config.py 的 2 个是旧代码自带，HEAD 同样）；
+`git diff --check` 干净；全量 **1647 passed / 7 failed / 19 skipped**——
+7 个失败全在 `test_webui_*` 旧 Streamlit 界面测试（HEAD 上单跑同样失败，
+Linux 容器环境问题，本次零改动路径）。
+
+**已知限制**：`npm run dist` 出 macOS 安装包需在 Mac 真机执行；克隆真实链路
+需在 Mac 设置→声音引擎→声音克隆服务填 VoxCPM 口令；明早真机验收清单见附录 D 末尾五条。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第七十四批）：附录 D 冲刺——D-1/D-3/D-4/D-5
 
 **需求依据**：docs/REFACTOR_ELECTRON_REACT.md 附录 D「今晚冲刺清单」

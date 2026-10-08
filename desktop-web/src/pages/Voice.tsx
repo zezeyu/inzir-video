@@ -117,6 +117,8 @@ function CloneStudio() {
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  // 克隆分阶段状态（任务书 D-3：排队中→克隆中→完成）
+  const [cloneStage, setCloneStage] = useState<string | null>(null);
 
   const { playingId, loadingId, toggle } = usePreviewPlayer();
 
@@ -187,18 +189,22 @@ function CloneStudio() {
     }
     setSaving(true);
     setSaveError("");
+    setCloneStage("正在把声音样本送上云…");
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("name", name.trim() || "我的声音");
+      setCloneStage("云端克隆中，请稍候…");
       await postForm("/api/voices/cloned", form);
+      setCloneStage("克隆完成，已加入「我的声音」");
       setUpFile(null);
       setRecBlob(null);
       setName("");
       if (fileRef.current) fileRef.current.value = "";
       qc.invalidateQueries({ queryKey: ["cloned-voices"] });
     } catch (e) {
-      setSaveError(e instanceof ApiError ? e.message : "保存失败，请稍后重试");
+      setSaveError(e instanceof ApiError ? e.message : "克隆失败，请检查网络后重试");
+      setCloneStage(null);
     } finally {
       setSaving(false);
     }
@@ -298,6 +304,12 @@ function CloneStudio() {
               开始克隆
             </Button>
           </div>
+          {cloneStage && !saveError && (
+            <div className="mt-2 text-primary text-xs flex items-center gap-1.5">
+              <Loader2 size={13} className="animate-spin" />
+              {cloneStage}
+            </div>
+          )}
           {saveError && <div className="mt-2 text-red-500 text-xs">{saveError}</div>}
 
           {/* 已克隆列表 */}

@@ -30,6 +30,21 @@ def app_client(monkeypatch, tmp_path):
     engine._library = None
     # 启用模拟服务
     monkeypatch.setenv("INZIR_MOCK_SERVICES", "1")
+    # 克隆/试听落盘隔离到临时目录（不污染仓库 storage/ 真实数据）
+    def _storage_dir_factory(root):
+        def _storage_dir(sub_dir="", create=False):
+            p = root / sub_dir if sub_dir else root
+            if create:
+                p.mkdir(parents=True, exist_ok=True)
+            return str(p)
+
+        return _storage_dir
+
+    import app.utils.utils as utils_mod
+    from app.services import clone_voices
+
+    monkeypatch.setattr(utils_mod, "storage_dir", _storage_dir_factory(tmp_path))
+    monkeypatch.setattr(clone_voices, "storage_dir", _storage_dir_factory(tmp_path))
     # mock LLM
     from app.services import llm
 

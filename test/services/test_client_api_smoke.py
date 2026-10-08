@@ -452,6 +452,7 @@ async def test_settings_groups(app_client):
 async def test_voice_preview_and_clone_list(app_client, tmp_path, monkeypatch):
     """试听样本 404 降级；克隆列表为空且接口通；非法克隆 id 提交被拦。"""
     import app.utils.utils as utils_mod
+    from app.services import clone_voices
     from app.utils import utils
 
     real_storage = utils.storage_dir
@@ -465,6 +466,8 @@ async def test_voice_preview_and_clone_list(app_client, tmp_path, monkeypatch):
         return real_storage(sub_dir, create=create)
 
     monkeypatch.setattr(utils_mod, "storage_dir", fake_storage)
+    # clone_voices 直接 from-import 了 storage_dir，要 patch 它自己的绑定
+    monkeypatch.setattr(clone_voices, "storage_dir", fake_storage)
     async with app_client as client:
         # 无缓存样本 → 404，前端降级走即时合成
         r = await client.get("/api/voices/zh-CN-XiaoxiaoNeural-Female/sample")
@@ -493,3 +496,57 @@ async def test_voice_preview_and_clone_list(app_client, tmp_path, monkeypatch):
             data={"name": "x"},
         )
         assert r.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_settings_key_masked_and_test_connection_human(app_client, tmp_path, monkeypatch):
+    """D-1：口令打码回显 + 落盘持久化 + 测试连接失败说人话。
+
+    - PUT 填口令 → GET 只回尾 4 位，全文永不出现在响应里；
+    - 口令落到 config.toml，模拟重启重读仍在；
+    - 测试连接异常 → 统一人话文案，不带技术词/堆栈。
+    """
+    import toml
+
+    import app.config.config as config_module
+    from app.services import llm as llm_service
+
+    fake_config = tmp_path / "config.toml"
+    monkeypatch.setattr(config_module, "config_file", str(fake_config))
+    monkeypatch.setitem(config_module.app, "moonshot_api_key", "")
+
+    async with app_client as client:
+        # 填口令（默认服务商 moonshot）
+        r = await client.put(
+            "/api/settings/llm",
+            json={"provider": "moonshot", "api_key": "sk-test-ABCDEFGH1234", "model_name": "kimi-k2"},
+        )
+        assert r.status_code == 200, r.text
+
+        # GET：只显尾 4 位，全文不回显
+        r = await client.get("/api/settings")
+        assert r.status_code == 200
+        body_text = r.text
+        assert "sk-test-ABCDEFGH1234" not in body_text, "口令全文泄露到 GET 响应！"
+        llm_view = r.json()["data"]["llm"]
+        assert llm_view["has_api_key"] is True
+        assert llm_view["api_key_tail"] == "1234"
+
+        # 落盘：模拟重启（重读 toml 文件）后仍在
+        assert fake_config.exists()
+        saved = toml.load(str(fake_config))
+        assert saved["app"]["moonshot_api_key"] == "sk-test-ABCDEFGH1234"
+        assert saved["app"]["moonshot_model_name"] == "kimi-k2"
+
+        # 测试连接异常 → 人话，不带技术词
+        def boom():
+            raise RuntimeError("Connection refused: dial tcp 1.2.3.4:443")
+
+        monkeypatch.setattr(llm_service, "test_connection", boom)
+        r = await client.post("/api/settings/test-connection", json={"group": "llm"})
+        assert r.status_code == 200
+        data = r.json()["data"]
+        assert data["success"] is False
+        assert data["message"] == "口令不对或已过期，请检查后重试"
+        for tech in ("RuntimeError", "Connection refused", "Traceback", "tcp"):
+            assert tech not in r.text, f"技术词泄露: {tech}"

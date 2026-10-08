@@ -541,12 +541,12 @@ def save_config():
             try:
                 os.replace(temp_path, config_file)
             except OSError as exc:
-                if exc.errno != errno.EBUSY:
+                if exc.errno not in (errno.EBUSY, errno.EXDEV):
                     raise
 
                 logger.warning(
-                    "atomic config replacement is unavailable for the mounted "
-                    f"file, fallback to in-place write: {config_file}"
+                    "atomic config replacement is unavailable for "
+                    f"{config_file} (errno={exc.errno}), fallback to in-place write"
                 )
                 with open(config_file, mode="w", encoding="utf-8") as f:
                     f.write(serialized_config)
