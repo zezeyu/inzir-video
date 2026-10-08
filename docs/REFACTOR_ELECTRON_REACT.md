@@ -263,4 +263,75 @@ UI/视觉改动要真截图过目（工具验不了审美）。
 
 ## 附录 A：执行记录（Muse 追加，倒序）
 
+### 2026-10-09（执行代理，Linux 云端无人值守，约 18h）
+
+**做了什么（按 §6 切片，全部提交+推送+远端核对通过）：**
+
+1. **Slice A**（`0be67a8`）：新建 `client_api/`——FastAPI 本地接口层
+   （127.0.0.1:8765），§4 接口全覆盖：任务提交/查询/改名/列表/SSE 进度事件
+   （六阶段+15s 心跳+终态断流）、素材/作品/店铺 CRUD、选项注册表
+   （id 与文案全部来自引擎注册表 + `webui/i18n/zh.json`）、`/media` 五区直读
+   （Range 206+防穿越）、AI 写文案/导演方案（`llm_fn` 注入点，失败降级只出文案）、
+   音色列表。VideoParams 装配照抄 `webui/Main.py::_submit_quick_generation`。
+   引擎 `app/services/`、`app/models/` 一行未改。
+2. **Slice B**（`528bb1b`）：新建 `desktop-web/`（仓库内）——React 18.3 +
+   TS 5.6 + Vite 5 + Tailwind 3 + shadcn 风格组件（源码在仓库内）；主题令牌
+   （主色 #2563EB、圆角 18~20px、柔和阴影、中文字体栈）；基础组件
+   （按钮/卡片/输入框/徽标/步骤条/封面卡/侧边栏/返回栏）；`lib/api.ts`
+   （信封解包+SSE 订阅+1s 轮询兜底）；中英双语（zh 主）；首页 + 向导第①步。
+3. **Slice C**（`aae94f7`）：向导第②步（主题+口气+AI 写文案可精修）、
+   第③步（包装模板/风格包/声音）、第④步（汇总行/版本数/报价卡/一键剪辑调
+   `POST /api/tasks`）；新增 `GET /api/quote/estimate`（AI 档用量预估，
+   纯本地估算）；结果视频转 `/media` 直读（`video_url`/`video_urls`）；
+   素材弹窗（筛选/多选/吸顶条/点卡即选）；全屏进度页（六阶段+百分比，
+   SSE 优先/轮询兜底）；结果页（播放/保存/发出去占位/重做/再做一条）。
+4. **Slice D**（`597a67d`）：我的作品（详情弹窗播放/改名/删除）、我的素材
+   （筛选/上传/删除）、我的店铺（新建/修改/删除表单）、音色页
+   （点卡即设默认，向导第③步自动带）、设置（中英切换+快捷入口+关于）；
+   新建 `desktop-shell/`——Electron 33 主进程（启动即拉起
+   `python -m client_api.main`，自动找 `.venv/bin/python`；轮询
+   `/api/health` 后开窗加载 `desktop-web/dist`；`INZIR_DEV=1` 走 vite dev）；
+   electron-builder 打包配置（mac dmg/win nsis）；electron-updater 骨架
+   （仅打包后生效，更新源待配置）。
+
+**验证数字：**
+
+- 新增冒烟 `test/services/test_client_api_smoke.py`：**8 passed**
+  （提交→查进度→查列表→改名→SSE→选项注册表→报价接口全通）。
+- `npm run build`（tsc -b + vite build）：每次切片均通过。
+- 全量 `pytest test/`（Slice C 收口时）：**1631 passed / 23 failed /
+  19 skipped**（17311 subtests passed）。23 个失败全部是基线环境问题
+  （`test_webui_*`/`test_trending_page` 等 Streamlit 界面测试：本 Linux 容器
+  渲染英文与断言期望中文不一致；干净树复跑同样失败；已抽查确认根因未变）。
+- 真实管线验证：ffmpeg 生成 2 段测试视频 → `POST /api/materials/upload`
+  登记 → `POST /api/tasks`（自带文案、local 档）→ 任务真实进入引擎管线：
+  写文案阶段直接通过（自带文案免 LLM 精修）→ 进入配音阶段。
+- Electron 壳 xvfb 真机冒烟：`electron .` 启动后自动拉起 client_api
+ （`ps` 见 `.venv/bin/python -m client_api.main`，`/api/health` 返回 ok），无报错。
+- `ruff check` 改动文件全清；`git diff --check` 通过；四次推送均
+  `git ls-remote` 核对远端 HEAD == 本地 HEAD。
+
+**没做什么 / 为什么（遗留）：**
+
+1. **完整出片（配音→字幕→挑画面→剪辑合成）未在沙盒走通**：本机无 LLM Key、
+   EdgeTTS 网络不通、无 AI 画面 Key——配音是强制阶段，管线在配音阶段等待
+   TTS 而无法继续。提交→写文案→配音的真实链路已验证，剩余阶段需在用户
+   Mac 真机（有真实配置）验收。
+2. **全量测试 23 个基线失败**：`test_webui_*`/`test_trending_page` 的 Streamlit
+   界面测试在本 Linux 容器因语言渲染环境失败，干净树复现，与本批改动无关；
+   0 failed 的验收场是用户 Mac 真机。
+3. **占位功能**：「发出去」「精细剪辑」「从电脑上传」（向导内）、音色试听、
+   自动更新源配置——需 TTS/更新服务或后续迭代。
+4. **`npm run dist` 打包未执行**：electron-builder 打 Mac 应用需在 Mac 上跑；
+   打包脚本已就位（`desktop-shell/package.json` 的 `dist`）。
+5. **BGM 付费 Key 预检未搬入 client_api**（默认 bgm_type=random 不触发），
+   前端开放配乐选择时再补。
+6. 真机视觉（Chromium 实际渲染）待 Mac 上截图过目；Linux 字体/编解码与 Mac
+   不完全一致。
+
+**决策记录**：见 `docs/PENDING_CONFIRMATIONS.md`「决策记录（2026-10-09，
+重构 Slice A，开发自行拍板）」7 条；另：`vite.config.js` 转译产物与
+`*.tsbuildinfo` 加入 `.gitignore`；音色默认存本机 localStorage（未新增
+服务端设置接口）；electron 二进制经 npmmirror 安装（代理直连 GitHub 超时）。
+
 （执行中在此追加：日期 / 做了什么 / 验证数字 / 遗留）
