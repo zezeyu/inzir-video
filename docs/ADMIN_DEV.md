@@ -228,6 +228,17 @@ admin-web/
 
 ---
 
+### 4.8 账号（仅管理员，C-05）
+
+| 方法 | 路径 | 说明 | 功能 |
+|---|---|---|---|
+| GET | /accounts | 账号列表（username/role/status/last_login_at） | C-05 |
+| POST | /accounts | 新建账号 {username, password, role: 'admin'\|'operator'}；用户名唯一、密码 ≥8 位 | C-05 |
+| POST | /accounts/{id}/password | 重置密码 {new_password} | C-05 |
+| POST | /accounts/{id}/status | {action: 'enable'\|'disable'}；不可停用自己、不可停用最后一个可用管理员 | C-05 |
+
+全部动作写操作日志（audit）。运营访问返回 40303 无权限。
+
 ## 5. 关键实现要点
 
 ### 5.1 封面缩略图管线（worker）
