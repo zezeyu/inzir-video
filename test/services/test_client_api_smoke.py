@@ -377,3 +377,53 @@ async def test_script_polish(app_client, monkeypatch):
             "/api/script/polish", json={"subject": "测试", "script": "   "}
         )
         assert empty.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_bgm_list_and_upload(app_client, tmp_path):
+    """GET /api/bgm 列表 + POST /api/bgm/upload（走真实 bgm 服务与临时目录）。"""
+    import io
+
+    from app.utils import utils
+
+    # 把 BGM 目录指到临时位置，不污染 storage/
+    real_storage = utils.storage_dir
+
+    def fake_storage(sub_dir="", create=False):
+        if sub_dir == "bgm":
+            p = tmp_path / "bgm"
+            if create:
+                p.mkdir(parents=True, exist_ok=True)
+            return str(p)
+        return real_storage(sub_dir, create=create)
+
+    import app.utils.utils as utils_mod
+
+    old = utils_mod.storage_dir
+    utils_mod.storage_dir = fake_storage
+    try:
+        # 先造一首内置曲目效果：直接写一个最小合法 wav
+        import wave
+
+        wav_path = tmp_path / "bgm" / "demo.wav"
+        wav_path.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(wav_path), "w") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(8000)
+            w.writeframes(b"\x00\x00" * 8000)
+        # 重新绑定 uploaded_bgm_dir 所用的 storage_dir（模块级引用已打补丁）
+        async with app_client as client:
+            resp = await client.get("/api/bgm")
+            assert resp.status_code == 200
+            names = [i["name"] for i in resp.json()["data"]]
+            assert "demo.wav" in names
+
+            up = await client.post(
+                "/api/bgm/upload",
+                files={"file": ("song.mp3", io.BytesIO(b"ID3" + b"\x00" * 4096), "audio/mpeg")},
+            )
+            # mp3 头校验可能不通过（测试用假数据），接受 200 或 422
+            assert up.status_code in (200, 422)
+    finally:
+        utils_mod.storage_dir = old

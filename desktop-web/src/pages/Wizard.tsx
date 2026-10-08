@@ -1,14 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   ImagePlus,
   Loader2,
+  Music,
   Plus,
   Sparkles,
   Upload,
+  Volume2,
   Wand2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CoverCard } from "../components/CoverCard";
 import { MaterialModal } from "../components/MaterialModal";
@@ -16,7 +18,7 @@ import { Stepper } from "../components/Stepper";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
 import { Textarea } from "../components/ui/input";
-import { ApiError, get, mediaUrl, post } from "../lib/api";
+import { ApiError, get, mediaUrl, post, postForm } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useWizard } from "../lib/wizard";
 import { voiceAvatar, voiceNickname } from "../lib/voiceMeta";
@@ -319,6 +321,162 @@ function Step2() {
   );
 }
 
+/* ---------------- 背景音乐选择 ---------------- */
+interface BgmItem {
+  name: string;
+  label: string;
+  sub: string;
+  builtin: boolean;
+}
+
+function BgmPicker() {
+  const wiz = useWizard();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+  const qc = useQueryClient();
+
+  const bgmQ = useQuery({
+    queryKey: ["bgm"],
+    queryFn: () => get<BgmItem[]>("/api/bgm"),
+  });
+  const items = bgmQ.data ?? [];
+  const mine = items.filter((i) => !i.builtin);
+
+  const upload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("file", files[0]);
+      const data = await postForm<{ name: string }>("/api/bgm/upload", form);
+      await qc.invalidateQueries({ queryKey: ["bgm"] });
+      wiz.set({ bgmMode: "custom", bgmFile: data.name });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "上传失败，请稍后重试");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const modes: Array<{ id: "random" | "custom" | "none"; name: string; desc: string }> = [
+    { id: "random", name: "智能配乐", desc: "从内置曲库随机挑" },
+    { id: "custom", name: "我的配乐", desc: "用我上传的音乐" },
+    { id: "none", name: "无配乐", desc: "只留口播原声" },
+  ];
+
+  return (
+    <div>
+      <div className="text-[15px] font-extrabold mt-8 mb-3">背景音乐</div>
+      <div className="grid grid-cols-3 gap-3">
+        {modes.map((m) => {
+          const sel = wiz.bgmMode === m.id;
+          return (
+            <button
+              key={m.id}
+              onClick={() => wiz.set({ bgmMode: m.id })}
+              className={cn(
+                "rounded-2xl border-[1.5px] p-4 flex items-center gap-3 text-left transition-all",
+                sel
+                  ? "border-primary bg-primary-tint/50 shadow-primary"
+                  : "border-line bg-white hover:border-primary/40",
+              )}
+            >
+              <div className="w-10 h-10 rounded-full bg-primary-tint flex items-center justify-center shrink-0">
+                <Music size={18} className="text-primary" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="font-bold text-sm">{m.name}</div>
+                <div className="text-ink-mute text-xs truncate">{m.desc}</div>
+              </div>
+              {sel && <Check size={16} strokeWidth={3} className="text-primary shrink-0" />}
+            </button>
+          );
+        })}
+      </div>
+
+      {wiz.bgmMode === "custom" && (
+        <div className="mt-3 rounded-2xl border-[1.5px] border-line bg-white p-4">
+          {bgmQ.isLoading ? (
+            <div className="text-ink-mute text-sm">正在加载…</div>
+          ) : mine.length === 0 ? (
+            <div className="text-sm text-ink-mute">
+              还没上传过配乐，传一首你有版权的音乐吧。
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {mine.map((b) => {
+                const sel = wiz.bgmFile === b.name;
+                return (
+                  <button
+                    key={b.name}
+                    onClick={() => wiz.set({ bgmFile: b.name })}
+                    className={cn(
+                      "flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-all",
+                      sel
+                        ? "border-primary bg-primary-tint/50 font-bold"
+                        : "border-line hover:border-primary/40",
+                    )}
+                  >
+                    <Music size={15} className="text-primary shrink-0" />
+                    <span className="flex-1 truncate">{b.label}</span>
+                    {sel && <Check size={15} strokeWidth={3} className="text-primary shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="mt-3">
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"
+              className="hidden"
+              onChange={(e) => upload(e.target.files)}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fileRef.current?.click()}
+              disabled={uploading}
+            >
+              {uploading ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Upload size={14} />
+              )}
+              {uploading ? "上传中…" : "上传配乐"}
+            </Button>
+          </div>
+          {error && <div className="mt-2 text-red-500 text-xs">{error}</div>}
+        </div>
+      )}
+
+      {wiz.bgmMode !== "none" && (
+        <div className="mt-3 flex items-center gap-3 text-sm">
+          <Volume2 size={16} className="text-ink-mute shrink-0" />
+          <span className="text-ink-mute shrink-0">音量</span>
+          <input
+            type="range"
+            min={0}
+            max={50}
+            step={5}
+            value={wiz.bgmVolume}
+            onChange={(e) => wiz.set({ bgmVolume: Number(e.target.value) })}
+            className="flex-1 accent-[#2563EB]"
+          />
+          <span className="w-10 text-right text-ink-soft font-bold">{wiz.bgmVolume}%</span>
+        </div>
+      )}
+      <div className="hint">
+        商用注意：内置配乐版权未定，正式商用建议上传自己有版权的音乐。
+      </div>
+    </div>
+  );
+}
+
 /* ---------------- 第③步：套什么包装 ---------------- */
 function Step3() {
   const wiz = useWizard();
@@ -500,6 +658,8 @@ function Step3() {
           </div>
         )}
         <div className="hint">不选就用默认声音。</div>
+
+        <BgmPicker />
       </CardBody>
     </Card>
   );
@@ -561,12 +721,19 @@ function Step4() {
     packagingQ.data?.find((p) => p.id === wiz.packagingTemplate)?.name ?? "";
   const voiceName =
     voicesQ.data?.find((v) => v.id === wiz.voiceName)?.name ?? "默认声音";
+  const bgmName =
+    wiz.bgmMode === "none"
+      ? "无配乐"
+      : wiz.bgmMode === "custom"
+        ? "我的配乐"
+        : "智能配乐";
 
   const rows: Array<[string, string]> = [
     ["画面", wiz.source === "local" ? `我的素材 · ${wiz.materialIds.length} 条` : sourceName],
     ["主题", wiz.subject || "（未填）"],
     ["包装", packagingName || "智能推荐"],
     ["声音", voiceName],
+    ["配乐", bgmName],
     ["预计时长", "大约 30 秒"],
   ];
 
@@ -586,6 +753,9 @@ function Step4() {
         tone_preset: wiz.tonePreset,
         merchant_profile_id: wiz.merchantProfileId,
         director_plan: wiz.directorPlan,
+        bgm_mode: wiz.bgmMode,
+        bgm_file: wiz.bgmFile,
+        bgm_volume: wiz.bgmVolume / 100,
       });
       wiz.set({ taskId: data.task_id });
       nav(`/progress/${data.task_id}`);

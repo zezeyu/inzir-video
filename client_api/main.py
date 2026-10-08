@@ -12,6 +12,7 @@ from loguru import logger
 from . import config as api_config
 from .errors import BizError, envelope
 from .routers import (
+    bgm,
     materials,
     media,
     options,
@@ -67,7 +68,7 @@ def create_app() -> FastAPI:
     def health() -> dict:
         return {"code": 0, "message": "ok", "data": {"status": "ok"}}
 
-    for mod in (tasks, materials, works, shops, options, script, voice, quote):
+    for mod in (tasks, materials, works, shops, options, script, voice, quote, bgm):
         app.include_router(mod.router, prefix="/api")
     # /media 挂在根下（浏览器 <video>/<img> 直接引用）
     app.include_router(media.router)

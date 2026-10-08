@@ -11,6 +11,10 @@ export interface WizardState {
   packagingTemplate: string;
   stylePackId: string | null;
   voiceName: string;
+  /** 背景音乐：random=智能配乐 / custom=我的配乐 / none=无配乐 */
+  bgmMode: "random" | "custom" | "none";
+  bgmFile: string;
+  bgmVolume: number;
   videoCount: number;
   merchantProfileId: string | null;
   directorPlan: Record<string, unknown> | null;
@@ -30,6 +34,9 @@ const initial = {
   packagingTemplate: "auto",
   stylePackId: null,
   voiceName: "",
+  bgmMode: "random" as const,
+  bgmFile: "",
+  bgmVolume: 15,
   videoCount: 1,
   merchantProfileId: null,
   directorPlan: null,

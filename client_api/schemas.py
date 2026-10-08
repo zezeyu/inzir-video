@@ -27,6 +27,10 @@ class TaskSubmitRequest(BaseModel):
     director_plan: dict | None = None
     ai_fill_missing: bool = False
     paragraph_number: int = 1
+    # 背景音乐：random=智能配乐（内置随机）/ custom=用我上传的（bgm_file）/ none=无配乐
+    bgm_mode: str = "random"
+    bgm_file: str = ""
+    bgm_volume: float = 0.15
 
 
 class TaskPatchRequest(BaseModel):

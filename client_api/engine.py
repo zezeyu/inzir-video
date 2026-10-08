@@ -218,7 +218,25 @@ def assemble_video_params(req: TaskSubmitRequest) -> VideoParams:
     params.video_aspect = req.video_aspect or "9:16"
     params.voice_name = req.voice_name or ""
     params.subtitle_enabled = True
-    params.bgm_type = "random"
+    # 背景音乐：用户在第③步选了才覆盖默认；包装模板只在"没动过"时才写
+    # 入自己的配乐（引擎 packaging_templates 的默认组合判断），不冲突。
+    bgm_mode = (req.bgm_mode or "random").strip().lower()
+    try:
+        bgm_volume = max(0.0, min(1.0, float(req.bgm_volume)))
+    except (TypeError, ValueError):
+        bgm_volume = 0.15
+    if bgm_mode == "none":
+        params.bgm_type = ""
+        params.bgm_file = ""
+        params.bgm_volume = 0.0
+    elif bgm_mode == "custom" and (req.bgm_file or "").strip():
+        params.bgm_type = "custom"
+        params.bgm_file = req.bgm_file.strip()
+        params.bgm_volume = bgm_volume
+    else:
+        params.bgm_type = "random"
+        params.bgm_file = ""
+        params.bgm_volume = bgm_volume
     params.match_materials_to_script = True
     params.video_source = resolve_video_source(req.video_source or "local")
     params.paragraph_number = max(1, int(req.paragraph_number or 1))

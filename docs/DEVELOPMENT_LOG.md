@@ -14,6 +14,43 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第七十二批）：BGM 选择器（智能配乐/我的配乐/无配乐+音量）
+
+**需求依据**：用户问 BGM 对中国用户有没有解决方案；此前链路是断的——
+`client_api` 写死 `bgm_type="random"`，用户选不了、传不了、关不掉。
+
+**修改的主要模块**：
+1. `client_api/routers/bgm.py`（新增）：`GET /api/bgm`（内置+我上传的，
+   人话标签）、`POST /api/bgm/upload`（复用引擎 `bgm.save_bgm_upload`
+   的校验与原子落盘，不改引擎）。
+2. `client_api/schemas.py`：`TaskSubmitRequest` 加 `bgm_mode`
+   （random/custom/none）、`bgm_file`、`bgm_volume`。
+3. `client_api/engine.py`：提交装配时按 bgm_mode 落参；none→禁用，
+   custom→指定文件，random→沿用随机。包装模板只在"用户没动过配乐"
+   （默认 random+0.15）时才写入自己的配乐，用户选了就不覆盖——与模板
+   无冲突（引擎既有逻辑）。
+4. `client_api/main.py`：注册 bgm 路由。
+5. `desktop-web/src/lib/wizard.ts` + `Wizard.tsx` 第③步：新增"背景音乐"
+   区——智能配乐/我的配乐/无配乐三选，custom 时列出已上传+可上传，
+   音量滑杆（0~50%，默认 15%），附商用版权提示；第④步确认行加"配乐"，
+   提交时透传。
+6. 冒烟测试加 `test_bgm_list_and_upload`（临时目录，不污染 storage）。
+
+**用户可见结果**：做视频第③步能选配乐了：不想用内置就传自己有版权的，
+不想配就关掉，音量自己定。
+
+**验证**：冒烟 **11 passed**；`npm run build` 通过；`ruff` /
+`git diff --check` 干净。
+
+**已知限制及下一步**（人工精剪路线图，见本批回复）：混音现在是固定音量
++首尾淡入淡出，没有"人声压音乐"（ducking）、无卡点剪辑、无逐字高亮字幕
+——这三项要动引擎（`app/services/video.py` 混音段），按冻结规则未动，
+待用户授权再做。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第七十一批）：生成前文案定稿 + AI 优化
 
 **需求依据**：用户要求生成视频前必须让用户确认文案，文案可手改、可 AI
