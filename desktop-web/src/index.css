@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+}
+
+@layer components {
+  /* 卡片：大圆角 + 柔和阴影（设计规范 §7） */
+  .card {
+    @apply bg-white rounded-card shadow-soft;
+  }
+
+  .page-title {
+    @apply text-[27px] font-extrabold tracking-tight;
+  }
+
+  .page-sub {
+    @apply text-ink-soft text-[14.5px] mt-2;
+  }
+
+  .section-title {
+    @apply text-[17px] font-extrabold mt-8 mb-3.5 flex items-center gap-2;
+  }
+
+  .hint {
+    @apply text-ink-mute text-[13px] mt-2.5;
+  }
+
+  /* 返回上一页 */
+  .backbar {
+    @apply inline-flex items-center gap-2 border border-line bg-white rounded-xl
+      px-4 py-2.5 text-sm text-ink-soft cursor-pointer mb-5 transition-colors;
+  }
+  .backbar:hover {
+    @apply border-primary/40 text-primary;
+  }
+}

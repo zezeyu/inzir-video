@@ -70,3 +70,7 @@ packaging/**/.cache/
 
 # WorkBuddy 本地会话数据（记忆/技能缓存，不入库）
 /.workbuddy/
+
+# 前端构建中间产物
+*.tsbuildinfo
+vite.config.d.ts

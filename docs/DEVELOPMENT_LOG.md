@@ -14,6 +14,50 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第六十二批）：重构 Slice B——desktop-web 设计系统（React18+TS+Vite+Tailwind+shadcn）
+
+**需求依据**：重构任务书 §6 Slice B（4~8h）+ §7 设计规范：仓库内新建
+`desktop-web/`（任务书 §2 目录建议，不在仓库外），React 18 + TypeScript
++ Vite + Tailwind CSS + shadcn/ui（组件源码在仓库内）。
+
+**修改的主要模块**（全部新增 `desktop-web/`）：
+
+1. 工程：`package.json`（react18/react-router-dom/zustand/
+   @tanstack/react-query/lucide-react；dev: typescript/vite/
+   tailwindcss3/postcss/autoprefixer）、`vite.config.ts`、
+   `tsconfig.json`（strict + noUnusedLocals）、`tailwind.config.js`
+   （主题令牌：主色 `#2563EB`/深色/浅底、ink 三档、line/canvas、
+   圆角 card 18px/sheet 20px、柔和阴影 soft/lift/primary、中文字体栈）、
+   `index.html`（lang=zh-CN）。
+2. shadcn 风格基础组件（`components/ui/`，cva 变体）：`button`
+   （primary/white/outline/ghost × md/lg/sm）、`card`、`input`/
+   `textarea`、`badge`；另有 `Stepper`（四步步骤条，照原型 v3）、
+   `CoverCard`（选中态=描边+对勾角标，点卡即选）、`Sidebar`
+   （创作/资产/偏好分组，lucide 图标禁 emoji）、`PageHeader`
+   （返回上一页，子页面标配）。
+3. 基础能力：`lib/api.ts`（信封解包 + 人话抛错；`subscribeTaskEvents`
+   SSE 优先、1s 轮询兜底；`mediaUrl`）、`lib/i18n.tsx`（zh 主/en 兜底）、
+   `lib/wizard.ts`（zustand 向导状态）。
+4. 页面：`Home`（问候横幅 + 快速开始三卡 + 正在制作 + 最近作品，
+   数据走 react-query 调真实接口）、`Wizard`（步骤条 + 汇总条 +
+   第①步三档画面来源/素材库点选/未配置提示；第②~④步占位，Slice C 填）。
+   `App.tsx` 路由：/ 首页 /create 向导 /works /materials /shops
+   /voice /settings /viral /progress/:taskId（后者占位）。
+
+**用户可见结果**：`npm run dev`（:5173）可见首页与向导第一屏；
+视觉语言与原型 v3 对齐（主题色/圆角/阴影/留白）。
+
+**验证**：`npm run build`（tsc -b + vite build）通过，
+1648 模块，产物 `dist/`；`vite preview` :5173 返回 200，
+bundle 含向导文案。Python 侧本批零改动，全量测试状态沿用
+第六十一批（1628 passed / 25 failed 基线环境问题）。
+
+**已知限制及下一步**：① 真机视觉（Chromium 实际渲染效果）待 Slice D
+Electron 壳起来后截图过目；② 第②~④步、素材弹窗、进度页、结果区是
+Slice C；③ `node_modules/`、`dist/` 已在 .gitignore。
+
+**文档同步**：本条目；`IMPLEMENTATION_PLAN.md` 记 Slice B 完成。
+
 ## 2026-10-09（第六十一批）：重构 Slice A——FastAPI 本地接口层 client_api（:8765）
 
 **需求依据**：重构任务书 `docs/REFACTOR_ELECTRON_REACT.md` §6 Slice A

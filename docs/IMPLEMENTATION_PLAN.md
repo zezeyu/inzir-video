@@ -133,7 +133,8 @@
 1. **UI 重构（2026-10-09 启动，Muse 24h 无人值守，任务书
    `docs/REFACTOR_ELECTRON_REACT.md`）**：
    - [x] Slice A（FastAPI 本地接口层 `client_api/`，:8765）——第六十一批
-   - [ ] Slice B（desktop-web 设计系统：React18+TS+Vite+Tailwind+shadcn）
+   - [x] Slice B（desktop-web 设计系统：React18+TS+Vite+Tailwind+shadcn）
+     ——第六十二批（首页 + 向导第一屏可渲染，npm run build 通过）
    - [ ] Slice C（四步向导 + 素材弹窗 + 全屏进度 + 结果区，真实出片走通）
    - [ ] Slice D（作品/素材/店铺/音色/设置页 + Electron 壳）
 2. **全 AI 广告专项 P0（进行中）**：提示词导演 + 风格包 + 三档画面来源 +
