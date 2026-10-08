@@ -8873,6 +8873,12 @@ def _submit_quick_generation(subject, decision, script="", overrides=None):
             params.video_script = rebuilt
         if plan.title_text:
             params.title_lines = [plan.title_text]
+            # 标题窗口参数化（P2）：方案说几秒到几秒就几秒到几秒。
+            window = max(
+                1.0, float(plan.title_end_sec) - float(plan.title_start_sec)
+            )
+            params.title_display_seconds = window
+            params.title_start_sec = float(plan.title_start_sec or 0.0)
         if plan.title_style_id:
             params.title_style = plan.title_style_id
 

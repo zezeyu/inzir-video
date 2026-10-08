@@ -114,3 +114,42 @@ def test_plan_visual_guides_align_by_sentence():
     plan = director.DirectorPlan.from_dict(payload)
     guides = director.plan_visual_guides(plan)
     assert guides == [None, ("数钱画面", "pan")]  # s1 没指导走轮换，s2 对位
+
+
+def test_plan_sentence_hints_align_to_sentences():
+    payload = _plan_payload()
+    payload["visuals"] = [{"sentence_id": "s2", "hint": "数钱画面"}]
+    plan = director.DirectorPlan.from_dict(payload)
+    assert director.plan_sentence_hints(plan) == ["", "数钱画面"]
+
+
+def test_order_local_materials_matches_hints_to_names():
+    """本地素材内容对位：句意 ↔ 文件名业务词；没信号按原顺序兜底。"""
+    from types import SimpleNamespace
+
+    payload = _plan_payload()
+    payload["visuals"] = [
+        {"sentence_id": "s1", "hint": "运车板车高速行驶"},
+        {"sentence_id": "s2", "hint": ""},
+    ]
+    plan = director.DirectorPlan.from_dict(payload)
+    mats = [
+        SimpleNamespace(url="x/水电改造.mp4"),
+        SimpleNamespace(url="x/运车板车高速实拍.mp4"),
+    ]
+    ordered = director.order_local_materials(mats, plan)
+    assert ordered[0] is mats[1]  # 句1 hint 命中"运车板车高速实拍"
+    assert ordered[1] is mats[0]  # 句2 无信号按原顺序兜底
+
+
+def test_order_local_materials_no_signal_keeps_order():
+    from types import SimpleNamespace
+
+    plan = director.DirectorPlan.from_dict(_plan_payload())
+    mats = [
+        SimpleNamespace(url="x/material-a4601ce1db6345a0981418405cfe2fda.mov"),
+        SimpleNamespace(url="x/IMG_6948.MOV"),
+    ]
+    # 存储名无业务信号、IMG 名与句意零重合：原样返回（用户手排零破坏）
+    assert director.order_local_materials(mats, plan) == mats
+    assert director.order_local_materials(mats, None) == mats

@@ -636,6 +636,20 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
     return clip
 
 
+def _apply_title_window(params, clip, video_duration: float):
+    """标题窗口（P2）：title_start_sec 起显，长度受剩余片长夹取。
+
+    方案说"标题 0~3s 出现"就真在 0~3s；起始晚于片尾或窗口超长都不让
+    标题把成片拖长（Composite 的时长取最长层）。
+    """
+    start_sec = float(getattr(params, "title_start_sec", 0) or 0)
+    if start_sec <= 0:
+        return clip
+    start_sec = min(start_sec, max(0.0, float(video_duration) - 0.5))
+    window = max(0.5, min(float(clip.duration), float(video_duration) - start_sec))
+    return clip.with_start(start_sec).with_duration(window)
+
+
 def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float):
     """艺术大字报（文字模板引擎）：背景形状 + 渐变配色 + 描边字效 + 入场特效。
 
@@ -2191,6 +2205,9 @@ def generate_video(
             params, (video_width, video_height), video_clip.duration
         )
         if title_overlay is not None:
+            title_overlay = _apply_title_window(
+                params, title_overlay, video_clip.duration
+            )
             video_clip = CompositeVideoClip([video_clip, title_overlay])
             clip_stack.callback(video_clip.close)
             logger.info(

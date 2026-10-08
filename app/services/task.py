@@ -977,8 +977,16 @@ def get_video_materials(
 ):
     if params.video_source == "local":
         logger.info("\n\n## preprocess local materials")
+        # 本地素材按句意内容对位（P2）：方案在且按句配画面时，按"句意 ↔
+        # 文件名业务词"重排；没信号的句子按原顺序兜底，用户手排零破坏。
+        plan_data = getattr(params, "director_plan", None) or {}
+        local_materials = params.video_materials
+        if plan_data and getattr(params, "match_materials_to_script", False):
+            local_materials = director.order_local_materials(
+                local_materials, director.DirectorPlan.from_dict(plan_data)
+            )
         materials = video.preprocess_video(
-            materials=params.video_materials,
+            materials=local_materials,
             clip_duration=params.video_clip_duration,
             target_size=_canvas_size(params),
             on_progress=on_progress,

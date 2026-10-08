@@ -190,6 +190,8 @@ class VideoParams(BaseModel):
     # 标题条显示时长（秒）：None = 全片显示；短时长用于「开头大标题」包装
     # （对照参考片：开头 5 秒左右的大标题，之后交给底部字幕）。
     title_display_seconds: Optional[float] = None
+    # 标题窗口起点（秒）：方案说"0~3s 出现"就 0 起、"3~6s 出现"就 3 起。
+    title_start_sec: Optional[float] = None
     # 字幕分级（价格/问句=钩子级大字，说明句缩到 62%）：历史上全局生效，
     # 为「爆款报价」参考片设计。None = 沿用历史分级行为（开启）；
     # 干净/快剪类包装模板显式设为 False（规格要求字号统一，参考片实测

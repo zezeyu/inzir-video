@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from dataclasses import asdict, dataclass, field
 
 from loguru import logger
@@ -183,6 +184,74 @@ def plan_visual_guides(plan: DirectorPlan) -> list[tuple[str, str] | None]:
             continue
         guides.append((visual.hint.strip(), visual.camera.strip() or "static"))
     return guides
+
+
+def plan_sentence_hints(plan: DirectorPlan) -> list[str]:
+    """按 sentences 顺序给每句的画面意象（没 visual 的句子空串）。"""
+    by_id = {visual.sentence_id: visual for visual in plan.visuals}
+    hints: list[str] = []
+    for sentence in plan.sentences:
+        visual = by_id.get(sentence.id)
+        hints.append(visual.hint.strip() if visual is not None else "")
+    return hints
+
+
+def _label_of(material) -> str:
+    """素材的可匹配标签：文件名业务词（存储名/UUID 名没有业务信号，空串）。"""
+    stem = Path(str(getattr(material, "url", "") or "")).stem
+    if re.fullmatch(r"(material-)?[0-9a-f]{16,}", stem or ""):
+        return ""
+    return re.sub(r"[_\-\s]+", "", stem or "")
+
+
+def _hint_grams(hint: str) -> set[str]:
+    text = re.sub(r"[\s，。！？、；：,.!?;:]+", "", str(hint or ""))
+    if not text:
+        return set()
+    if len(text) == 1:
+        return {text}
+    return {text[index : index + 2] for index in range(len(text) - 1)}
+
+
+def order_local_materials(materials, plan: DirectorPlan | None):
+    """本地素材按句意内容对位（"门不对题"的最终解）：句意 ↔ 文件名业务词。
+
+    逐句（方案顺序）挑最匹配的素材（2-gram 重合计分）；没有内容信号的
+    句子按原顺序拿下一个素材，多余素材补尾。无方案/零命中时原样返回
+    ——历史任务与用户手排顺序零破坏。
+    """
+    items = list(materials or [])
+    if not items or plan is None:
+        return items
+    hints = plan_sentence_hints(plan)
+    if not any(hints):
+        return items
+    labels = [_label_of(item) for item in items]
+    used = [False] * len(items)
+    ordered = []
+    for hint in hints:
+        grams = _hint_grams(hint)
+        best, best_score = -1, 0
+        if grams:
+            for index, label in enumerate(labels):
+                if used[index] or not label:
+                    continue
+                score = sum(1 for gram in grams if gram in label)
+                if score > best_score:
+                    best, best_score = index, score
+        if best >= 0:
+            used[best] = True
+            ordered.append(items[best])
+            continue
+        for index in range(len(items)):
+            if not used[index]:
+                used[index] = True
+                ordered.append(items[index])
+                break
+    for index, item in enumerate(items):
+        if not used[index]:
+            ordered.append(item)
+    return ordered
 
 
 def sync_plan_sentences(plan: DirectorPlan, edited_text: str) -> DirectorPlan:
