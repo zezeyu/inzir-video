@@ -14,6 +14,42 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第六十七批）：首页横幅渐变修复 + 视频封面首帧显示
+
+**需求依据**：用户 Mac 真机截图两处问题：①首页问候横幅白字落在浅色底上，
+几乎看不见；②我的素材/我的作品卡片封面区空白。
+
+**根因**：① `Home.tsx` 横幅用了 `bg-gradient-to-[120deg,#2563EB_0%,…]`——
+Tailwind 不认这种写法（渐变方向不能这样内联色阶），类名被丢弃，整块只剩
+`text-white` 白字落在浅色页面底上；②素材/作品的封面把**视频文件地址**直接
+当 CSS `background-image` 用——浏览器画不出视频当背景图，封面区只剩淡色占位。
+
+**修改的主要模块**（纯前端，`desktop-web/`）：
+
+1. 新增 `src/components/MediaCover.tsx`：按类型选渲染方式——视频用
+   `<video preload="metadata">` 取首帧当静帧封面（静音、防画中画），图片走
+   背景图，音频/缺失走渐变占位 + 类型图标；`children` 叠层（名字条/选中角标）。
+2. `Home.tsx`：横幅改合法写法 `bg-[linear-gradient(120deg,…)]`；最近作品
+   `CoverCard` 补 `coverKind="video"`。
+3. `CoverCard.tsx`：新增 `coverKind` 属性，内部改用 `MediaCover`。
+4. `Materials.tsx` / `Works.tsx` / `MaterialModal.tsx`（向导选材弹窗）/
+   `Wizard.tsx`：封面全部换 `MediaCover`，视频首帧可见。
+
+**用户可见结果**：首页横幅恢复蓝渐变 + 白字清晰；素材/作品/选材弹窗的视频卡
+片显示首帧画面，不再是空白。
+
+**验证**：`npm run build`（tsc + vite）通过，产物 CSS 含
+`linear-gradient(120deg,#2563eb,#4f86f7 55%,#7ba7fa)`；纯前端改动，无 Python
+变更（`git diff --check` 干净，`ruff` 无需跑）。全量 pytest 沿用第六十六批
+结论（1631/23，23 个为旧 UI 测试的 Linux 容器环境问题；Mac 真机 0 failed）。
+
+**已知限制及下一步**：用户 Mac 上 `git pull` 后重跑 `npm run build` 再起壳；
+视频首帧需浏览器加载元数据后呈现，弱网下先看到占位渐变。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第六十六批）：修复 Electron 壳白屏——Vite 相对路径 + file 协议跨域放行
 
 **需求依据**：用户在 Mac 上 `npm start` 起 Electron 壳后看到空白页面。根因两处：

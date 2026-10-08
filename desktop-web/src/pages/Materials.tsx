@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
+import { MediaCover } from "../components/MediaCover";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
 import { ApiError, del, get, mediaUrl, postForm } from "../lib/api";
@@ -126,13 +127,10 @@ export function Materials() {
               key={m.id}
               className="card overflow-hidden group relative"
             >
-              <div
-                className="h-[128px] bg-cover bg-center bg-primary-tint/60"
-                style={
-                  m.media_url
-                    ? { backgroundImage: `url(${mediaUrl(m.media_url)})` }
-                    : undefined
-                }
+              <MediaCover
+                kind={m.kind}
+                src={m.media_url ? mediaUrl(m.media_url) : undefined}
+                className="h-[128px]"
               />
               <div className="p-3">
                 <div className="text-[13px] font-bold truncate">{m.name}</div>

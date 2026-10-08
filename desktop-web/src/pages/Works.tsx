@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Pencil, Play, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "../components/PageHeader";
+import { MediaCover } from "../components/MediaCover";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
 import { Input } from "../components/ui/input";
@@ -156,16 +157,17 @@ export function Works() {
               onClick={() => setOpenId(w.id)}
               className="card overflow-hidden text-left transition-all hover:-translate-y-1 hover:shadow-lift"
             >
-              <div
-                className="h-[150px] bg-cover bg-center bg-primary-tint/60 flex items-center justify-center"
-                style={
-                  w.media_url
-                    ? { backgroundImage: `url(${mediaUrl(w.media_url)})` }
-                    : undefined
-                }
+              <MediaCover
+                kind="video"
+                src={w.media_url ? mediaUrl(w.media_url) : undefined}
+                className="h-[150px]"
               >
-                {!w.media_url && <Play className="text-primary/40" size={30} />}
-              </div>
+                {!w.media_url && (
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <Play className="text-white/70" size={30} />
+                  </div>
+                )}
+              </MediaCover>
               <div className="p-4">
                 <div className="font-bold text-sm truncate">
                   {w.title || "未命名作品"}

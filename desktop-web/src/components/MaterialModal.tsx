@@ -4,6 +4,7 @@ import { useState } from "react";
 import { get, mediaUrl } from "../lib/api";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
+import { MediaCover } from "./MediaCover";
 
 interface Material {
   id: string;
@@ -105,31 +106,26 @@ export function MaterialModal({
                     onClick={() => onToggle(m.id)}
                     className={cn(
                       "relative rounded-2xl overflow-hidden text-left transition-all hover:-translate-y-0.5",
-                      "h-[118px] bg-cover bg-center",
                       sel
                         ? "ring-[2.5px] ring-primary ring-offset-2 ring-offset-white"
                         : "ring-1 ring-line",
                     )}
-                    style={
-                      m.media_url
-                        ? {
-                            backgroundImage: `url(${mediaUrl(m.media_url)})`,
-                          }
-                        : undefined
-                    }
                     title={m.name}
                   >
-                    {!m.media_url && (
-                      <div className="w-full h-full bg-gradient-to-br from-[#8AA6DC] to-[#4B6CB7]" />
-                    )}
-                    <div className="absolute inset-x-0 bottom-0 px-2.5 py-1.5 bg-gradient-to-t from-black/60 to-transparent">
-                      <div className="text-white text-xs truncate">{m.name}</div>
-                    </div>
-                    {sel && (
-                      <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-primary flex items-center justify-center shadow-primary">
-                        <Check size={14} strokeWidth={3} className="text-white" />
+                    <MediaCover
+                      kind={m.kind}
+                      src={m.media_url ? mediaUrl(m.media_url) : undefined}
+                      className="h-[118px]"
+                    >
+                      <div className="absolute inset-x-0 bottom-0 px-2.5 py-1.5 bg-gradient-to-t from-black/60 to-transparent">
+                        <div className="text-white text-xs truncate">{m.name}</div>
                       </div>
-                    )}
+                      {sel && (
+                        <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-primary flex items-center justify-center shadow-primary">
+                          <Check size={14} strokeWidth={3} className="text-white" />
+                        </div>
+                      )}
+                    </MediaCover>
                   </button>
                 );
               })}

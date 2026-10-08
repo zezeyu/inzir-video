@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import { cn } from "../lib/utils";
+import { MediaCover } from "./MediaCover";
 
 /**
  * 封面卡（素材/模板/作品共用）：选中态 = 描边 + 对勾角标。
@@ -9,6 +10,7 @@ export function CoverCard({
   selected,
   onToggle,
   cover,
+  coverKind,
   duration,
   title,
   sub,
@@ -17,6 +19,8 @@ export function CoverCard({
   selected?: boolean;
   onToggle?: () => void;
   cover?: string;
+  /** 封面素材类型：video 时用视频首帧，image 时用背景图 */
+  coverKind?: string;
   duration?: string;
   title?: string;
   sub?: string;
@@ -33,17 +37,7 @@ export function CoverCard({
         className,
       )}
     >
-      <div
-        className="h-[132px] relative bg-cover bg-center"
-        style={
-          cover
-            ? { backgroundImage: `url(${cover})` }
-            : {
-                background:
-                  "linear-gradient(140deg,#4B6CB7,#8AA6DC)",
-              }
-        }
-      >
+      <MediaCover kind={coverKind} src={cover} className="h-[132px]">
         {selected && (
           <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-primary flex items-center justify-center shadow-primary">
             <Check size={14} strokeWidth={3} className="text-white" />
@@ -54,7 +48,7 @@ export function CoverCard({
             {duration}
           </span>
         )}
-      </div>
+      </MediaCover>
       {(title || sub) && (
         <div className="px-4 pt-3.5 pb-1.5">
           {title && (

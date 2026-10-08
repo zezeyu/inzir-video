@@ -35,7 +35,7 @@ export function Home() {
   return (
     <div>
       {/* 问候横幅 */}
-      <div className="rounded-sheet p-10 text-white relative overflow-hidden bg-gradient-to-[120deg,#2563EB_0%,#4F86F7_55%,#7BA7FA_100%]">
+      <div className="rounded-sheet p-10 text-white relative overflow-hidden bg-[linear-gradient(120deg,#2563EB_0%,#4F86F7_55%,#7BA7FA_100%)]">
         <div className="absolute -right-16 -top-20 w-72 h-72 rounded-full bg-white/10" />
         <div className="absolute right-16 -bottom-28 w-56 h-56 rounded-full bg-white/10" />
         <h1 className="text-3xl font-extrabold">
@@ -151,6 +151,7 @@ export function Home() {
               title={w.title}
               sub={w.updated_at?.slice(0, 10)}
               cover={w.media_url ? mediaUrl(w.media_url) : undefined}
+              coverKind="video"
             />
           ))}
         </div>
