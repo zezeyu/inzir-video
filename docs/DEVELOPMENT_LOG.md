@@ -14,6 +14,39 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第六十六批）：修复 Electron 壳白屏——Vite 相对路径 + file 协议跨域放行
+
+**需求依据**：用户在 Mac 上 `npm start` 起 Electron 壳后看到空白页面。根因两处：
+① `desktop-web/vite.config.ts` 未设 `base`，构建产物 `dist/index.html` 引用
+`/assets/*.js|css` 绝对路径；壳用 `loadFile`（file:// 协议）加载时绝对路径
+解析到文件系统根目录，JS/CSS 全部 404，React 无法启动；
+② file:// 页面发请求的 `Origin` 为字符串 `null`，`client_api` 的 CORS 白名单
+没放行，接口响应读不到（页面即使渲染出来数据也全空）。
+
+**修改的主要模块**：
+
+1. `desktop-web/vite.config.ts`：加 `base: "./"`（Electron + Vite 标准做法），
+   构建产物改为 `./assets/...` 相对路径；
+2. `client_api/main.py`：CORS `allow_origins` 加 `"null"`（file:// 页面的 Origin
+   就是这个字符串），注释说明原因。
+
+**用户可见结果**：Electron 壳打开后正常显示首页/向导，不再是白板；接口调用
+不再被跨域拦掉。
+
+**验证**：`npm run build` 通过，`dist/index.html` 已变为 `./assets/...` 相对引用；
+进程内 httpx 实测 `Origin: null` 返回 `access-control-allow-origin: null`；
+冒烟 `test_client_api_smoke.py` **8 passed**；全量 test/ **1631 passed / 23 failed /
+19 skipped**（与修复前基线完全一致，23 个失败全是旧 Streamlit 界面测试在
+Linux 容器下的环境问题——/tmp 与仓库跨文件系统，本次改动文件与之无关）；
+`ruff check` 全过，`git diff --check` 干净。
+
+**已知限制及下一步**：用户 Mac 上需 `git pull` 后重跑 `npm run build` 再起壳；
+`INZIR_DEV=1` 开发模式（vite dev :5173）不受影响。
+
+**文档同步**：本条目；PENDING 无新增（常规修，不算决策）。
+
+---
+
 ## 2026-10-09（第六十五批）：Muse 四切片交付验收 + 壳启动复用小修
 
 **需求依据**：Muse 按 `docs/REFACTOR_ELECTRON_REACT.md` 完成 24h 四切片

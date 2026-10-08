@@ -47,7 +47,8 @@ def create_app() -> FastAPI:
         logger.exception(f"client_api unhandled error: {exc}")
         return JSONResponse(status_code=500, content=envelope(50001, "服务开小差了，请稍后重试"))
 
-    # 本地前端（Vite dev / Electron file 协议）跨域放行本地源
+    # 本地前端（Vite dev / Electron file 协议）跨域放行本地源；
+    # file:// 页面发出的请求 Origin 为字符串 "null"，必须显式放行否则接口读不到
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -55,6 +56,7 @@ def create_app() -> FastAPI:
             "http://localhost:5173",
             "http://127.0.0.1:8765",
             "http://localhost:8765",
+            "null",
         ],
         allow_credentials=True,
         allow_methods=["*"],
