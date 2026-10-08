@@ -64,6 +64,13 @@ outputs/
 *.wav
 *.mp3
 *.srt
+# 音频大文件（BGM 曲库等不进 git，见附录 C-2）
+*.m4a
+*.aac
+*.ogg
+*.oga
+*.flac
+*.wma
 
 # 打包缓存（FFmpeg 二进制压缩包，不入库）
 packaging/**/.cache/
