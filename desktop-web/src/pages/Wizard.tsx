@@ -3,6 +3,7 @@ import {
   Check,
   ImagePlus,
   Loader2,
+  Plus,
   Sparkles,
   Upload,
   Wand2,
@@ -18,6 +19,7 @@ import { Textarea } from "../components/ui/input";
 import { ApiError, get, mediaUrl, post } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useWizard } from "../lib/wizard";
+import { voiceAvatar, voiceNickname } from "../lib/voiceMeta";
 import { cn } from "../lib/utils";
 
 interface VideoSource {
@@ -63,7 +65,11 @@ function Step1() {
   });
 
   const sources = sourcesQ.data ?? [];
-  const materials = (materialsQ.data ?? []).slice(0, 10);
+  const allMaterials = materialsQ.data ?? [];
+  // 已选卡片必须从全量素材里找：之前只取前 10 条，第 11 条之后选中的就显示不出来
+  const selectedOnes = wiz.materialIds
+    .map((id) => allMaterials.find((m) => m.id === id))
+    .filter((m): m is Material => Boolean(m));
 
   return (
     <Card>
@@ -150,9 +156,7 @@ function Step1() {
               </div>
             ) : (
               <div className="grid grid-cols-5 gap-3">
-                {materials
-                  .filter((m) => wiz.materialIds.includes(m.id))
-                  .map((m) => (
+                {selectedOnes.map((m) => (
                     <CoverCard
                       key={m.id}
                       selected
@@ -169,7 +173,7 @@ function Step1() {
                   <span className="text-2xl leading-none">＋</span>
                   <span className="text-xs">添加素材</span>
                 </button>
-                {materials.length === 0 && (
+                {allMaterials.length === 0 && (
                   <div className="col-span-5 text-center text-ink-mute text-sm py-8 card">
                     素材库是空的，点「从电脑上传」加几段视频吧
                   </div>
@@ -317,6 +321,7 @@ function Step2() {
 /* ---------------- 第③步：套什么包装 ---------------- */
 function Step3() {
   const wiz = useWizard();
+  const nav = useNavigate();
   // 音色页设的默认声音，在这里自动带上
   useEffect(() => {
     if (!wiz.voiceName) {
@@ -464,9 +469,13 @@ function Step3() {
                       : "border-line bg-white hover:border-primary/40",
                   )}
                 >
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#5B8DF6] to-[#8FB4F8] shrink-0" />
+                  <img
+                    src={voiceAvatar(v.id)}
+                    alt=""
+                    className="w-10 h-10 rounded-full object-cover shrink-0"
+                  />
                   <div className="flex-1 min-w-0">
-                    <div className="font-bold text-sm">{v.name}</div>
+                    <div className="font-bold text-sm">{voiceNickname(v.name)}</div>
                     <div className="text-ink-mute text-xs truncate">{v.note}</div>
                   </div>
                   {sel && (
@@ -475,6 +484,18 @@ function Step3() {
                 </button>
               );
             })}
+            <button
+              onClick={() => nav("/voice")}
+              className="rounded-2xl border-[1.5px] border-dashed border-line p-4 flex items-center gap-3 text-left transition-all bg-white hover:border-primary/50"
+            >
+              <div className="w-10 h-10 rounded-full bg-primary-tint flex items-center justify-center shrink-0">
+                <Plus size={18} className="text-primary" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="font-bold text-sm">更多音色</div>
+                <div className="text-ink-mute text-xs truncate">去音色库挑</div>
+              </div>
+            </button>
           </div>
         )}
         <div className="hint">不选就用默认声音。</div>

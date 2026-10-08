@@ -52,7 +52,8 @@ def _resolve(area: str, rest: str) -> Path | None:
     if area == "template_covers":
         if "/" in rest:
             return None
-        repo_root = Path(__file__).resolve().parent.parent
+        # media.py 在 client_api/routers/ 下，仓库根是上三级
+        repo_root = Path(__file__).resolve().parent.parent.parent
         return repo_root / "resource" / "template_covers" / rest
     return None
 

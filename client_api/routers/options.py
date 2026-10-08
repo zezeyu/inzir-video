@@ -17,8 +17,23 @@ from ..errors import ok
 router = APIRouter(prefix="/options", tags=["options"])
 
 
+# 包装模板封面兜底映射：引擎模板大多没配 cover_file，在这里补上
+# （文件在仓库 resource/template_covers/，经 /media/template_covers 直读）。
+_PACKAGING_COVER_OVERLAY = {
+    "auto": "auto.jpg",
+    "marketing": "marketing.jpg",
+    "tech": "tech.jpg",
+    "vlog": "vlog.jpg",
+    "variety": "variety.jpg",
+    "knowledge": "knowledge.jpg",
+    "quote": "quote.jpg",
+    "story": "story.jpg",
+    "clean_news": "clean_news.jpg",
+}
+
+
 def _packaging_view(t) -> dict:
-    cover = (t.cover_file or "").strip()
+    cover = (t.cover_file or "").strip() or _PACKAGING_COVER_OVERLAY.get(t.id, "")
     return {
         "id": t.id,
         "name": engine.zh(t.name_key),
@@ -35,7 +50,7 @@ def list_packaging() -> dict:
             "id": packaging_templates.PACKAGING_ID_AUTO,
             "name": engine.zh("Packaging Auto"),
             "desc": engine.zh("Packaging Auto Desc"),
-            "cover_url": None,
+            "cover_url": f"/media/template_covers/{_PACKAGING_COVER_OVERLAY['auto']}",
             "rhythm": "auto",
         }
     ]

@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, Loader2, Mic } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { Card, CardBody } from "../components/ui/card";
 import { get } from "../lib/api";
+import { voiceAvatar, voiceNickname } from "../lib/voiceMeta";
 import { cn } from "../lib/utils";
 
 interface Voice {
@@ -69,12 +70,14 @@ export function VoicePage() {
                     : "border-[1.5px] border-transparent hover:border-primary/30",
                 )}
               >
-                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#5B8DF6] to-[#8FB4F8] flex items-center justify-center shrink-0">
-                  <Mic className="text-white" size={22} />
-                </div>
+                <img
+                  src={voiceAvatar(v.id)}
+                  alt=""
+                  className="w-12 h-12 rounded-full object-cover shrink-0"
+                />
                 <div className="flex-1 min-w-0">
                   <div className="font-bold text-[15px] flex items-center gap-2">
-                    {v.name}
+                    {voiceNickname(v.name)}
                     {sel && (
                       <span className="text-[11px] text-primary bg-primary-tint rounded-full px-2.5 py-0.5 font-bold">
                         默认

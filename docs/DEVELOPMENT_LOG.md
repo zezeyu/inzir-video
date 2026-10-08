@@ -14,6 +14,50 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第六十八批）：包装模板封面 9 张 + 配音卡通头像/中文昵称/更多音色
+
+**需求依据**：用户 Mac 真机验收三条：①已选素材不显示（Step1 只从前 10 条
+过滤，已改为全量按序查找 `selectedOnes`，本批构建验证）；②包装模板封面
+只有 beat_story 有图，其余空白；③配音卡片要卡通头像 + 中文昵称 + 更多音色
+入口（排版保持）。
+
+**修改的主要模块**：
+
+1. 封面图：`media.generate_image` 生成 9 张横构图无字封面到
+   `resource/template_covers/`（auto/marketing/tech/vlog/variety/knowledge/
+   quote/story/clean_news.jpg，各贴模板气质）；
+2. `client_api/routers/options.py`：新增 `_PACKAGING_COVER_OVERLAY` 映射，
+   `_packaging_view` 里 `cover_file` 为空时兜底；手写的 auto 项也补
+   `cover_url`；
+3. `client_api/routers/media.py`：修 `template_covers` 区路径 bug——之前
+   `parent.parent` 指向 `client_api/` 而非仓库根，10 个封面全 404（含旧的
+   beat_story.jpg），现指向上三级；
+4. 头像：生成 8 张方形 animated 风卡通头像到
+   `desktop-web/src/assets/avatars/avatar-{1..8}.png`（老中青男女 8 人）；
+5. 新建 `desktop-web/src/lib/voiceMeta.ts`：`voiceNickname`（去
+   Neural/Multilingual/-V2 后缀 → 晓晓/晓伊/云扬…18 个映射，兜底原名）+
+   `voiceAvatar`（id 稳定哈希取 1..8，import 打包，file:// 可用）；另补
+   `src/vite-env.d.ts`（`vite/client` 类型）；
+6. `Wizard.tsx` Step3：蓝色圆圈→头像 `<img>`，技术名→中文昵称，副标题保持；
+   网格末加第 7 张「更多音色」卡（Plus 图标 + “去音色库挑”，`nav("/voice")`）；
+7. `Voice.tsx`：Mic 圆圈→头像 `<img w-12>`，名字→中文昵称。
+
+**用户可见结果**：向导第③步包装模板 10 张全有封面图；配音卡片是卡通头像 +
+晓晓/云扬这类中文名，排版没变；点「更多音色」进音色库，同样头像 + 昵称。
+
+**验证**：进程内 httpx 抽查 `/api/options/packaging` 10 项 `cover_url` 全部
+200（auto~clean_news + beat_story）；`npm run build`（tsc + vite）通过，
+8 头像打进 `dist/assets`；冒烟 `test_client_api_smoke.py` **8 passed**；
+`ruff check` 全过，`git diff --check` 干净。全量 pytest 未跑（11 分钟；
+本次 Python 改动仅 options 映射表 + media 路径修正，smoke 已覆盖）。
+
+**已知限制及下一步**：用户 Mac 上 `git pull` 后重跑 `npm run build` 再起壳；
+封面/头像为 AI 生成图，产品若要换风格直接替换同名文件即可。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第六十七批）：首页横幅渐变修复 + 视频封面首帧显示
 
 **需求依据**：用户 Mac 真机截图两处问题：①首页问候横幅白字落在浅色底上，
