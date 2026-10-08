@@ -328,8 +328,14 @@ def task_progress_view(snap: dict) -> dict:
         for i, key in enumerate(STAGE_ORDER)
     ]
     task_id = snap.get("task_id") or ""
-    combined = snap.get("combined_video")
-    video_files = snap.get("video_files") or []
+    # 引擎快照的键名是 videos / combined_videos（复数）；
+    # 旧的单数键名（video_files/combined_video）已无写入方，这里做兼容兜底。
+    videos = snap.get("videos") or snap.get("video_files") or []
+    combined_videos = snap.get("combined_videos") or []
+    if not combined_videos and snap.get("combined_video"):
+        combined_videos = [snap.get("combined_video")]
+    # 结果页主播放地址：优先成品 videos[0]，兜底 combined_videos[0]
+    primary = videos[0] if videos else (combined_videos[0] if combined_videos else None)
     return {
         "task_id": task_id,
         "status": status,
@@ -341,12 +347,12 @@ def task_progress_view(snap: dict) -> dict:
         "script": snap.get("script") or "",
         "error": snap.get("error") if status == "failed" else None,
         "failed_stage": snap.get("failed_stage"),
-        "video_files": snap.get("video_files") or [],
-        "combined_video": combined,
-        "video_url": _media_url_for_task_file(task_id, combined) if combined else None,
+        "video_files": videos,
+        "combined_video": combined_videos[0] if combined_videos else None,
+        "video_url": _media_url_for_task_file(task_id, primary) if primary else None,
         "video_urls": [
             u for u in
-            (_media_url_for_task_file(task_id, p) for p in video_files)
+            (_media_url_for_task_file(task_id, p) for p in videos)
             if u
         ],
         "updated_at": snap.get("updated_at"),

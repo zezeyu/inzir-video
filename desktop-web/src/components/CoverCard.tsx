@@ -11,6 +11,7 @@ export function CoverCard({
   onToggle,
   cover,
   coverKind,
+  coverThumb,
   duration,
   title,
   sub,
@@ -21,6 +22,8 @@ export function CoverCard({
   cover?: string;
   /** 封面素材类型：video 时用视频首帧，image 时用背景图 */
   coverKind?: string;
+  /** 视频首帧缩略图地址，有则优先用 */
+  coverThumb?: string;
   duration?: string;
   title?: string;
   sub?: string;
@@ -37,7 +40,7 @@ export function CoverCard({
         className,
       )}
     >
-      <MediaCover kind={coverKind} src={cover} className="h-[132px]">
+      <MediaCover kind={coverKind} src={cover} thumbSrc={coverThumb} className="h-[132px]">
         {selected && (
           <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-primary flex items-center justify-center shadow-primary">
             <Check size={14} strokeWidth={3} className="text-white" />

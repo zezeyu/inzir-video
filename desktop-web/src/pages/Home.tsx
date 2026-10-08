@@ -152,6 +152,7 @@ export function Home() {
               sub={w.updated_at?.slice(0, 10)}
               cover={w.media_url ? mediaUrl(w.media_url) : undefined}
               coverKind="video"
+              coverThumb={mediaUrl(`/media/thumb/workfile/${w.id}`)}
             />
           ))}
         </div>

@@ -115,6 +115,9 @@ export function MaterialModal({
                     <MediaCover
                       kind={m.kind}
                       src={m.media_url ? mediaUrl(m.media_url) : undefined}
+                      thumbSrc={
+                        m.kind === "video" ? mediaUrl(`/media/thumb/asset/${m.id}`) : undefined
+                      }
                       className="h-[118px]"
                     >
                       <div className="absolute inset-x-0 bottom-0 px-2.5 py-1.5 bg-gradient-to-t from-black/60 to-transparent">

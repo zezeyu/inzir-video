@@ -326,3 +326,33 @@ async def test_options_from_real_registries(app_client):
         voices = await client.get("/api/voices")
         assert voices.status_code == 200
         assert len(voices.json()["data"]) > 0
+
+
+def test_task_progress_view_uses_engine_plural_keys(tmp_path, monkeypatch):
+    """回归：引擎快照用 videos/combined_videos（复数），结果页 video_url 必须有值。
+
+    2026-10-08 真机事故：task_progress_view 读了不存在的单数键
+    （video_files/combined_video），导致结果页一直显示"视频文件还没准备好"。
+    """
+    from app.utils import utils
+    from client_api.engine import task_progress_view
+
+    monkeypatch.setattr(utils, "task_dir", lambda sub="": str(tmp_path / "tasks" / sub))
+    task_dir = tmp_path / "tasks" / "t1"
+    task_dir.mkdir(parents=True)
+    (task_dir / "final-1.mp4").write_bytes(b"fake-video")
+
+    snap = {
+        "task_id": "t1",
+        "state": 1,  # TASK_STATE_COMPLETE
+        "progress": 100,
+        "current_stage": "done",
+        "video_subject": "测试",
+        "videos": [str(task_dir / "final-1.mp4")],
+        "combined_videos": [str(task_dir / "combined-1.mp4")],
+        "updated_at": "2026-10-08T00:00:00+00:00",
+    }
+    view = task_progress_view(snap)
+    assert view["status"] == "done"
+    assert view["video_url"] == "/media/task/t1/final-1.mp4"
+    assert view["video_urls"] == ["/media/task/t1/final-1.mp4"]

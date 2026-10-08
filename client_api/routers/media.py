@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from app.utils import utils
 
@@ -72,6 +72,27 @@ def _file_stream(path: Path, start: int = 0, end: int | None = None):
             if remaining is not None:
                 remaining -= len(data)
             yield data
+
+
+@router.get("/media/thumb/{area}/{rest:path}", summary="视频首帧缩略图（JPEG）")
+def read_thumb(area: str, rest: str):
+    """素材/作品视频的首帧 JPEG。
+
+    浏览器（Chromium）播不了 iPhone 的 HEVC 等编码，封面不能靠 <video> 取首帧；
+    这里用引擎自带的 ffmpeg 在服务端抽帧，带缓存，失败时前端回退占位图。
+    注意：必须注册在通用 /media/{area} 路由之前，否则会被它吞掉。
+    """
+    if area not in ("asset", "workfile"):
+        raise NOT_FOUND("该文件")
+    path = _resolve(area, rest)
+    if path is None or not path.is_file():
+        raise NOT_FOUND("该文件")
+    from app.services import thumbnail
+
+    cover = thumbnail.ensure_media_cover(path, cache_key=f"{area}-{rest}", grid=True)
+    if not cover:
+        raise NOT_FOUND("该文件")
+    return FileResponse(cover, media_type="image/jpeg")
 
 
 @router.get("/media/{area}/{rest:path}", summary="本地媒体文件直读")

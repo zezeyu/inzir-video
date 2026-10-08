@@ -160,6 +160,7 @@ export function Works() {
               <MediaCover
                 kind="video"
                 src={w.media_url ? mediaUrl(w.media_url) : undefined}
+                thumbSrc={mediaUrl(`/media/thumb/workfile/${w.id}`)}
                 className="h-[150px]"
               >
                 {!w.media_url && (

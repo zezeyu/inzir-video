@@ -130,6 +130,9 @@ export function Materials() {
               <MediaCover
                 kind={m.kind}
                 src={m.media_url ? mediaUrl(m.media_url) : undefined}
+                thumbSrc={
+                  m.kind === "video" ? mediaUrl(`/media/thumb/asset/${m.id}`) : undefined
+                }
                 className="h-[128px]"
               />
               <div className="p-3">

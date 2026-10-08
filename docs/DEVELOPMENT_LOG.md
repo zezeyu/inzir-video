@@ -14,6 +14,53 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第六十九批）：结果页"视频文件还没准备好"修复 + 服务端视频缩略图
+
+**需求依据**：用户 Mac 真机实测：①做完视频后结果页显示"视频文件还没准备好"
+（任务目录里 `final-1.mp4` 明明已生成）；②终端被 Electron 的
+`ffmpeg_common.cc Unsupported pixel format: -1` 刷屏。
+
+**根因**（两处，都是新接口层/前端的 bug，引擎没问题）：
+① `client_api/engine.py::task_progress_view` 读了**不存在的快照键名**——写的是
+`combined_video` / `video_files`（单数），而引擎 `task.py` 落盘的是 `videos` /
+`combined_videos`（复数，旧 Streamlit 也是这么读的）。`video_url` 恒为 null，
+结果页永远显示"没准备好"。
+② 封面用的 `<video preload="metadata">` 取首帧，但用户素材多为 iPhone 的
+HEVC（H.265）——Chromium 自带 FFmpeg 没有 HEVC 解码器，每张卡都解码失败，
+封面空白 + 终端刷屏。
+
+**修改的主要模块**：
+1. `client_api/engine.py`：`task_progress_view` 改读 `videos` / `combined_videos`
+  （保留旧单数键兼容），主播放地址优先 `videos[0]`（成品），兜底
+   `combined_videos[0]`。
+2. `client_api/routers/media.py`：新增 `GET /media/thumb/{area}/{rest}`（area 仅
+   asset/workfile，注册在通用 media 路由之前），用引擎现成的
+   `app.services.thumbnail.ensure_media_cover`（ffmpeg 服务端抽首帧，240px，
+   带缓存与新鲜度校验，失败回 404 前端回退占位）。
+3. 前端 `MediaCover` 新增 `thumbSrc`：视频优先用缩略图 `<img>`，不再用
+   `<video>` 猜首帧；`CoverCard` 加 `coverThumb` 透传；素材/作品/选材弹窗/
+   向导已选/首页最近作品 5 处调用方全部接上。
+4. `test/services/test_client_api_smoke.py`：加回归测试
+   `test_task_progress_view_uses_engine_plural_keys`（用复数键快照断言
+   video_url 非空）。
+
+**用户可见结果**：结果页能播做好的视频了；素材/作品封面显示真实首帧
+（含 iPhone 拍的 HEVC）；终端不再刷解码报错。
+
+**验证**：冒烟 **9 passed**（8 原有 + 1 新增）；`npm run build` 通过；
+`ruff` / `git diff --check` 干净；缩略图端到端实测（ffmpeg 生成测试视频→
+抽帧→ JPEG 落盘 `storage/library/covers/`）；路由注册顺序已核对
+（thumb 在通用 media 之前）。全量 pytest 未重跑（11 分钟；Python 改动面
+仅上述两处，smoke + 回归测试已覆盖）。
+
+**已知限制及下一步**：用户 Mac 上 `git pull` 后**重启接口服务**（改了
+client_api，`npm start` 的壳会自动拉起新的）+ 重跑 `npm run build` 再起壳；
+首帧缩略图首次打开页面时逐张生成，会有 1~2 秒陆续出现，之后走缓存秒出。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第六十八批）：包装模板封面 9 张 + 配音卡通头像/中文昵称/更多音色
 
 **需求依据**：用户 Mac 真机验收三条：①已选素材不显示（Step1 只从前 10 条

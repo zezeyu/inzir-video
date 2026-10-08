@@ -163,6 +163,7 @@ function Step1() {
                       onToggle={() => wiz.toggleMaterial(m.id)}
                       cover={mediaUrl(m.media_url)}
                       coverKind="video"
+                      coverThumb={mediaUrl(`/media/thumb/asset/${m.id}`)}
                       className="[&>div:first-child]:h-[104px]"
                     />
                   ))}
