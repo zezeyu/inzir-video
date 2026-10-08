@@ -212,6 +212,28 @@
 - 不选 Tauri（macOS 系统 WKWebView=重踩合成怪癖）、Vue（团队约束撤除后
   React+TS 语料与 shadcn 生态对 AI 编程更优）——理由详见任务书 §2。
 
+## 决策记录（2026-10-09，重构 Slice A，开发自行拍板，事后可查）
+
+1. **接口层目录选 `client_api/`**（任务书 §6 允许 `client_api/` 或
+   `app/api/` 二选一）：与旧上游 API（`app/asgi.py` + `app/controllers/`）
+   物理隔离，避免新老路由混淆；引擎 import 路径不变。
+2. **提交参数由接口层服务端装配**（照抄 `_submit_quick_generation`），
+   前端只传向导字段（主题/文案/三档/素材 id/模板 id 等）：避免 React 端
+   复刻引擎装配语义导致两处分叉；`overrides` 轻反馈重做暂不开放接口，
+   待 Slice C 结果区需要时再加。
+3. **写稿快档不改引擎**：`generate_script` 走公开 `app_config` 叠加
+   （`fast_model_override()` 算出的快档模型名写入 provider 的
+   `model_name` 配置键）；`generate_director_plan` 走其官方预留的
+   `llm_fn` 注入点。引擎快档通道本身当时尚未接线，本层先行可用。
+4. **SSE 语义**：快照变化才推事件；终态（done/failed）事件发出后服务端
+   主动结束流；15s 无变化发 `: ping` 心跳。前端另做 1s 轮询兜底（Slice C）。
+5. **店铺更新用"当前值补齐"再调引擎**：`update_merchant_profile` 是全量
+   替换语义，接口层先读当前档案合并，避免 PATCH 清空未传字段。
+6. **BGM 付费 Key 预检未搬**：接口层默认 `bgm_type="random"` 不触发
+   sonilo/elevenlabs 分支；如后续前端开放配乐选择再补。
+7. **`/media` 挂在根下不带 `/api` 前缀**：复刻 admin_api 理由——浏览器
+   `<video>/<img>` 标签直接引用，签名机制暂不加（本地回环服务）。
+
 ## 九之补二、登录限权（第五十批立项，默认先行，待拍板）
 
 1. **激活方式**：默认先做激活码（随套餐发码，输入激活，离线可控）；

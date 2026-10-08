@@ -1,0 +1,300 @@
+"""client_api 冒烟：提交→查进度→查任务列表→SSE 全通（进程内 httpx）。
+
+说明：提交时把 webui_task._task_manager.add_task 换成空实现（与仓库既有
+测试同款做法），只验证"装配→登记→查询→事件"链路真实走通，不跑真实
+流水线、不烧 token。素材/店铺/作品走临时库，不污染 storage/。
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from app.services import webui_task
+from client_api import engine
+from client_api.main import create_app
+
+
+@pytest.fixture()
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture()
+def app_client(monkeypatch, tmp_path):
+    monkeypatch.setenv("INZIR_LOCAL_LIBRARY_PATH", str(tmp_path / "lib.db"))
+    engine._library = None  # 让单例用临时库重建
+    # 测试不依赖本机 config.toml 里有没有演示 Key：清掉，保证拦下/放行可预期
+    from app.config import config as config_module
+
+    for key in (
+        "pexels_api_keys",
+        "pixabay_api_keys",
+        "coverr_api_keys",
+        "metaso_minimax_api_key",
+        "ofox_api_key",
+        "loomloom_api_token",
+        "volcengine_seedance_api_key",
+        "wavespeed_api_key",
+        "muapi_api_key",
+    ):
+        monkeypatch.setitem(config_module.app, key, "")
+    monkeypatch.setattr(
+        webui_task._task_manager, "add_task", lambda *a, **k: None
+    )
+    transport = ASGITransport(app=create_app())
+    return AsyncClient(transport=transport, base_url="http://127.0.0.1:8765")
+
+
+def _submit_body(**over):
+    body = {
+        "subject": "汽车托运价格科普",
+        "script": "海口到北京 2700 公里，1800 元搞定。",
+        "video_source": "local",
+        "material_ids": [],
+        "packaging_template": "auto",
+        "video_count": 1,
+    }
+    body.update(over)
+    return body
+
+
+@pytest.mark.anyio
+async def test_health_ok(app_client):
+    async with app_client as client:
+        resp = await client.get("/api/health")
+    assert resp.status_code == 200
+    assert resp.json()["code"] == 0
+
+
+@pytest.mark.anyio
+async def test_submit_query_list_flow(app_client):
+    async with app_client as client:
+        # local 无素材 → 被拦下（人话）
+        resp = await client.post("/api/tasks", json=_submit_body())
+        assert resp.status_code == 422
+        assert resp.json()["code"] == 42202
+
+        # stock 档：没配 Key 被拦下
+        resp = await client.post("/api/tasks", json=_submit_body(video_source="stock"))
+        assert resp.status_code == 422
+        assert resp.json()["code"] == 42202
+
+        # ai 档：没配 Key 被拦下
+        resp = await client.post("/api/tasks", json=_submit_body(video_source="ai"))
+        assert resp.status_code == 422
+
+        # 主题文案都空 → 被拦下
+        resp = await client.post(
+            "/api/tasks", json=_submit_body(subject="", script="")
+        )
+        assert resp.status_code == 422
+
+        # 用 local + 真实素材索引：先登记一个素材文件
+        fake_video = pathlib.Path("/tmp/smoke_asset.mp4")
+        fake_video.write_bytes(b"\x00" * 16)
+        add = await client.post(
+            "/api/materials",
+            json={"file_path": str(fake_video), "name": "冒烟素材"},
+        )
+        assert add.status_code == 200, add.text
+        asset_id = add.json()["data"]["id"]
+
+        resp = await client.post(
+            "/api/tasks",
+            json=_submit_body(material_ids=[asset_id]),
+        )
+        assert resp.status_code == 200, resp.text
+        task_id = resp.json()["data"]["task_id"]
+        assert task_id
+
+        # 查进度
+        got = await client.get(f"/api/tasks/{task_id}")
+        assert got.status_code == 200
+        view = got.json()["data"]
+        assert view["task_id"] == task_id
+        assert view["status"] == "working"
+        assert len(view["stages"]) == 6
+
+        # 查任务列表
+        listed = await client.get("/api/tasks", params={"page": 1, "page_size": 20})
+        assert listed.status_code == 200
+        ids = [t["task_id"] for t in listed.json()["data"]["items"]]
+        assert task_id in ids
+
+        # 改名
+        patched = await client.patch(
+            f"/api/tasks/{task_id}", json={"title": "冒烟改名"}
+        )
+        assert patched.status_code == 200
+
+        # 404
+        missing = await client.get("/api/tasks/no-such-task")
+        assert missing.status_code == 404
+        assert missing.json()["code"] == 40401
+
+
+@pytest.mark.anyio
+async def test_task_events_sse(app_client):
+    from app.models import const
+    from app.services import state as sm
+
+    async with app_client as client:
+        fake_video = pathlib.Path("/tmp/smoke_asset3.mp4")
+        fake_video.write_bytes(b"\x00" * 16)
+        add = await client.post(
+            "/api/materials",
+            json={"file_path": str(fake_video), "name": "冒烟素材3"},
+        )
+        asset_id = add.json()["data"]["id"]
+        resp = await client.post(
+            "/api/tasks", json=_submit_body(material_ids=[asset_id])
+        )
+        task_id = resp.json()["data"]["task_id"]
+
+        # 推成完成态：流应吐出终态事件后正常结束
+        sm.state.update_task(
+            task_id, state=const.TASK_STATE_COMPLETE, progress=100
+        )
+        seen = []
+        async with client.stream(
+            "GET", f"/api/tasks/{task_id}/events"
+        ) as stream:
+            assert stream.status_code == 200
+            async for line in stream.aiter_lines():
+                if line.startswith("data: "):
+                    seen.append(json.loads(line[6:]))
+        assert seen, "SSE 没有吐出任何事件"
+        assert seen[-1]["task_id"] == task_id
+        assert seen[-1]["status"] == "done"
+        assert len(seen[-1]["stages"]) == 6
+
+        async with client.stream(
+            "GET", "/api/tasks/no-such-task/events"
+        ) as stream:
+            assert stream.status_code == 404
+
+
+@pytest.mark.anyio
+async def test_task_events_live_updates(app_client):
+    """直接驱动端点生成器：验证 working → done 的事件序列。"""
+    import asyncio
+
+    from app.models import const
+    from app.services import state as sm
+    from client_api.routers.tasks import task_events
+
+    async with app_client as client:
+        fake_video = pathlib.Path("/tmp/smoke_asset4.mp4")
+        fake_video.write_bytes(b"\x00" * 16)
+        add = await client.post(
+            "/api/materials",
+            json={"file_path": str(fake_video), "name": "冒烟素材4"},
+        )
+        asset_id = add.json()["data"]["id"]
+        resp = await client.post(
+            "/api/tasks", json=_submit_body(material_ids=[asset_id])
+        )
+        task_id = resp.json()["data"]["task_id"]
+
+        sse_resp = await task_events(task_id)
+        gen = sse_resp.body_iterator.__aiter__()
+
+        first = json.loads((await gen.__anext__())[6:])
+        assert first["status"] == "working"
+
+        sm.state.update_task(
+            task_id, state=const.TASK_STATE_COMPLETE, progress=100
+        )
+        second = json.loads(
+            (await asyncio.wait_for(gen.__anext__(), timeout=10))[6:]
+        )
+        assert second["status"] == "done"
+
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(gen.__anext__(), timeout=10)
+
+
+@pytest.mark.anyio
+async def test_materials_crud(app_client):
+    async with app_client as client:
+        path = pathlib.Path("/tmp/smoke_pic.jpg")
+        path.write_bytes(b"\x00" * 8)
+        add = await client.post(
+            "/api/materials",
+            json={"file_path": str(path), "name": "冒烟图片", "tags": ["门头"]},
+        )
+        assert add.status_code == 200, add.text
+        asset_id = add.json()["data"]["id"]
+        assert add.json()["data"]["media_url"] == f"/media/asset/{asset_id}"
+
+        listed = await client.get("/api/materials", params={"kind": "image"})
+        assert listed.status_code == 200
+        assert any(a["id"] == asset_id for a in listed.json()["data"])
+
+        # 媒体直读
+        media = await client.get(f"/media/asset/{asset_id}")
+        assert media.status_code == 200
+        assert media.content == b"\x00" * 8
+
+        # 路径穿越挡掉（307 只是斜杠重定向，跟随后应为 404）
+        bad = await client.get("/media/asset/../secret", follow_redirects=True)
+        assert bad.status_code in (404, 422)
+
+        removed = await client.delete(f"/api/materials/{asset_id}")
+        assert removed.status_code == 200
+        assert path.exists()  # 只删索引，不动原文件
+
+
+@pytest.mark.anyio
+async def test_shops_crud(app_client):
+    async with app_client as client:
+        created = await client.post(
+            "/api/shops",
+            json={"name": "向远物流", "industry": "物流", "main_business": "汽车托运"},
+        )
+        assert created.status_code == 200, created.text
+        shop_id = created.json()["data"]["id"]
+
+        listed = await client.get("/api/shops")
+        assert any(s["id"] == shop_id for s in listed.json()["data"])
+
+        updated = await client.put(
+            f"/api/shops/{shop_id}", json={"city": "武汉"}
+        )
+        assert updated.status_code == 200
+        data = updated.json()["data"]
+        assert data["city"] == "武汉"
+        assert data["name"] == "向远物流"  # 全量替换语义下未传字段不被清空
+
+        deleted = await client.delete(f"/api/shops/{shop_id}")
+        assert deleted.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_options_from_real_registries(app_client):
+    async with app_client as client:
+        packaging = await client.get("/api/options/packaging")
+        assert packaging.status_code == 200
+        items = packaging.json()["data"]
+        assert any(i["id"] == "auto" for i in items)
+        assert len(items) > 3  # 真实注册表，非硬编码
+
+        for path in (
+            "/api/options/subtitle",
+            "/api/options/voice-templates",
+            "/api/options/text",
+            "/api/options/style-packs",
+            "/api/options/video-sources",
+            "/api/options/tone-presets",
+        ):
+            resp = await client.get(path)
+            assert resp.status_code == 200, path
+            assert len(resp.json()["data"]) >= 2, path
+
+        voices = await client.get("/api/voices")
+        assert voices.status_code == 200
+        assert len(voices.json()["data"]) > 0

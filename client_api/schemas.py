@@ -1,0 +1,103 @@
+"""client_api 的请求/响应模型。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class TaskSubmitRequest(BaseModel):
+    """四步向导第④步「一键剪辑」的提交体（字段名贴前端用语）。"""
+
+    subject: str = ""
+    script: str = ""
+    video_source: str = "local"
+    material_ids: list[str] = Field(default_factory=list)
+    packaging_template: str = "auto"
+    style_pack_id: str | None = None
+    voice_name: str = ""
+    voice_template: str | None = None
+    video_count: int = 1
+    video_aspect: str = "9:16"
+    tone_preset: str = ""
+    tone_custom_text: str = ""
+    video_script_prompt: str = ""
+    merchant_profile_id: str | None = None
+    director_plan: dict | None = None
+    ai_fill_missing: bool = False
+    paragraph_number: int = 1
+
+
+class TaskPatchRequest(BaseModel):
+    title: str | None = None
+    video_subject: str | None = None
+
+
+class MaterialAddRequest(BaseModel):
+    file_path: str
+    name: str = ""
+    merchant_profile_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class WorkUpsertRequest(BaseModel):
+    id: str | None = None
+    title: str = ""
+    cover_path: str = ""
+    video_path: str = ""
+    task_id: str = ""
+    merchant_profile_id: str | None = None
+
+
+class WorkRenameRequest(BaseModel):
+    title: str
+
+
+class ShopCreateRequest(BaseModel):
+    name: str
+    industry: str = ""
+    city: str = ""
+    main_business: str = ""
+    target_customer: str = ""
+    selling_points: list[str] = Field(default_factory=list)
+    brand_tone: str = ""
+    default_cta: str = ""
+    contact: str = ""
+
+
+class ShopUpdateRequest(BaseModel):
+    name: str | None = None
+    industry: str | None = None
+    city: str | None = None
+    main_business: str | None = None
+    target_customer: str | None = None
+    selling_points: list[str] | None = None
+    brand_tone: str | None = None
+    default_cta: str | None = None
+    contact: str | None = None
+
+
+class ScriptWriteRequest(BaseModel):
+    subject: str
+    tone_preset: str = ""
+    tone_custom_text: str = ""
+    merchant_profile_id: str | None = None
+    paragraph_number: int = 1
+    fast: bool = True
+
+
+class PlanRequest(BaseModel):
+    subject: str
+    tone_preset: str = ""
+    tone_custom_text: str = ""
+    packaging_id: str = ""
+    has_local_materials: bool = False
+    merchant_profile_id: str | None = None
+
+
+class PageData(BaseModel):
+    items: list[Any]
+    total: int
+    page: int
+    page_size: int

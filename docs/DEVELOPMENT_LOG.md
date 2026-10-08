@@ -14,6 +14,58 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第六十一批）：重构 Slice A——FastAPI 本地接口层 client_api（:8765）
+
+**需求依据**：重构任务书 `docs/REFACTOR_ELECTRON_REACT.md` §6 Slice A
+（0~6h）：新建本地 FastAPI 接口层，React/Electron 经 127.0.0.1:8765
+调用引擎真实函数；接口清单见任务书 §4。引擎零改动（`app/services/`、
+`app/models/` 一行未动）。
+
+**修改的主要模块**（全部新增）：
+
+1. `client_api/`（新包）：`main.py`（应用装配 + 异常信封 + CORS 本地源 +
+   `python -m client_api.main` 启动器）、`config.py`（127.0.0.1:8765）、
+   `errors.py`（复刻 admin_api 的 code/message/data 信封：`ok()`/
+   `BizError`；业务码 40401/42201/42202/50001/50002）、`schemas.py`、
+   `engine.py`（VideoParams 装配**照抄** `webui/_submit_quick_generation`：
+   polish_script/合规预检/导演方案落参/标题窗口/风格包/三档来源解析/
+   本地素材经 `collect_selected_local_materials`（上限 12）/无素材降级到
+   已配 Key 的免费库存源/拦下项人话报错；快档经 `fast_model_override`
+   叠加公开 `app_config`，不碰引擎）。
+2. `client_api/routers/`：`tasks`（提交/查询/改名/列表/SSE 进度事件，
+   六阶段映射 script→写文案…→video→剪辑合成，terms 并入写文案）、
+   `materials`（列表/登记/上传→`storage/local_videos`/移除只删索引）、
+   `works`（列表/登记/改名/移除）、`shops`（店铺档案 CRUD；更新走
+   "当前值补齐"以适配引擎全量替换语义）、`options`（包装/字幕/配音/
+   标题/风格包/三档/口气预设，id 与中英文案全部来自引擎注册表 +
+   `webui/i18n/zh.json`，前端禁硬编码）、`media`（`/media/{area}/{rest}`，
+   素材/作品/任务/上传/模板封面五区 + 路径穿越校验 + Range 206）、
+   `script`（AI 写文案/导演方案，失败降级只出文案）、`voice`（Azure
+   音色表，中文优先）。
+3. `test/services/test_client_api_smoke.py`（7 项）：提交→查进度→查列表→
+   改名→SSE 全通（进程内 httpx；提交点把 `_task_manager.add_task` 换空
+   实现，与仓库既有测试同款做法，不跑真实流水线）；素材/店铺 CRUD；
+   选项注册表真实非空；媒体直读与穿越拦截；临时库隔离不污染 storage/。
+
+**用户可见结果**：无（纯接口层）。`python -m client_api.main` 后
+`http://127.0.0.1:8765/api/health` 返回 ok；前端后续经本层出片。
+
+**验证**：ruff 全清（改动文件）、`git diff --check` 通过；新增冒烟
+**7 passed**；全量 test/ **1628 passed / 25 failed / 19 skipped**
+（17311 subtests passed）。25 个失败**全部位于 `test_webui_*` /
+`test_creation_flow_ux` / `test_trending_page` 等 Streamlit 界面测试**，
+根因是本 Linux 容器渲染语言环境与断言期望不一致（如期望中文实际渲染
+英文），属环境问题：**在干净树（stash 本批改动后）复跑同批文件同样
+失败（27 failed），与本批改动无关**；引擎测试与本批新增测试全绿。
+真服务 8765 启动 + `/api/health`、`/api/options/video-sources` 实测返回。
+
+**已知限制及下一步**：① 提交拦下项目前覆盖主题/来源/Key/本地素材/
+VoxCPM，BGM 付费 Key 预检未搬（默认 bgm_type=random 不触发）；② SSE
+用 httpx 进程内测试只能测有限流（传输层缓冲整包），无限流的 working→
+done 序列用直接驱动生成器补测；③ 下一步 Slice B（desktop-web 设计系统）。
+
+**文档同步**：本条目；`IMPLEMENTATION_PLAN.md` 当前执行项记 Slice A 完成。
+
 ## 2026-10-09（第六十批）：架构拍板 + 三项降税——常用主题移除 / 中英双语 / 写稿快档
 
 **需求依据**：产品负责人三条拍板：①「常用主题」胶囊直接去掉（没用且误导
