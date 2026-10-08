@@ -12,6 +12,7 @@ from app.config import config
 from app.models import const
 from app.models.schema import VideoAspect, VideoConcatMode, VideoParams
 from app.services import bgm as bgm_service
+from app.services import director
 from app.services import (
     prompt_director,
     elevenlabs_music,
@@ -479,6 +480,16 @@ def apply_script_compliance(task_id, params, video_script):
 def generate_terms(task_id, params, video_script):
     logger.info("\n\n## generating video terms")
     video_terms = params.video_terms
+    plan_data = getattr(params, "director_plan", None) or {}
+    plan = director.DirectorPlan.from_dict(plan_data) if plan_data else None
+    if not video_terms and plan is not None:
+        # 方案的逐句画面词（按叙述顺序）：库存搜索直接用，不再让 LLM 重猜
+        # ——导演当时按句给的画面意象就是最准的搜索词。
+        video_terms = director.plan_to_search_terms(plan)
+        if video_terms:
+            logger.info(
+                f"video terms taken from director plan: {len(video_terms)} terms"
+            )
     if not video_terms:
         # 开启素材按文案顺序匹配后，关键词本身也必须按脚本叙事顺序生成；
         # 否则后续即使顺序下载和顺序拼接，也只能复用一组全局主题词，
@@ -528,6 +539,7 @@ def generate_terms(task_id, params, video_script):
             utils.remove_pause_tags(video_script) if video_script else params.video_subject,
             subject=params.video_subject,
             style_pack_id=style_pack_id,
+            visual_guides=director.plan_visual_guides(plan) if plan else None,
         )
         director_terms = prompt_director.prompts_for_terms(scene_shots)
         if director_terms:
@@ -1772,6 +1784,31 @@ def _run_pipeline(
     return kwargs
 
 
+def _apply_director_plan_editing(params) -> None:
+    """方案的样式覆盖（在包装模板落参之后应用）：导演意图赢过模板默认。
+
+    方案（内部合同）显式给的字幕样式/转场/配音，是导演对这条片的决定；
+    模板只是基调默认。方案没给的字段保持模板值。
+    """
+    plan_data = getattr(params, "director_plan", None) or {}
+    if not plan_data:
+        return
+    plan = director.DirectorPlan.from_dict(plan_data)
+    if plan.subtitle_style_id:
+        params.subtitle_template = plan.subtitle_style_id
+    if plan.transition:
+        params.video_transition_mode = plan.transition
+    if plan.voice_template_id:
+        try:
+            from app.services import output_templates
+
+            voice_template = output_templates.VOICE_TEMPLATES.get(plan.voice_template_id)
+            if voice_template is not None:
+                params.voice_name = voice_template.voice_name
+        except Exception as exc:  # noqa: BLE001 - 覆盖失败保持模板值
+            logger.debug(f"director voice override skipped: {exc}")
+
+
 def _resolve_packaging_template(params: VideoParams) -> str:
     """解析智能包装模板（一键/精细两条路都走这里）。
 
@@ -1854,6 +1891,7 @@ def start(
     默认值，让自定义音频始终受当前任务目录约束。
     """
     _resolve_packaging_template(params)
+    _apply_director_plan_editing(params)
     _resolve_auto_template(params)
 
     try:

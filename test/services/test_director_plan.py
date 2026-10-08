@@ -93,3 +93,24 @@ def test_sync_plan_sentences_rebuilds_on_count_change():
     director.sync_plan_sentences(plan, "只留一句。")
     assert len(plan.sentences) == 1
     assert plan.visuals[0].sentence_id == "s1"
+
+
+def test_plan_search_terms_prefer_english_and_fall_back():
+    payload = _plan_payload()
+    payload["visuals"][0]["hint_en"] = "car carrier highway"
+    payload["visuals"].append(
+        {"sentence_id": "s2", "source": "stock", "hint": "省钱画面", "camera": "static"}
+    )
+    plan = director.DirectorPlan.from_dict(payload)
+    terms = director.plan_to_search_terms(plan)
+    assert terms == ["car carrier highway", "省钱画面"]  # 英文优先，中文兜底
+
+
+def test_plan_visual_guides_align_by_sentence():
+    payload = _plan_payload()
+    payload["visuals"] = [
+        {"sentence_id": "s2", "source": "ai", "hint": "数钱画面", "camera": "pan"}
+    ]
+    plan = director.DirectorPlan.from_dict(payload)
+    guides = director.plan_visual_guides(plan)
+    assert guides == [None, ("数钱画面", "pan")]  # s1 没指导走轮换，s2 对位

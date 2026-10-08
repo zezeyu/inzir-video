@@ -109,3 +109,19 @@ def test_task_generate_terms_applies_director_only_for_generative_sources():
         "clip a",
         "clip b",
     ]
+
+
+def test_scene_shots_fuse_visual_guides():
+    """方案逐句指导：hint 进画面描述、camera 替换运镜轮换；None 走原轮换。"""
+    from app.services import prompt_director as pd
+
+    shots = pd.build_scene_shots(
+        "第一句台词。第二句台词。",
+        subject="汽车托运",
+        visual_guides=[("运车板车高速行驶", "push_in"), None],
+    )
+    assert "运车板车高速行驶" in shots[0].prompt
+    assert "slow push-in" in shots[0].prompt
+    # 第二句没指导：hint 不掺、运镜走轮换第一位之后（index 1）
+    assert "运车板车高速行驶" not in shots[1].prompt
+    assert "static wide establishing shot" in shots[1].prompt

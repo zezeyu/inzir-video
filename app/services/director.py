@@ -46,11 +46,16 @@ class SentencePlan:
 
 @dataclass
 class VisualPlan:
-    """一句话配什么画面。source=ai 时 hint 进提示词导演；local/stock 是挑选意象。"""
+    """一句话配什么画面。source=ai 时 hint 进提示词导演；local/stock 是挑选意象。
+
+    ``hint_en`` 是英文搜索词（库存素材搜索用，LLM 直出）；缺失时回落中文
+    hint（搜不准总比不搜好），再缺整句回落老路径。
+    """
 
     sentence_id: str
     source: str = "stock"
     hint: str = ""
+    hint_en: str = ""
     camera: str = "static"
 
 
@@ -90,6 +95,7 @@ class DirectorPlan:
                 sentence_id=str(item.get("sentence_id") or ""),
                 source=_clamp(item.get("source"), VISUAL_SOURCES, "stock"),
                 hint=str(item.get("hint") or "").strip(),
+                hint_en=str(item.get("hint_en") or "").strip(),
                 camera=_clamp(item.get("camera"), CAMERA_MOVES, "static"),
             )
             for item in data.get("visuals") or []
@@ -148,6 +154,37 @@ def plan_to_visual_hints(plan: DirectorPlan) -> list[str]:
     return hints
 
 
+def plan_to_search_terms(plan: DirectorPlan) -> list[str]:
+    """方案 → 逐句搜索词（按叙述顺序，库存素材搜索用）。
+
+    每句一个词：优先英文 ``hint_en``（Pexels 等只认英文），缺了回落中文
+    hint；整句都没有就跳过——调用方词数不足时回落老路径。
+    """
+    terms: list[str] = []
+    for visual in plan.visuals:
+        term = visual.hint_en.strip() or visual.hint.strip()
+        if term:
+            terms.append(term)
+    return terms
+
+
+def plan_visual_guides(plan: DirectorPlan) -> list[tuple[str, str] | None]:
+    """方案 → 逐句（画面意象, 运镜）指导，按 sentences 顺序对位。
+
+    供提示词导演逐句出镜头用：hint 参与画面描述、camera 替换运镜轮换。
+    没有 visual 的句子给 None（导演走原轮换）。
+    """
+    by_id = {visual.sentence_id: visual for visual in plan.visuals}
+    guides: list[tuple[str, str] | None] = []
+    for sentence in plan.sentences:
+        visual = by_id.get(sentence.id)
+        if visual is None:
+            guides.append(None)
+            continue
+        guides.append((visual.hint.strip(), visual.camera.strip() or "static"))
+    return guides
+
+
 def sync_plan_sentences(plan: DirectorPlan, edited_text: str) -> DirectorPlan:
     """用户在确认页改过文案后，把方案的 sentences 同步成改后的句子。
 
@@ -196,7 +233,9 @@ _DIRECTOR_SYSTEM_PROMPT = """# Role：短视频导演
   "sentences": [{"id": "s1", "text": "…", "role": "hook|point|proof|cta",
                  "emphasis": ["…"], "pause_after_sec": 0.5}],
   "visuals": [{"sentence_id": "s1", "source": "local|stock|ai",
-               "hint": "…", "camera": "<菜单>"}],
+               "hint": "画面意象（中文 6~12 字）",
+               "hint_en": "English search words (2~4 words)",
+               "camera": "<菜单>"}],
   "subtitle_style_id": "<菜单>", "transition": "<菜单>",
   "voice_template_id": "", "packaging_id": ""
 }

@@ -47,6 +47,14 @@ _MOTION_CYCLE = (
     "gentle orbiting camera movement",
 )
 
+# 方案（导演 JSON）的运镜菜单 → 提示词短语；方案没给或给坏值就回轮换。
+_CAMERA_PHRASES = {
+    "static": "static wide establishing shot",
+    "push_in": "slow push-in camera movement",
+    "pull_out": "slow pull-out camera movement",
+    "pan": "smooth panning camera movement",
+}
+
 
 @dataclass(frozen=True)
 class SceneShot:
@@ -89,12 +97,14 @@ def build_scene_shots(
     sentence_seconds: Sequence[float] | None = None,
     clip_bounds: tuple[int, int] = DEFAULT_CLIP_BOUNDS,
     llm_fn: Callable[[str, str, str], str | None] | None = None,
+    visual_guides: Sequence[tuple[str, str] | None] | None = None,
 ) -> list[SceneShot]:
     """逐句出镜头：提示词（句意 + 运镜 + 风格锚点）与镜头时长。
 
     ``sentence_seconds`` 给定时按位对应每句（配音先行的真时长）；长度不足
     的部分回落到字数估算。``llm_fn(subject, sentence, anchor)`` 返回更丰富的
-    画面描述时优先用它。
+    画面描述时优先用它。``visual_guides`` 按位给（画面意象, 运镜）（导演方案
+    的逐句指导）：hint 参与画面描述、camera 替换运镜轮换；None 走原轮换。
     """
     sentences = split_sentences(script)
     if not sentences:
@@ -110,13 +120,23 @@ def build_scene_shots(
                 seconds = estimate_seconds(sentence)
         else:
             seconds = estimate_seconds(sentence)
-        motion = _MOTION_CYCLE[index % len(_MOTION_CYCLE)]
+        guide = (
+            visual_guides[index]
+            if visual_guides is not None and index < len(visual_guides)
+            else None
+        )
+        guide_hint = str((guide or ("", ""))[0] or "").strip()
+        guide_camera = str((guide or ("", ""))[1] or "").strip()
+        motion = _CAMERA_PHRASES.get(guide_camera) or _MOTION_CYCLE[
+            index % len(_MOTION_CYCLE)
+        ]
         directed = llm_fn(subject_text, sentence, anchor) if llm_fn else None
         if directed and str(directed).strip():
             prompt = str(directed).strip()
         else:
             subject_clause = f"{subject_text}: " if subject_text else ""
-            prompt = f"{subject_clause}{sentence}, {motion}, {anchor}"
+            hint_clause = f"{guide_hint}, " if guide_hint else ""
+            prompt = f"{subject_clause}{hint_clause}{sentence}, {motion}, {anchor}"
         shots.append(
             SceneShot(
                 index=index + 1,

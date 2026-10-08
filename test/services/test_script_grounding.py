@@ -47,3 +47,29 @@ def test_materials_brief_skips_storage_uuid_names():
     assert "水电改造" in brief
     assert "material" not in brief
     assert "a4601ce1" not in brief
+
+
+def test_director_plan_editing_overrides_packaging_defaults():
+    """方案显式样式赢过包装模板默认；方案没给的字段保持模板值。"""
+    from app.models.schema import VideoParams
+
+    params = VideoParams(
+        video_subject="x",
+        director_plan={
+            "subtitle_style_id": "hot_quote",
+            "transition": "ZoomIn",
+            "sentences": [{"text": "一句台词"}],
+        },
+    )
+    params.subtitle_template = "classic"
+    params.video_transition_mode = "FadeIn"
+    params.video_clip_duration = 5
+    task._apply_director_plan_editing(params)
+    assert params.subtitle_template == "hot_quote"
+    assert "Zoom" in str(params.video_transition_mode)
+    assert params.video_clip_duration == 5  # 方案没给的保持原值
+
+    plain = VideoParams(video_subject="x")
+    plain.subtitle_template = "classic"
+    task._apply_director_plan_editing(plain)
+    assert plain.subtitle_template == "classic"  # 无方案零改动

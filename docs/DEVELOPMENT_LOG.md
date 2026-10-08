@@ -14,6 +14,44 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-08（第五十五批）：导演方案 P1-a——逐句指导真正进剪辑链路
+
+**需求依据**：P0 把方案（内部 JSON 合同）生成并落盘，但逐句指导只存未用；
+本批让指导进链路：画面意象/运镜进镜头提示词与搜索词，方案样式覆盖包装
+模板默认（导演意图赢过基调默认）。
+
+**修改的主要模块**：
+
+1. `app/services/director.py`：`VisualPlan.hint_en`（英文搜索词，LLM 直出，
+   缺省回落中文 hint——搜不准总比不搜好）；`plan_to_search_terms`（逐句
+   搜索词按叙述顺序，供库存素材搜索）；`plan_visual_guides`（逐句
+   （画面意象, 运镜）对位，没指导的句子给 None）。
+2. `app/services/prompt_director.py`：`build_scene_shots` 新增
+   `visual_guides`——hint 参与画面描述、camera 映射运镜短语（push_in/
+   pull_out/pan/static → 英文运镜短语），没指导走原轮换；`llm_fn` 优先级
+   不变。
+3. `app/services/task.py`：
+   - `generate_terms`：方案在 → 逐句搜索词直接用（不再让 LLM 重猜画面
+     词）；生成源的镜头提示词带方案视觉指导；
+   - 新增 `_apply_director_plan_editing`（包装模板落参**之后**调用）：
+     方案显式给的字幕样式/转场/配音赢过模板默认，没给的保持模板值。
+4. 测试：`test_director_plan` 补搜索词（英文优先/中文兜底）与逐句对位
+   两项；`test_prompt_director` 补视觉指导融合一项；
+   `test_script_grounding` 补样式覆盖与无方案零改动一项。
+
+**用户可见结果**：选了「AI 生成画面」档时，每一句的画面更贴台词（提示词
+里带导演给的画面意象与运镜）；用库存画面时搜索词直接来自方案逐句意象；
+方案点名的字幕样式/转场/声音真正生效（不再被包装模板盖掉）。
+
+**验证**：受影响面 75 passed / 1 skipped / 11 subtests（director /
+prompt_director / script_grounding / task）；ruff 全清；全量 test/ **1631 passed / 17 skipped / 17339 subtests**（391 秒，零失败）。
+
+**已知限制及下一步**：emphasis 词级强调进字幕花字与 role 驱动节奏是
+P1-b（需字幕渲染层词级样式）；本地素材按句意内容对位 P2；配音逐句真时长
+回填 sentence_seconds 接 sub_maker 时间戳 P1-b。
+
+---
+
 ## 2026-10-08（第五十四批）：导演方案 P0——一次调用出「标题+文案+剪辑指导」，文案先确认后出片
 
 **需求依据**：产品负责人拍板：JSON 是我们内部的构思方案（引擎 × 大模型
