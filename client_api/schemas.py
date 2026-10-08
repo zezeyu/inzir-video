@@ -96,6 +96,12 @@ class PlanRequest(BaseModel):
     merchant_profile_id: str | None = None
 
 
+class ScriptPolishRequest(BaseModel):
+    subject: str = ""
+    script: str
+    fast: bool = True
+
+
 class PageData(BaseModel):
     items: list[Any]
     total: int

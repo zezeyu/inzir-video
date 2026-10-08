@@ -511,6 +511,27 @@ function Step4() {
   const nav = useNavigate();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [polishing, setPolishing] = useState(false);
+  const [polishError, setPolishError] = useState("");
+
+  // AI 优化文案：调引擎的 polish（任务管线"精写"同款），回填文案框；
+  // 提交任务时导演方案会自动同步成优化后的句子，画面指导尽量保留。
+  const polishScript = async () => {
+    if (!wiz.script.trim() || polishing) return;
+    setPolishing(true);
+    setPolishError("");
+    try {
+      const data = await post<{ script: string }>("/api/script/polish", {
+        subject: wiz.subject,
+        script: wiz.script,
+      });
+      wiz.set({ script: data.script });
+    } catch (e) {
+      setPolishError(e instanceof ApiError ? e.message : "优化失败，请稍后重试");
+    } finally {
+      setPolishing(false);
+    }
+  };
 
   const sourcesQ = useQuery({
     queryKey: ["video-sources"],
@@ -595,12 +616,40 @@ function Step4() {
           ))}
         </div>
 
-        {wiz.script && (
+        {wiz.script ? (
           <div className="mt-5 rounded-2xl bg-canvas p-5">
-            <div className="text-sm font-bold mb-2">文案</div>
-            <div className="text-[13.5px] text-ink-soft leading-relaxed line-clamp-4 whitespace-pre-wrap">
-              {wiz.script}
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-sm font-bold">文案定稿</div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={polishScript}
+                disabled={polishing || !wiz.script.trim()}
+              >
+                {polishing ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Wand2 size={14} />
+                )}
+                {polishing ? "优化中…" : "AI 优化一下"}
+              </Button>
             </div>
+            <Textarea
+              value={wiz.script}
+              onChange={(e) => wiz.set({ script: e.target.value })}
+              rows={7}
+              className="!bg-white"
+            />
+            <div className="hint !mt-2">
+              这就是成片的全部口播：直接改，改完点下面开始生成；AI 优化会润色一版，不断句意。
+            </div>
+            {polishError && (
+              <div className="mt-2 text-red-500 text-xs">{polishError}</div>
+            )}
+          </div>
+        ) : (
+          <div className="mt-5 rounded-2xl bg-canvas p-5 text-sm text-ink-mute">
+            还没写文案，点上方第②步回去写一条吧。
           </div>
         )}
 
@@ -647,7 +696,7 @@ function Step4() {
             ) : (
               <Sparkles size={18} />
             )}
-            {submitting ? "正在提交…" : "一键剪辑"}
+            {submitting ? "正在提交…" : "确认文案，开始生成"}
           </Button>
           <div className="text-center mt-3.5 text-[13px] text-ink-mute">
             文案、字幕、配乐想自己细调？{" "}

@@ -14,6 +14,42 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第七十一批）：生成前文案定稿 + AI 优化
+
+**需求依据**：用户要求生成视频前必须让用户确认文案，文案可手改、可 AI
+优化；同时确认现在的流程是不是"智能剪辑"（LLM 出剪辑方案 JSON 给引擎）。
+
+**结论（流程确认）**：是。第②步一句话主题 → `/api/script/plan` 调
+`director.generate_director_plan` 生成导演方案 JSON（标题+样式/时间、
+逐句口播 text/role/重读词/停顿、逐句 visual hint 来源与运镜、字幕样式、
+转场、包装模板）；提交时 `script` + `director_plan` 一起给引擎；
+`task.py` 六阶段每步都读方案；确认页改过文案则提交时
+`director.sync_plan_sentences` 把方案句子同步成改后版本（句数对得上就
+保住逐句画面指导）。`client_api/engine.py` 提交装配处即做同步，引擎未动。
+
+**修改的主要模块**：
+1. `client_api/schemas.py`：新增 `ScriptPolishRequest`。
+2. `client_api/routers/script.py`：新增 `POST /api/script/polish`，直接复用
+   引擎 `llm.polish_script`（任务管线"精写"同款），失败/空结果转人话错误。
+3. `desktop-web/src/pages/Wizard.tsx` 第④步：只读文案块改为"文案定稿"
+   可编辑框 + "AI 优化一下"按钮（loading/错误态），提交按钮改为
+   "确认文案，开始生成"。第②步原有手改保持不变。
+4. `test/services/test_client_api_smoke.py`：加 `test_script_polish`
+  （mock 掉 LLM，不断真 token）。
+
+**用户可见结果**：第④步先定稿文案（手改/AI 优化都行），确认后点
+"确认文案，开始生成"才真正出片；优化不断句意，画面指导尽量保留。
+
+**验证**：冒烟 **10 passed**；`npm run build` 通过；`ruff` /
+`git diff --check` 干净。
+
+**已知限制及下一步**：AI 优化走用户配置的 LLM，需联网；优化大改句数时
+逐句画面指导按顺序多退少补。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第七十批）：一键刷新脚本 + 关窗口彻底退出 + 中文删除确认
 
 **需求依据**：用户反馈 4 点：①作品删除弹窗按钮是英文、点删除没反应；

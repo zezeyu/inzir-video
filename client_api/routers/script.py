@@ -10,7 +10,7 @@ from app.services import director, llm
 
 from .. import engine
 from ..errors import BAD_PARAM, BizError, ok
-from ..schemas import PlanRequest, ScriptWriteRequest
+from ..schemas import PlanRequest, ScriptPolishRequest, ScriptWriteRequest
 
 router = APIRouter(prefix="/script", tags=["script"])
 
@@ -56,6 +56,31 @@ def write_script(body: ScriptWriteRequest) -> dict:
     if not (script or "").strip():
         raise BizError(50002, "文案没写出来，请换个说法重试", 500)
     return ok({"script": script})
+
+
+@router.post("/polish", summary="AI 优化文案（润色一版）")
+def polish_script(body: ScriptPolishRequest) -> dict:
+    """对已有文案做一遍 AI 润色：去 AI 腔、口语化，不断句意。
+
+    直接复用引擎 llm.polish_script（任务管线里"精写"用的就是它），不改引擎。
+    前端拿回 polished 后替换文案框；提交任务时 sync_plan_sentences 会把
+    导演方案的句子同步成润色后的版本，画面指导尽量保留。
+    """
+    draft = (body.script or "").strip()
+    if not draft:
+        raise BAD_PARAM("先写点文案再优化吧")
+    try:
+        polished = llm.polish_script(
+            video_subject=(body.subject or "").strip(),
+            video_script=draft,
+            app_config=_fast_app_config() if body.fast else None,
+        )
+    except Exception as exc:  # noqa: BLE001 — 接口边界转统一错误信封
+        logger.exception(f"client_api polish script failed: {exc}")
+        raise BizError(50002, "优化失败，请稍后重试", 500)
+    if not (polished or "").strip():
+        raise BizError(50002, "优化没出结果，保留原稿吧", 500)
+    return ok({"script": polished})
 
 
 @router.post("/plan", summary="导演方案（标题+文案+逐句剪辑指导）")

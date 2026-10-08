@@ -356,3 +356,24 @@ def test_task_progress_view_uses_engine_plural_keys(tmp_path, monkeypatch):
     assert view["status"] == "done"
     assert view["video_url"] == "/media/task/t1/final-1.mp4"
     assert view["video_urls"] == ["/media/task/t1/final-1.mp4"]
+
+
+@pytest.mark.anyio
+async def test_script_polish(app_client, monkeypatch):
+    """POST /api/script/polish：复用引擎 llm.polish_script，不烧真实 token。"""
+    from app.services import llm
+
+    monkeypatch.setattr(
+        llm, "polish_script", lambda **kwargs: "润色后的文案"
+    )
+    async with app_client as client:
+        resp = await client.post(
+            "/api/script/polish", json={"subject": "测试", "script": "原始文案"}
+        )
+        assert resp.status_code == 200
+        assert resp.json()["data"]["script"] == "润色后的文案"
+
+        empty = await client.post(
+            "/api/script/polish", json={"subject": "测试", "script": "   "}
+        )
+        assert empty.status_code == 422
