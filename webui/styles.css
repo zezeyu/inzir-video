@@ -1784,6 +1784,32 @@ div[class*="st-key-quick_tone_chip_"] button[kind] {
     display: none;
 }
 
+/* 2026-10-08 四修"蒙版下面的控件闪上来"（用户圈出侧边栏）：前三轮都在防
+   遮罩层被 WKWebView 回收（去 backdrop-filter / translateZ 合层 / 藏状态
+   灯），但侧边栏仍会闪——闪的根源是遮罩层被丢弃重铺的瞬间，"底下那页"
+   还好好待在渲染树里，露一帧就是满屏控件。这次反着修：遮罩亮着时把
+   侧边栏/顶部条/内容容器整棵 visibility:hidden 摘出渲染树，合成器丢掉
+   遮罩层也只能露出底色，物理上不存在可闪的控件；遮罩与面板自己用
+   visibility:visible 覆写回来（visibility 可被后代重开）。生成期间底下
+   本就禁止交互、又被遮罩盖满，隐藏零损失。 */
+.stApp:has(.inzir-loading-overlay) [data-testid="stSidebar"],
+.stApp:has(.inzir-loading-overlay) [data-testid="stSidebarCollapsedControl"],
+.stApp:has(.inzir-loading-overlay) [data-testid="stHeader"],
+.stApp:has(.inzir-loading-overlay) [data-testid="stMainBlockContainer"] {
+    visibility: hidden !important;
+}
+.stApp:has(.inzir-loading-overlay) .inzir-loading-overlay,
+.stApp:has(.inzir-loading-overlay) .inzir-loading-panelwrap,
+.stApp:has(.inzir-loading-overlay) .inzir-loading-panelwrap * {
+    visibility: visible !important;
+}
+/* will-change：告诉合成器这两层是常驻层，别当可丢弃缓存回收——
+   ffmpeg 吃满内存时 WKWebView 专丢这种全屏合成层。 */
+.inzir-loading-overlay,
+.inzir-loading-panelwrap {
+    will-change: transform;
+}
+
 /* 玻璃面板：不描硬边，用白玻璃 + 大投影浮在幕布上。
    注意：面板内禁止写 backdrop-filter（WKWebView 下逐帧重采样会闪屏，
    见 .inzir-loading-overlay 的注释）；
