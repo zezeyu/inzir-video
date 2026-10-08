@@ -2,9 +2,14 @@ import { Route, Routes } from "react-router-dom";
 import { PageHeader } from "./components/PageHeader";
 import { Sidebar } from "./components/Sidebar";
 import { Home } from "./pages/Home";
+import { Materials } from "./pages/Materials";
 import { Progress } from "./pages/Progress";
 import { Result } from "./pages/Result";
+import { Settings } from "./pages/Settings";
+import { Shops } from "./pages/Shops";
+import { VoicePage } from "./pages/Voice";
 import { Wizard } from "./pages/Wizard";
+import { Works } from "./pages/Works";
 
 function Stub({ title, sub }: { title: string; sub?: string }) {
   return (
@@ -29,26 +34,11 @@ export default function App() {
             path="/viral"
             element={<Stub title="一键追爆款" sub="挑条同行爆款，换成你的内容" />}
           />
-          <Route
-            path="/works"
-            element={<Stub title="我的作品" sub="做好的视频都在这里" />}
-          />
-          <Route
-            path="/materials"
-            element={<Stub title="我的素材" sub="你上传的实拍视频、照片和店招" />}
-          />
-          <Route
-            path="/shops"
-            element={<Stub title="我的店铺" sub="填一次就行，以后做视频一直能用" />}
-          />
-          <Route
-            path="/voice"
-            element={<Stub title="音色选择" sub="选一个默认声音，做视频时自动用它" />}
-          />
-          <Route
-            path="/settings"
-            element={<Stub title="设置" sub="不常用的都在这里" />}
-          />
+          <Route path="/works" element={<Works />} />
+          <Route path="/materials" element={<Materials />} />
+          <Route path="/shops" element={<Shops />} />
+          <Route path="/voice" element={<VoicePage />} />
+          <Route path="/settings" element={<Settings />} />
           <Route
             path="/progress/:taskId"
             element={<Progress />}

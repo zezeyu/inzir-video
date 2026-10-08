@@ -75,3 +75,4 @@ packaging/**/.cache/
 *.tsbuildinfo
 vite.config.d.ts
 desktop-web/vite.config.js
+desktop-shell/release/

@@ -40,6 +40,19 @@ export const put = <T>(path: string, body: unknown) =>
   api<T>(path, { method: "PUT", body: JSON.stringify(body) });
 export const del = <T>(path: string) => api<T>(path, { method: "DELETE" });
 
+/** 文件上传（multipart，不走 JSON 信封头）。 */
+export async function postForm<T>(path: string, form: FormData): Promise<T> {
+  const resp = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    body: form,
+  });
+  const env = (await resp.json()) as Envelope<T>;
+  if (env.code !== 0) {
+    throw new ApiError(env.code, env.message || "上传失败，请稍后重试");
+  }
+  return env.data;
+}
+
 export interface TaskStage {
   key: string;
   name: string;

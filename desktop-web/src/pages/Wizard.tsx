@@ -7,7 +7,7 @@ import {
   Upload,
   Wand2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CoverCard } from "../components/CoverCard";
 import { MaterialModal } from "../components/MaterialModal";
@@ -316,6 +316,15 @@ function Step2() {
 /* ---------------- 第③步：套什么包装 ---------------- */
 function Step3() {
   const wiz = useWizard();
+  // 音色页设的默认声音，在这里自动带上
+  useEffect(() => {
+    if (!wiz.voiceName) {
+      const d = localStorage.getItem("inzir.defaultVoice");
+      if (d) wiz.set({ voiceName: d });
+    }
+    // 只在进入时带一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const packagingQ = useQuery({
     queryKey: ["packaging"],
     queryFn: () => get<OptionItem[]>("/api/options/packaging"),

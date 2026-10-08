@@ -14,6 +14,49 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第六十四批）：重构 Slice D——五个页面 + Electron 壳 + 自动更新骨架
+
+**需求依据**：重构任务书 §6 Slice D + §2 目录建议。
+
+**修改的主要模块**：
+
+1. `desktop-web/src/pages/`（替换占位路由）：
+   - `Works.tsx`：我的作品（卡片网格 → 详情弹窗：播放/改名/删除）。
+   - `Materials.tsx`：我的素材（类型筛选/网格/从电脑上传
+     `POST /api/materials/upload`/悬停删除；删除只清索引不动原文件）。
+   - `Shops.tsx`：我的店铺（列表 + 新建/修改表单：名称/行业/城市/
+     主营/目标顾客/卖点/口气/结尾话术/联系方式；删除二次确认）。
+   - `Voice.tsx`：音色页（中文优先列表，点卡即设默认，存本机；
+     向导第③步自动带上默认值；试听需配音服务，暂未开放）。
+   - `Settings.tsx`：设置（中英切换，`lib/i18n` 补 `setLang` + 本机记忆；
+     快捷入口；关于）。
+   - `lib/api.ts`：新增 `postForm`（multipart 上传）。
+2. `desktop-shell/`（新建，仓库内）：
+   - `package.json`：electron 33 + electron-builder 25 + electron-updater 6；
+     打包配置（mac dmg / win nsis，productName 引知智影）。
+   - `main.js`：启动即拉起 `python -m client_api.main`（自动找
+     `.venv/bin/python`，支持 `INZIR_PYTHON` 覆盖；退出时一起关闭）→
+     轮询 `/api/health`（60s）→ 开窗加载 `desktop-web/dist/index.html`
+     （`INZIR_DEV=1` 时改走 vite dev :5173）。
+   - `preload.js`：contextBridge 最小暴露。`electron-updater` 骨架：
+     仅打包后生效，更新源待配置，失败只记日志。
+
+**用户可见结果**：侧边栏 8 个入口全部可用；`desktop-shell` 里
+`npm start` 即开桌面应用。
+
+**验证**：`npm run build`（tsc+vite）通过；`node --check` 壳脚本通过；
+xvfb 真机冒烟：`electron .` 启动后自动拉起 client_api
+（`ps` 见 `.venv/bin/python -m client_api.main`，`/api/health` 返回 ok），
+无报错。Python 侧本批零改动，全量测试状态沿用第六十三批
+（1631 passed / 23 failed 基线环境问题）。
+
+**已知限制及下一步**：① Linux 无桌面字体/编解码与 Mac 不完全一致，
+最终视觉以 Mac 真机为准；② `npm run dist` 打包未在本机执行
+（electron-builder 打包 Mac 应用需在 Mac 上跑）；③ 自动更新源未配置；
+④ 音色试听、「发出去」「精细剪辑」为占位。
+
+**文档同步**：本条目；`IMPLEMENTATION_PLAN.md` 记 Slice D 完成。
+
 ## 2026-10-09（第六十三批）：重构 Slice C——四步向导 + 素材弹窗 + 进度页 + 结果区
 
 **需求依据**：重构任务书 §6 Slice C（8~12h）+ §5 快速出片语义 +

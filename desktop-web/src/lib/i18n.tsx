@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 
-type Lang = "zh" | "en";
 
 const dict = {
   zh: {
@@ -79,17 +78,36 @@ const dict = {
   },
 } as const;
 
+export type Lang = keyof typeof dict;
 export type I18nKey = keyof (typeof dict)["zh"];
 
-const I18nCtx = createContext<{ lang: Lang; t: (k: I18nKey) => string }>({
+const LANG_KEY = "inzir.lang";
+
+const I18nCtx = createContext<{
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  t: (k: I18nKey) => string;
+}>({
   lang: "zh",
+  setLang: () => {},
   t: (k) => dict.zh[k] ?? k,
 });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang] = useState<Lang>("zh");
+  const [lang, setLangState] = useState<Lang>(() => {
+    const saved = localStorage.getItem(LANG_KEY);
+    return saved === "en" || saved === "zh" ? saved : "zh";
+  });
+  const setLang = useCallback((l: Lang) => {
+    setLangState(l);
+    localStorage.setItem(LANG_KEY, l);
+  }, []);
   const t = useCallback((k: I18nKey) => dict[lang][k] ?? k, [lang]);
-  return <I18nCtx.Provider value={{ lang, t }}>{children}</I18nCtx.Provider>;
+  return (
+    <I18nCtx.Provider value={{ lang, setLang, t }}>
+      {children}
+    </I18nCtx.Provider>
+  );
 }
 
 export const useI18n = () => useContext(I18nCtx);
