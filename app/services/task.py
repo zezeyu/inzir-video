@@ -382,6 +382,94 @@ def _script_subject_anchor(params) -> str:
     return f"{subject}（本店是{store}；文案必须围绕本店的生意讲）"
 
 
+_SRT_TIMELINE = re.compile(
+    r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)"
+)
+
+
+def _parse_srt_blocks(srt_text: str) -> list[tuple[str, float, float]]:
+    """SRT → [(块文本, 开始秒, 结束秒)]，容错解析（坏块跳过）。"""
+    blocks: list[tuple[str, float, float]] = []
+    lines = str(srt_text or "").splitlines()
+    index = 0
+    while index < len(lines):
+        match = _SRT_TIMELINE.search(lines[index])
+        if not match:
+            index += 1
+            continue
+        nums = [int(part) for part in match.groups()]
+        start = nums[0] * 3600 + nums[1] * 60 + nums[2] + nums[3] / 1000.0
+        end = nums[4] * 3600 + nums[5] * 60 + nums[6] + nums[7] / 1000.0
+        index += 1
+        text_parts: list[str] = []
+        while index < len(lines) and lines[index].strip():
+            text_parts.append(lines[index].strip())
+            index += 1
+        text = " ".join(text_parts)
+        if text and end > start:
+            blocks.append((text, start, end))
+    return blocks
+
+
+def _sentence_durations_from_srt(task_id: str, plan) -> list[float]:
+    """字幕块时长按句归并（块=句的一段，TTS 按呼吸切；逐词模式同样适用）。
+
+    按字符量把顺序块累加归句；句尾对不齐（块不够）返回空——对不齐就不猜。
+    """
+    srt_path = path.join(utils.task_dir(task_id), "subtitle.srt")
+    try:
+        with open(srt_path, encoding="utf-8") as handle:
+            blocks = _parse_srt_blocks(handle.read())
+    except OSError:
+        return []
+    if not blocks:
+        return []
+    sentences = [
+        re.sub(r"[\s，。！？、；：,.!?;:]+", "", sentence.text)
+        for sentence in plan.sentences
+    ]
+    durations: list[float] = []
+    block_index = 0
+    for sentence in sentences:
+        need = max(1, len(sentence))
+        acc_chars = 0
+        acc_seconds = 0.0
+        while block_index < len(blocks) and acc_chars < need:
+            text, start, end = blocks[block_index]
+            acc_chars += len(re.sub(r"[\s，。！？、；：,.!?;:]+", "", text))
+            acc_seconds += max(0.0, end - start)
+            block_index += 1
+        if acc_seconds <= 0:
+            return []
+        durations.append(acc_seconds)
+    return durations
+
+
+def _term_durations_for(task_id: str, params, video_terms) -> list[float] | None:
+    """逐词目标时长：方案逐句对位配音真句长；对不齐返回 None（统一时长）。
+
+    只有方案（导演 JSON）能把词和句一一对上——词=方案 visual、句=方案
+    sentence；非方案路径的搜索词与句子没有对位关系，不猜。
+    """
+    plan_data = getattr(params, "director_plan", None) or {}
+    if not plan_data:
+        return None
+    plan = director.DirectorPlan.from_dict(plan_data)
+    sentence_durations = _sentence_durations_from_srt(task_id, plan)
+    if not sentence_durations:
+        return None
+    by_id = {sentence.id: index for index, sentence in enumerate(plan.sentences)}
+    durations: list[float] = []
+    for visual in plan.visuals:
+        index = by_id.get(visual.sentence_id)
+        if index is None or index >= len(sentence_durations):
+            return None
+        durations.append(sentence_durations[index])
+    if len(durations) != len(video_terms):
+        return None
+    return durations
+
+
 def generate_script(task_id, params):
     logger.info("\n\n## generating video script")
     video_script = params.video_script.strip()
@@ -972,6 +1060,9 @@ def get_video_materials(
             downloaded_videos = material.download_videos(
                 task_id=task_id,
                 search_terms=video_terms,
+                # 逐词目标时长 = 配音真句长（方案逐句对位）：生成类不多生成
+                # 一秒（按秒计费），库存类按句长筛选候选。
+                term_durations=_term_durations_for(task_id, params, video_terms),
                 source=params.video_source,
                 video_aspect=params.video_aspect,
                 video_concat_mode=(

@@ -1529,6 +1529,7 @@ def _download_videos_openai_image_on_demand(
     audio_duration: float,
     max_clip_duration: int,
     material_directory: str,
+    term_durations: list[float] | None = None,
 ) -> List[str]:
     """
     按脚本片段顺序逐张生成 OpenAI 兼容文生图素材，凑够所需总时长立即停止。
@@ -1560,15 +1561,16 @@ def _download_videos_openai_image_on_demand(
         _persist_material_sources(task_id, material_sources)
         return video_paths
 
-    for search_term in search_terms:
+    for term_index, search_term in enumerate(search_terms):
+        clip_duration = _term_duration(term_durations, term_index, max_clip_duration)
         items = generate_images_openai(
             search_term=search_term,
-            minimum_duration=max_clip_duration,
+            minimum_duration=clip_duration,
             video_aspect=video_aspect,
             save_dir=material_directory,
         )
         for item in items:
-            video_file = _render_openai_image_video(item.url, max_clip_duration)
+            video_file = _render_openai_image_video(item.url, clip_duration)
             if not video_file:
                 continue
             logger.info(f"image material rendered: {video_file}")
@@ -1583,7 +1585,7 @@ def _download_videos_openai_image_on_demand(
                     f"provider=openai_image, "
                     f"error={type(source_error).__name__}, detail={source_error}"
                 )
-            total_duration += min(max_clip_duration, item.duration)
+            total_duration += min(clip_duration, item.duration)
             # 与 WaveSpeed 相同用 >= 判断：恰好凑够时再生成一张就多付一次费。
             # 内外两处判断必须保持同一语义。
             if total_duration >= required_duration:
@@ -1694,6 +1696,22 @@ def _search_videos_with_cache(
         return items
 
 
+def _term_duration(term_durations, index: int, fallback: int) -> int:
+    """逐词目标时长（秒）：配音真句长优先，缺省走统一片段时长。
+
+    句长来自配音结果（配音先行定句长）：生成类素材按真实句长出，不多生成
+    一秒（按秒计费）；库存类素材按句长做下限筛选，候选更贴台词。
+    """
+    if term_durations is not None and index < len(term_durations):
+        try:
+            value = float(term_durations[index])
+        except (TypeError, ValueError):
+            return int(fallback)
+        if value > 0:
+            return max(1, int(round(value)))
+    return int(fallback)
+
+
 def download_videos(
     task_id: str,
     search_terms: List[str],
@@ -1703,6 +1721,7 @@ def download_videos(
     audio_duration: float = 0.0,
     max_clip_duration: int = 5,
     match_script_order: bool = False,
+    term_durations: list[float] | None = None,
 ) -> List[str]:
     provider = "pexels"
     remote_search_videos = search_videos_pexels
@@ -1744,6 +1763,7 @@ def download_videos(
             audio_duration=audio_duration,
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
+            term_durations=term_durations,
         )
     if source == "volcengine_seedance":
         # 与 WaveSpeed 相同，方舟官方接口会创建异步付费任务。必须按需逐段
@@ -1755,6 +1775,7 @@ def download_videos(
             audio_duration=audio_duration,
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
+            term_durations=term_durations,
         )
     if source == "ofox":
         # 与 WaveSpeed/方舟相同的按需付费语义：OFox 网关的 /v1/videos 会创建
@@ -1767,6 +1788,7 @@ def download_videos(
             audio_duration=audio_duration,
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
+            term_durations=term_durations,
         )
     if source == "muapi":
         # MuAPI 的模型端点会创建异步付费任务。逐段提交并在覆盖配音时长后
@@ -1778,6 +1800,7 @@ def download_videos(
             audio_duration=audio_duration,
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
+            term_durations=term_durations,
         )
     if source == "metaso_minimax":
         # 秘塔 MiniMax 同样按远端异步任务计费。它与火山方舟的请求体相似，
@@ -1790,6 +1813,7 @@ def download_videos(
             audio_duration=audio_duration,
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
+            term_durations=term_durations,
         )
     if source == "openai_image":
         # 与 WaveSpeed 相同的按需付费语义：文生图按张计费，逐段生成、凑够
@@ -1802,6 +1826,7 @@ def download_videos(
             audio_duration=audio_duration,
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
+            term_durations=term_durations,
         )
 
     if match_script_order:
@@ -1813,15 +1838,17 @@ def download_videos(
             audio_duration=audio_duration,
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
+            term_durations=term_durations,
         )
 
     valid_video_items = []
     valid_video_urls = []
     found_duration = 0.0
-    for search_term in search_terms:
+    for term_index, search_term in enumerate(search_terms):
+        clip_duration = _term_duration(term_durations, term_index, max_clip_duration)
         video_items = search_videos(
             search_term=search_term,
-            minimum_duration=max_clip_duration,
+            minimum_duration=clip_duration,
             video_aspect=video_aspect,
         )
         logger.info(f"found {len(video_items)} videos for '{search_term}'")
@@ -1868,7 +1895,7 @@ def download_videos(
                         f"provider={item.provider}, "
                         f"error={type(source_error).__name__}, detail={source_error}"
                     )
-                seconds = min(max_clip_duration, item.duration)
+                seconds = min(clip_duration, item.duration)
                 total_duration += seconds
                 if total_duration > audio_duration:
                     logger.info(
@@ -1894,6 +1921,7 @@ def _download_videos_wavespeed_on_demand(
     audio_duration: float,
     max_clip_duration: int,
     material_directory: str,
+    term_durations: list[float] | None = None,
 ) -> List[str]:
     """
     按脚本片段顺序逐段生成 WaveSpeed 素材，凑够所需总时长立即停止。
@@ -1906,11 +1934,12 @@ def _download_videos_wavespeed_on_demand(
     video_paths: List[str] = []
     material_sources: list[dict[str, Any]] = []
     total_duration = 0.0
-    for search_term in search_terms:
+    for term_index, search_term in enumerate(search_terms):
+        clip_duration = _term_duration(term_durations, term_index, max_clip_duration)
         try:
             video_items = generate_videos_wavespeed(
                 search_term=search_term,
-                minimum_duration=max_clip_duration,
+                minimum_duration=clip_duration,
                 video_aspect=video_aspect,
             )
         except WaveSpeedUnconfirmedTaskError as e:
@@ -1941,7 +1970,7 @@ def _download_videos_wavespeed_on_demand(
                     f"provider={item.provider}, "
                     f"error={type(source_error).__name__}, detail={source_error}"
                 )
-            total_duration += min(max_clip_duration, item.duration)
+            total_duration += min(clip_duration, item.duration)
             # 用 >= 判断:累计时长恰好等于所需时长时已经够用,再生成会
             # 多付一次费用。内外两处判断必须保持同一语义。
             if total_duration >= audio_duration:
@@ -1966,6 +1995,7 @@ def _download_videos_seedance_on_demand(
     audio_duration: float,
     max_clip_duration: int,
     material_directory: str,
+    term_durations: list[float] | None = None,
 ) -> List[str]:
     """顺序生成方舟 Seedance 素材，覆盖配音时长后立即停止付费下单。"""
     video_paths: List[str] = []
@@ -2004,7 +2034,8 @@ def _download_videos_seedance_on_demand(
         )
 
     total_duration = 0.0
-    for search_term in search_terms:
+    for term_index, search_term in enumerate(search_terms):
+        clip_duration = _term_duration(term_durations, term_index, max_clip_duration)
         try:
             video_items = volcengine_seedance.generate_videos(
                 search_term=search_term,
@@ -2079,6 +2110,7 @@ def _download_videos_ofox_on_demand(
     audio_duration: float,
     max_clip_duration: int,
     material_directory: str,
+    term_durations: list[float] | None = None,
 ) -> List[str]:
     """顺序生成 OFox 素材，覆盖配音时长后立即停止付费下单。"""
     video_paths: List[str] = []
@@ -2109,7 +2141,8 @@ def _download_videos_ofox_on_demand(
         raise ofox.OFoxError("OFox clip duration must be a positive integer")
 
     total_duration = 0.0
-    for search_term in search_terms:
+    for term_index, search_term in enumerate(search_terms):
+        clip_duration = _term_duration(term_durations, term_index, max_clip_duration)
         try:
             video_items = ofox.generate_videos(
                 search_term=search_term,
@@ -2184,6 +2217,7 @@ def _download_videos_muapi_on_demand(
     audio_duration: float,
     max_clip_duration: int,
     material_directory: str,
+    term_durations: list[float] | None = None,
 ) -> List[str]:
     """Generate MuAPI materials until the narration duration is covered."""
     video_paths: List[str] = []
@@ -2215,7 +2249,8 @@ def _download_videos_muapi_on_demand(
         raise muapi.MuAPIError("MuAPI clip duration must be a positive integer")
 
     total_duration = 0.0
-    for search_term in search_terms:
+    for term_index, search_term in enumerate(search_terms):
+        clip_duration = _term_duration(term_durations, term_index, max_clip_duration)
         try:
             video_items = muapi.generate_videos(
                 search_term=search_term,
@@ -2304,6 +2339,7 @@ def _download_videos_metaso_minimax_on_demand(
     audio_duration: float,
     max_clip_duration: int,
     material_directory: str,
+    term_durations: list[float] | None = None,
 ) -> List[str]:
     """顺序生成秘塔 MiniMax 素材，覆盖配音时长后立即停止付费下单。"""
     video_paths: List[str] = []
@@ -2342,7 +2378,8 @@ def _download_videos_metaso_minimax_on_demand(
         )
 
     total_duration = 0.0
-    for search_term in search_terms:
+    for term_index, search_term in enumerate(search_terms):
+        clip_duration = _term_duration(term_durations, term_index, max_clip_duration)
         try:
             video_items = metaso_minimax.generate_videos(
                 search_term=search_term,
@@ -2418,6 +2455,7 @@ def _download_videos_by_script_order(
     audio_duration: float,
     max_clip_duration: int,
     material_directory: str,
+    term_durations: list[float] | None = None,
 ) -> List[str]:
     """
     按脚本文案顺序下载素材。
@@ -2433,10 +2471,11 @@ def _download_videos_by_script_order(
     valid_video_urls = set()
     found_duration = 0.0
 
-    for search_term in search_terms:
+    for term_index, search_term in enumerate(search_terms):
+        clip_duration = _term_duration(term_durations, term_index, max_clip_duration)
         video_items = search_videos(
             search_term=search_term,
-            minimum_duration=max_clip_duration,
+            minimum_duration=clip_duration,
             video_aspect=video_aspect,
         )
         logger.info(f"found {len(video_items)} videos for '{search_term}'")
@@ -2494,7 +2533,7 @@ def _download_videos_by_script_order(
                             f"error={type(source_error).__name__}, "
                             f"detail={source_error}"
                         )
-                    total_duration += min(max_clip_duration, item.duration)
+                    total_duration += min(clip_duration, item.duration)
                     if total_duration > audio_duration:
                         logger.info(
                             f"total duration of downloaded videos: {total_duration} seconds, skip downloading more"

@@ -14,6 +14,45 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-08（第五十七批）：导演方案 P1-b（C 切片）——配音真句长进逐词生成时长
+
+**需求依据**：「配音先行定句长」此前只到提示词层：每个素材片段的目标时长
+仍是统一 clip 时长——生成类素材会为 2 秒的句子生成 5 秒画面（按秒计费 =
+多花钱 + 画面对不上句尾）。本批把配音真句长接到每个词的生成/筛选时长上。
+
+**修改的主要模块**：
+
+1. `app/services/material.py`：
+   - `_term_duration(term_durations, index, fallback)`：逐词目标时长，真句长
+     优先（≥1 秒），缺省/非法/越界回落统一 clip 时长；
+   - `download_videos` 与 7 条素材路径（脚本序匹配、wavespeed / seedance /
+     ofox / muapi / metaso_mini max / openai_image 按需生成）全部接
+     `term_durations`：逐词循环头按词取时长，消费点（生成目标时长 / 库存
+     候选下限 / 有效时长核算 / 文生图渲染时长）换逐词值。
+2. `app/services/task.py`：
+   - `_parse_srt_blocks`（SRT 容错解析）+ `_sentence_durations_from_srt`
+     （字幕块按字符量顺序累加归句——TTS 按呼吸切块，块是句的一段；逐词
+     字幕模式同样适用）；
+   - `_term_durations_for`：**只在方案逐句对得齐时生效**（词=方案 visual、
+     句=方案 sentence，一一对位）；对不齐/无方案返回 None 走统一时长——
+     不猜（非方案路径的搜索词与句子没有对位关系）。
+3. 测试 `test_term_durations.py` 5 项：SRT 解析、块归句（浮点近似）、
+   方案对位三分支、`_term_duration` 回落/夹取、脚本序逐词下限实测
+   （记录每词 minimum_duration 断言 2s/7s 不再一律 5s）。
+
+**用户可见结果**：AI 生成画面档每句的镜头长度贴配音句长（画面不多不少）；
+「只补缺/按句配」的画面节奏跟台词走；素材按句长筛选（短句不再要求 5 秒
+长的候选）。成本语义：按秒计费的生成**不多生成一秒**。
+
+**验证**：受影响面 149 passed + 新增 5 passed（material / material_openai_image
+/ task / batch_material_allocation 全回归）；ruff 全清；全量 test/ **1639 passed / 17 skipped / 17339 subtests**（396 秒，零失败）。
+
+**已知限制及下一步**：loomloom（胜算云批量 Listing）报价语义独立、未接
+逐词时长（其计费按 Listing 版本，另有报价确认流程）；字幕块归句在
+"一块跨两句"时整块归前句（误差 ≤ 一个呼吸块，下游有上下限截断兜底）。
+
+---
+
 ## 2026-10-08（第五十六批）：导演方案 P1-b（A+B）——词级强调进花字 + 角色驱动字幕分级
 
 **需求依据**：导演方案的 emphasis（强调词）与 role（钩子/卖点/证据/引导）
