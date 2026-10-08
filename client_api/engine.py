@@ -21,7 +21,7 @@ from app.services import task as tm
 from app.services.output_templates import DEFAULT_VOICE_TEMPLATE_ID
 from app.services.packaging_templates import PACKAGING_ID_AUTO
 
-from .errors import BLOCKED
+from .errors import BAD_PARAM, BLOCKED
 from .schemas import TaskSubmitRequest
 
 # 口气预设 → 提示词片段（照抄 webui/Main.py::QUICK_TONE_PRESETS）
@@ -201,6 +201,8 @@ def collect_blockers(params: VideoParams, has_local_materials: bool) -> list[str
             blockers.append("AI 画面服务还没配置，去设置里配好再来")
     if voice.is_voxcpm_voice(params.voice_name or "") and not voice.is_voxcpm_configured():
         blockers.append(zh("VoxCPM Not Configured Blocker"))
+    if voice.is_fish_audio_voice(params.voice_name or "") and not voice.is_tts_server_ready("fish_audio"):
+        blockers.append("Fish Audio 还没配置，去设置 → 声音引擎里填好口令再来")
     return blockers
 
 
@@ -217,6 +219,22 @@ def assemble_video_params(req: TaskSubmitRequest) -> VideoParams:
     params.video_count = max(1, int(req.video_count or 1))
     params.video_aspect = req.video_aspect or "9:16"
     params.voice_name = req.voice_name or ""
+    # 克隆音色「我的声音」（云端链路，附录 B-3）：本地只存映射，
+    # 配音时 voice_name 走 fish_audio:<云端模型 id>，引擎已有 fish_audio_tts。
+    clone_voice_id = (req.clone_voice_id or "").strip()
+    if clone_voice_id:
+        import json
+
+        from app.services.clone_voices import _meta_path
+
+        try:
+            saved = json.loads(_meta_path(clone_voice_id).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = {}
+        provider_voice_id = str(saved.get("provider_voice_id") or "").strip()
+        if not provider_voice_id:
+            raise BAD_PARAM("克隆音色找不到了，请重新录一段声音")
+        params.voice_name = f"fish_audio:{provider_voice_id}"
     params.subtitle_enabled = True
     # 背景音乐：用户在第③步选了才覆盖默认；包装模板只在"没动过"时才写
     # 入自己的配乐（引擎 packaging_templates 的默认组合判断），不冲突。
@@ -298,6 +316,7 @@ def submit_task(req: TaskSubmitRequest) -> str:
     task_id = str(uuid4())
     from app.services import webui_task
 
+    # 克隆音色走云端（fish_audio:<模型 id>），无需随请求带参考音频。
     webui_task.submit_generation(task_id=task_id, params=params, capture_logs=True)
     return task_id
 

@@ -427,3 +427,69 @@ async def test_bgm_list_and_upload(app_client, tmp_path):
             assert up.status_code in (200, 422)
     finally:
         utils_mod.storage_dir = old
+
+
+@pytest.mark.anyio
+async def test_settings_groups(app_client):
+    """GET /api/settings 七分组齐全；PUT llm 非法服务商被拦下。"""
+    async with app_client as client:
+        resp = await client.get("/api/settings")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        for group in ("llm", "voice_engine", "material", "interface", "key_backup", "cache", "diagnostics"):
+            assert group in data, f"missing settings group: {group}"
+        assert data["llm"]["providers"], "llm providers 不应为空"
+        assert data["voice_engine"]["engines"], "voice engines 不应为空"
+
+        bad = await client.put("/api/settings/llm", json={"provider": "no-such-provider"})
+        assert bad.status_code == 422
+
+        bad_engine = await client.put("/api/settings/voice_engine", json={"engine": "minimax-tts"})
+        assert bad_engine.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_voice_preview_and_clone_list(app_client, tmp_path, monkeypatch):
+    """试听样本 404 降级；克隆列表为空且接口通；非法克隆 id 提交被拦。"""
+    import app.utils.utils as utils_mod
+    from app.utils import utils
+
+    real_storage = utils.storage_dir
+
+    def fake_storage(sub_dir="", create=False):
+        if sub_dir in ("previews", "clone_voices"):
+            p = tmp_path / sub_dir
+            if create:
+                p.mkdir(parents=True, exist_ok=True)
+            return str(p)
+        return real_storage(sub_dir, create=create)
+
+    monkeypatch.setattr(utils_mod, "storage_dir", fake_storage)
+    async with app_client as client:
+        # 无缓存样本 → 404，前端降级走即时合成
+        r = await client.get("/api/voices/zh-CN-XiaoxiaoNeural-Female/sample")
+        assert r.status_code == 404
+
+        # 克隆列表（空）+ VoxCPM 配置状态
+        r = await client.get("/api/voices/cloned")
+        assert r.status_code == 200
+        data = r.json()["data"]
+        assert data["items"] == []
+        assert isinstance(data["clone_configured"], bool)
+
+        # 非法克隆 id 提交 → 422 人话
+        r = await client.post(
+            "/api/tasks",
+            json={"subject": "t", "script": "你好", "video_source": "local", "clone_voice_id": "nope"},
+        )
+        assert r.status_code == 422
+
+        # 上传非法格式被拦
+        import io
+
+        r = await client.post(
+            "/api/voices/cloned",
+            files={"file": ("a.txt", io.BytesIO(b"hello"), "text/plain")},
+            data={"name": "x"},
+        )
+        assert r.status_code == 422

@@ -14,6 +14,56 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第七十三批）：附录 B-1/B-2/B-3——设置七卡片 + 音色试听 + 克隆「我的声音」（云端链路）
+
+**需求依据**：docs/REFACTOR_ELECTRON_REACT.md 附录 B（产品负责人验收后下发）。
+B-1/B-2 为 P0，B-3 按 23:36 更正版执行：**克隆全走云端，永不让商家电脑
+跑模型**——起步档 Fish Audio 付费云 API，量大后自部署 VoxCPM 无缝切换。
+
+**修改的主要模块**：
+1. `client_api/routers/settings.py`（新增）：`GET /api/settings`（七分组：
+   llm/voice_engine/material/interface/key_backup/cache/diagnostics）、
+   `PUT /api/settings/{llm,voice_engine,material,interface,clone}`、
+   `POST /api/settings/test-connection`（调引擎 `llm.test_connection`）、
+   口令备份导出/导入、缓存清理、诊断日志导出。口令 GET 只返回是否已填，
+   落 `config.toml` 现有键，不新增配置格式。
+2. `client_api/clone_provider.py`（新增）：Fish Audio 云端建声
+   （`POST /model` 建声模型、`DELETE /model/{id}` 删除），`provider` 字段
+   预留 VoxCPM 切换，用户界面无感。
+3. `client_api/routers/voice.py`：
+   - B-2：`GET /api/voices/{id}/sample`（缓存命中秒开，否则 404 降级）、
+     `POST /api/voices/{id}/preview`（引擎 TTS 即时合成 3~5 秒）、
+     `POST /api/voices/preview-engine`（设置页试音）；`/media/previews` 区。
+     路由顺序注意：`/preview-engine` 必须在 `/{voice_id}/preview` 之前注册。
+   - B-3：`GET/POST/DELETE /api/voices/cloned`、`GET /api/voices/cloned/{id}/audio`。
+     样本 10~30 秒校验 → 云端建声 → 本地存映射（元数据 JSON 补
+     `provider`/`provider_voice_id`，不动引擎）+ 样本音频（免费试听用）。
+4. `client_api/engine.py`：提交装配 `clone_voice_id`→`fish_audio:<模型 id>`
+   （引擎已有 `fish_audio_tts`）；`collect_blockers` 加 Fish Audio 口令拦截。
+5. `desktop-web/src/pages/Settings.tsx`：七卡片（AI 服务/声音引擎+克隆服务/
+   素材服务/界面/口令备份/缓存/诊断），文案零技术词（服务口令/模型档位）。
+6. `desktop-web/src/pages/Voice.tsx`：音色卡试听按钮（播放态动画）、
+   「我的声音」克隆工坊（录音 10~30 秒/上传→付费确认→克隆→列表→试听/
+   设默认/删除），MiniMax 置灰「即将开放」。
+7. `desktop-web/src/pages/Wizard.tsx`：第③步「我的声音」卡、第④步提交
+   `clone_voice_id` 透传与确认行展示。
+
+**用户可见结果**：设置页七个卡片齐了；音色页每张卡都能试听；录 10~30 秒
+就能克隆自己的声音（云端 Fish Audio，开始克隆前有付费确认），设为默认后
+做视频直接用。
+
+**验证**：冒烟 **13 passed**；`npm run build` 通过；`ruff` /
+`git diff --check` 干净；全量 **1636 passed / 23 failed / 19 skipped**——
+23 个与改动前基线完全一致（旧 Streamlit 界面测试的 Linux 容器环境问题，
+本次零改动路径；Mac 真机为 0 failed 验收场）。
+
+**已知限制**：克隆/克隆配音需 Fish Audio 口令（设置→声音引擎→声音克隆服务）；
+云端建声与合成按量计费，付费确认已按铁律前置。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第七十二批）：BGM 选择器（智能配乐/我的配乐/无配乐+音量）
 
 **需求依据**：用户问 BGM 对中国用户有没有解决方案；此前链路是断的——

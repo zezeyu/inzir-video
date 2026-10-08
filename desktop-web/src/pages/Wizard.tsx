@@ -3,6 +3,7 @@ import {
   Check,
   ImagePlus,
   Loader2,
+  Mic,
   Music,
   Plus,
   Sparkles,
@@ -477,6 +478,53 @@ function BgmPicker() {
   );
 }
 
+/* ---------------- 克隆声音卡片（向导第③步） ---------------- */
+function CloneVoiceCard() {
+  const wiz = useWizard();
+  const nav = useNavigate();
+  const q = useQuery({
+    queryKey: ["cloned-voices"],
+    queryFn: () => get<{ items: Array<{ id: string; name: string }> }>("/api/voices/cloned"),
+  });
+  const items = q.data?.items ?? [];
+  const selectedId = wiz.voiceName.startsWith("clone:") ? wiz.voiceName.slice(6) : "";
+  const selected = items.find((c) => c.id === selectedId);
+
+  // 没选克隆声音时，只给一个"我的声音"入口卡
+  if (!selectedId) {
+    return (
+      <button
+        onClick={() => nav("/voice")}
+        className="w-full mb-3 rounded-2xl border-[1.5px] border-dashed border-line p-4 flex items-center gap-3 text-left transition-all bg-white hover:border-primary/50"
+      >
+        <div className="w-10 h-10 rounded-full bg-primary-tint flex items-center justify-center shrink-0">
+          <Mic size={18} className="text-primary" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="font-bold text-sm">我的声音</div>
+          <div className="text-ink-mute text-xs truncate">录 10~30 秒，克隆你自己的声音配音</div>
+        </div>
+      </button>
+    );
+  }
+
+  return (
+    <button
+      onClick={() => wiz.set({ voiceName: "" })}
+      className="w-full mb-3 rounded-2xl border-[1.5px] p-4 flex items-center gap-3 text-left transition-all border-primary bg-primary-tint/50 shadow-primary"
+    >
+      <div className="w-10 h-10 rounded-full bg-primary-tint flex items-center justify-center shrink-0">
+        <Mic size={18} className="text-primary" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="font-bold text-sm">{selected?.name ?? "我的声音"}</div>
+        <div className="text-ink-mute text-xs truncate">克隆声音 · 再点一次换回普通音色</div>
+      </div>
+      <Check size={16} strokeWidth={3} className="text-primary shrink-0" />
+    </button>
+  );
+}
+
 /* ---------------- 第③步：套什么包装 ---------------- */
 function Step3() {
   const wiz = useWizard();
@@ -611,6 +659,7 @@ function Step3() {
         )}
 
         <div className="text-[15px] font-extrabold mt-8 mb-3">用谁的声音念？</div>
+        <CloneVoiceCard />
         {voicesQ.isLoading ? (
           <div className="text-ink-mute text-sm">正在加载…</div>
         ) : (
@@ -705,6 +754,10 @@ function Step4() {
     queryKey: ["voices"],
     queryFn: () => get<Voice[]>("/api/voices"),
   });
+  const clonesQ = useQuery({
+    queryKey: ["cloned-voices"],
+    queryFn: () => get<{ items: Array<{ id: string; name: string }> }>("/api/voices/cloned"),
+  });
   const quoteQ = useQuery({
     queryKey: ["quote", wiz.script, wiz.source],
     queryFn: () =>
@@ -721,6 +774,10 @@ function Step4() {
     packagingQ.data?.find((p) => p.id === wiz.packagingTemplate)?.name ?? "";
   const voiceName =
     voicesQ.data?.find((v) => v.id === wiz.voiceName)?.name ?? "默认声音";
+  const cloneName = clonesQ.data?.items.find(
+    (c) => `clone:${c.id}` === wiz.voiceName,
+  )?.name;
+  const voiceLabel = cloneName ? `${cloneName}（我的声音）` : voiceName;
   const bgmName =
     wiz.bgmMode === "none"
       ? "无配乐"
@@ -732,7 +789,7 @@ function Step4() {
     ["画面", wiz.source === "local" ? `我的素材 · ${wiz.materialIds.length} 条` : sourceName],
     ["主题", wiz.subject || "（未填）"],
     ["包装", packagingName || "智能推荐"],
-    ["声音", voiceName],
+    ["声音", voiceLabel],
     ["配乐", bgmName],
     ["预计时长", "大约 30 秒"],
   ];
@@ -741,6 +798,7 @@ function Step4() {
     setSubmitting(true);
     setError("");
     try {
+      const isCloneVoice = wiz.voiceName.startsWith("clone:");
       const data = await post<{ task_id: string }>("/api/tasks", {
         subject: wiz.subject,
         script: wiz.script,
@@ -748,7 +806,8 @@ function Step4() {
         material_ids: wiz.materialIds,
         packaging_template: wiz.packagingTemplate,
         style_pack_id: wiz.source === "ai" ? wiz.stylePackId : null,
-        voice_name: wiz.voiceName,
+        voice_name: isCloneVoice ? "" : wiz.voiceName,
+        clone_voice_id: isCloneVoice ? wiz.voiceName.slice(6) : "",
         video_count: wiz.videoCount,
         tone_preset: wiz.tonePreset,
         merchant_profile_id: wiz.merchantProfileId,

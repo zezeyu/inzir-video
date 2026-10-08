@@ -1,0 +1,393 @@
+"""设置：七分组配置读写（读/写 config.toml 现有键，不新增配置格式）。
+
+口令类字段 GET 时只返回是否已填（has_xxx），不回传明文；
+PUT 时空字符串表示"不改"，只有非空才写入。
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+from datetime import UTC, datetime
+from functools import lru_cache
+
+from fastapi import APIRouter, File, UploadFile
+from fastapi.responses import Response
+from loguru import logger
+
+from app import __version__
+from app.config import config
+from app.models.llm_provider import (
+    DEFAULT_LLM_PROVIDER_ID,
+    LLM_PROVIDER_REGISTRY,
+    get_llm_provider,
+)
+from app.services import cache_manager, voice
+from app.services import llm as llm_service
+from app.services import state as sm
+from app.utils import utils
+
+from ..errors import BAD_PARAM, BizError, ok
+
+router = APIRouter(prefix="/settings", tags=["settings"])
+
+# 口令备份：覆盖的运行期配置分区（与旧界面 _RUNTIME_CONFIG_SECTIONS 一致）
+_BACKUP_SECTIONS = {
+    "app": lambda: config.app,
+    "azure": lambda: config.azure,
+    "chatterbox": lambda: config.chatterbox,
+    "kokoro": lambda: config.kokoro,
+    "elevenlabs": lambda: config.elevenlabs,
+    "minimax_tts": lambda: config.minimax_tts,
+    "siliconflow": lambda: config.siliconflow,
+    "fish_audio": lambda: config.fish_audio,
+    "voxcpm": lambda: config.voxcpm,
+}
+_BACKUP_SCHEMA = "inzir-key-backup"
+_BACKUP_VERSION = 1
+
+
+@lru_cache(maxsize=1)
+def _zh_tips() -> dict:
+    """读旧界面中文文案里的 llm_provider_tips.<id>（只读，不动引擎）。"""
+    path = os.path.join(utils.root_dir(), "webui", "i18n", "zh.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _has(value) -> bool:
+    return bool(str(value or "").strip())
+
+
+def _llm_view() -> dict:
+    provider_id = str(
+        config.app.get("llm_provider", DEFAULT_LLM_PROVIDER_ID) or DEFAULT_LLM_PROVIDER_ID
+    ).lower()
+    if not get_llm_provider(provider_id):
+        provider_id = DEFAULT_LLM_PROVIDER_ID
+    providers = []
+    tips_map = _zh_tips()
+    for spec in LLM_PROVIDER_REGISTRY:
+        tips = str(tips_map.get(f"llm_provider_tips.{spec.provider_id}", "") or "")
+        providers.append(
+            {
+                "id": spec.provider_id,
+                "label": spec.default_label,
+                "requires_api_key": bool(spec.requires_api_key),
+                "requires_model_name": bool(spec.requires_model_name),
+                "requires_base_url": bool(spec.requires_base_url),
+                "show_api_key": bool(spec.show_api_key),
+                "show_base_url": bool(spec.show_base_url),
+                "default_model": spec.default_model,
+                "default_base_url": spec.default_base_url,
+                "api_key_url": spec.api_key_url,
+                "tips": tips,
+            }
+        )
+    spec = get_llm_provider(provider_id)
+    return {
+        "provider": provider_id,
+        "providers": providers,
+        "has_api_key": _has(config.app.get(spec.config_key("api_key"), "")),
+        "model_name": str(config.app.get(spec.config_key("model_name"), "") or ""),
+        "base_url": str(config.app.get(spec.config_key("base_url"), "") or ""),
+        "api_key_url": spec.api_key_url,
+    }
+
+
+_TTS_ENGINE_OPTIONS = (
+    ("azure-tts-v1", "Edge 朗读（免费）", True),
+    ("azure-tts-v2", "Azure 配音", False),
+    ("siliconflow", "SiliconFlow 配音", False),
+    ("minimax-tts", "MiniMax 配音", False),
+    ("fish_audio", "Fish Audio 配音", False),
+    ("elevenlabs", "ElevenLabs 配音", False),
+    ("voxcpm", "VoxCPM 配音", False),
+)
+
+
+def _voice_engine_view() -> dict:
+    current = str(config.ui.get("tts_server", "azure-tts-v1") or "azure-tts-v1")
+    valid = [v for v, _, _ in _TTS_ENGINE_OPTIONS]
+    if current not in valid:
+        current = "azure-tts-v1"
+    engines = []
+    for value, label, free in _TTS_ENGINE_OPTIONS:
+        engines.append(
+            {
+                "id": value,
+                "label": label if free else f"{label}（即将开放）",
+                "free": free,
+                "enabled": free,
+                "ready": bool(voice.is_tts_server_ready(value)),
+            }
+        )
+    return {
+        "engine": current,
+        "engines": engines,
+        # 声音克隆（附录 B-3）：云端链路，起步档 Fish Audio，MiniMax 预留
+        "clone": {
+            "provider": "fish_audio",
+            "providers": [
+                {"id": "fish_audio", "label": "Fish Audio", "enabled": True},
+                {"id": "minimax", "label": "MiniMax（即将开放）", "enabled": False},
+            ],
+            "has_api_key": _has(voice.get_fish_audio_api_key()),
+        },
+    }
+
+
+def _material_view() -> dict:
+    return {
+        "sources": [
+            {"id": "pexels", "label": "Pexels 素材", "has_key": _has(config.app.get("pexels_api_keys", ""))},
+            {"id": "pixabay", "label": "Pixabay 素材", "has_key": _has(config.app.get("pixabay_api_keys", ""))},
+            {"id": "coverr", "label": "Coverr 素材", "has_key": _has(config.app.get("coverr_api_keys", ""))},
+        ]
+    }
+
+
+def _interface_view() -> dict:
+    return {
+        "language": "zh",
+        "hide_log": bool(config.ui.get("hide_log", False)),
+    }
+
+
+def _collect_backup_keys() -> dict:
+    """收集已填的口令及配套项（键名含 key/token/secret/password，或 LLM 配套项）。"""
+    backup: dict[str, dict[str, str]] = {}
+    for section_name, getter in _BACKUP_SECTIONS.items():
+        try:
+            section = dict(getter())
+        except Exception as exc:  # noqa: BLE001 — 某分区读失败不阻塞导出
+            logger.debug(f"client_api key backup skip section: {exc}")
+            continue
+        entries: dict[str, str] = {}
+        for key, value in section.items():
+            text = str(value or "").strip()
+            if not text:
+                continue
+            lowered = key.lower()
+            if any(h in lowered for h in ("key", "token", "secret", "password")) or lowered.endswith(
+                ("_model_name", "_base_url")
+            ):
+                entries[key] = text
+        if entries:
+            backup[section_name] = entries
+    return backup
+
+
+def _cache_stats() -> dict:
+    try:
+        cache_dir = cache_manager.video_cache_dir()
+        stats = cache_manager.get_video_cache_stats()
+    except Exception:  # noqa: BLE001 — 缓存服务不可用时给空统计
+        return {"dir": "", "file_count": 0, "total_size": 0, "total_size_human": "0 B"}
+    total_size = int(getattr(stats, "total_size", 0) or 0)
+    return {
+        "dir": cache_dir,
+        "file_count": int(getattr(stats, "file_count", 0) or 0),
+        "total_size": total_size,
+        "total_size_human": _human_size(total_size),
+    }
+
+
+def _human_size(num: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if num < 1024 or unit == "GB":
+            return f"{num:.1f} {unit}" if unit != "B" else f"{int(num)} {unit}"
+        num /= 1024
+    return f"{num:.1f} GB"
+
+
+def _task_total() -> int:
+    try:
+        _, total = sm.state.get_all_tasks(1, 1)
+        return int(total or 0)
+    except Exception:  # noqa: BLE001 — 统计失败不阻塞设置页
+        return 0
+
+
+@router.get("", summary="设置：七分组合并返回")
+def get_settings() -> dict:
+    return ok(
+        {
+            "llm": _llm_view(),
+            "voice_engine": _voice_engine_view(),
+            "material": _material_view(),
+            "interface": _interface_view(),
+            "key_backup": {"key_count": sum(len(v) for v in _collect_backup_keys().values())},
+            "cache": _cache_stats(),
+            "diagnostics": {
+                "version": str(__version__),
+                "tasks_total": _task_total(),
+            },
+        }
+    )
+
+
+@router.put("/llm", summary="保存 AI 服务配置")
+def put_llm(body: dict) -> dict:
+    provider_id = str(body.get("provider", "") or "").lower()
+    spec = get_llm_provider(provider_id)
+    if spec is None:
+        raise BAD_PARAM("不支持这个服务商")
+    config.app["llm_provider"] = provider_id
+    api_key = str(body.get("api_key", "") or "")
+    if api_key:
+        config.app[spec.config_key("api_key")] = api_key
+    if "model_name" in body:
+        # 空字符串表示恢复默认（不把默认值固化进配置文件）
+        config.app[spec.config_key("model_name")] = str(body.get("model_name") or "")
+    if "base_url" in body:
+        config.app[spec.config_key("base_url")] = str(body.get("base_url") or "")
+    config.save_config()
+    return ok(_llm_view())
+
+
+@router.put("/voice_engine", summary="保存声音引擎配置")
+def put_voice_engine(body: dict) -> dict:
+    engine_id = str(body.get("engine", "") or "")
+    valid = [v for v, _, free in _TTS_ENGINE_OPTIONS if free]
+    if engine_id not in valid:
+        raise BAD_PARAM("这个配音引擎即将开放，敬请期待")
+    config.ui["tts_server"] = engine_id
+    config.save_config()
+    return ok(_voice_engine_view())
+
+
+@router.put("/clone", summary="保存声音克隆服务口令")
+def put_clone(body: dict) -> dict:
+    provider = str(body.get("provider", "") or "")
+    if provider not in ("", "fish_audio"):
+        raise BAD_PARAM("这个克隆服务即将开放，敬请期待")
+    api_key = str(body.get("api_key", "") or "")
+    if api_key:
+        from .. import clone_provider
+
+        clone_provider.save_clone_api_key(api_key)
+    return ok(_voice_engine_view()["clone"])
+
+
+@router.put("/material", summary="保存素材服务口令")
+def put_material(body: dict) -> dict:
+    for source in ("pexels", "pixabay", "coverr"):
+        key = f"{source}_api_keys"
+        if key in body:
+            value = str(body.get(key) or "")
+            if value:
+                config.app[key] = value
+    config.save_config()
+    return ok(_material_view())
+
+
+@router.put("/interface", summary="保存界面配置")
+def put_interface(body: dict) -> dict:
+    if "hide_log" in body:
+        config.ui["hide_log"] = bool(body.get("hide_log"))
+    config.save_config()
+    return ok(_interface_view())
+
+
+@router.post("/test-connection", summary="测试 AI 服务连接")
+def test_connection(body: dict) -> dict:
+    group = str(body.get("group", "") or "")
+    if group != "llm":
+        raise BAD_PARAM("只支持测试 AI 服务连接")
+    try:
+        success, message, latency = llm_service.test_connection()
+    except Exception as exc:  # noqa: BLE001 — 测试失败转人话
+        logger.exception(f"client_api test llm connection failed: {exc}")
+        return ok({"success": False, "message": "连接失败，请检查服务口令与网络"})
+    if success:
+        return ok({"success": True, "message": f"连接正常（{latency:.1f} 秒）"})
+    return ok({"success": False, "message": message or "连接失败，请检查服务口令"})
+
+
+@router.get("/key-backup/export", summary="导出口令备份")
+def export_key_backup() -> Response:
+    payload = {
+        "schema": _BACKUP_SCHEMA,
+        "version": _BACKUP_VERSION,
+        "app_version": str(config.project_version),
+        "exported_at": datetime.now(UTC).isoformat(),
+        "keys": _collect_backup_keys(),
+    }
+    data = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+    return Response(
+        content=data,
+        media_type="application/json",
+        headers={"Content-Disposition": f"attachment; filename=inzir-keys-{stamp}.json"},
+    )
+
+
+@router.post("/key-backup/import", summary="导入口令备份")
+def import_key_backup(file: UploadFile = File(...)) -> dict:  # noqa: B008
+    try:
+        raw = file.file.read()
+        payload = json.loads(raw.decode("utf-8-sig"))
+    except Exception:  # noqa: BLE001 — 任意损坏文件都转人话
+        raise BAD_PARAM("这个文件打不开，请确认是导出的口令备份")
+    if not isinstance(payload, dict) or payload.get("schema") != _BACKUP_SCHEMA:
+        raise BAD_PARAM("这不是引知智影的口令备份文件")
+    keys = payload.get("keys")
+    if not isinstance(keys, dict):
+        raise BAD_PARAM("备份文件里没有口令内容")
+    restored = 0
+    for section_name, entries in keys.items():
+        getter = _BACKUP_SECTIONS.get(section_name)
+        if getter is None or not isinstance(entries, dict):
+            continue
+        section = getter()
+        for key, value in entries.items():
+            text = str(value or "").strip()
+            if text:
+                section[key] = text
+                restored += 1
+    config.save_config()
+    return ok({"restored": restored})
+
+
+@router.post("/cache/clean", summary="清理素材缓存")
+def clean_cache(body: dict) -> dict:
+    older_than_days = body.get("older_than_days")
+    try:
+        result = cache_manager.clean_video_cache(
+            max_age_days=None if older_than_days is None else int(older_than_days)
+        )
+    except Exception as exc:  # noqa: BLE001 — 清理失败转人话
+        logger.exception(f"client_api clean cache failed: {exc}")
+        raise BizError(50001, "清理失败，请稍后重试", 500)
+    return ok({"removed": int(getattr(result, "deleted_count", 0) or 0), "cache": _cache_stats()})
+
+
+@router.get("/diagnostics/export", summary="导出诊断日志")
+def export_diagnostics() -> Response:
+    log_dir = os.path.join(os.path.dirname(config.config_file), "logs")
+    candidates: list[str] = []
+    if os.path.isdir(log_dir):
+        for name in sorted(os.listdir(log_dir)):
+            if name.endswith(".log"):
+                candidates.append(os.path.join(log_dir, name))
+    content = io.StringIO()
+    content.write(f"inzir-video {__version__} diagnostics {datetime.now(UTC).isoformat()}\n")
+    for path in candidates[-3:]:
+        content.write(f"\n===== {os.path.basename(path)} =====\n")
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                content.write(f.read()[-200_000:])
+        except OSError:
+            content.write("(read failed)\n")
+    data = content.getvalue().encode("utf-8")
+    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+    return Response(
+        content=data,
+        media_type="text/plain",
+        headers={"Content-Disposition": f"attachment; filename=inzir-diagnostics-{stamp}.log"},
+    )

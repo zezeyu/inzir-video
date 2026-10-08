@@ -31,6 +31,8 @@ class TaskSubmitRequest(BaseModel):
     bgm_mode: str = "random"
     bgm_file: str = ""
     bgm_volume: float = 0.15
+    # 克隆音色「我的声音」：clone_voices 的 id；有值时 voice_name 被改写走 VoxCPM
+    clone_voice_id: str = ""
 
 
 class TaskPatchRequest(BaseModel):

@@ -149,3 +149,21 @@ export function subscribeTaskEvents(
 /** 本地媒体地址拼装（/media 挂在根下）。 */
 export const mediaUrl = (path: string) =>
   path.startsWith("/") ? `${API_BASE}${path}` : path;
+
+/** 文件下载（导出类接口直接返回文件流，不走 JSON 信封）。 */
+export async function downloadFile(path: string, fallbackName: string) {
+  const resp = await fetch(`${API_BASE}${path}`);
+  if (!resp.ok) throw new ApiError(resp.status, "下载失败，请稍后重试");
+  const blob = await resp.blob();
+  const cd = resp.headers.get("Content-Disposition") || "";
+  const m = cd.match(/filename=([^;]+)/);
+  const name = (m?.[1] ?? fallbackName).replace(/["']/g, "");
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
