@@ -338,7 +338,7 @@ def _build_materials_brief(params) -> str:
                 continue
             stem = Path(url).stem
             # 去掉 UUID 存储名（纯十六进制长串）和常见分隔符，还原业务词。
-            if re.fullmatch(r"[0-9a-f]{16,}", stem or ""):
+            if re.fullmatch(r"(material-)?[0-9a-f]{16,}", stem or ""):
                 continue
             name = re.sub(r"[_\-]+", " ", stem).strip()
             if name and name not in seen_names:
@@ -347,6 +347,38 @@ def _build_materials_brief(params) -> str:
     except Exception as exc:
         logger.debug(f"materials brief build failed: {exc}")
         return ""
+
+
+def _script_subject_anchor(params) -> str:
+    """主题 + 商家锚点：宽泛主题必须锁在自家生意上。
+
+    文案生成此前只拿到主题四个字（如"知识科普"），模型会自由挑题材
+    （实测写成儿童电路实验，而这家店是汽车托运）——文案与生意脱节，
+    成片必然门不对题。把行业/主营/客群拼进主题锚点：
+    "知识科普"×汽车托运店 = 汽车托运知识科普。
+    """
+    subject = str(getattr(params, "video_subject", "") or "").strip()
+    profile_id = str(getattr(params, "merchant_profile_id", "") or "").strip()
+    if not profile_id:
+        return subject
+    try:
+        from app.services import local_library
+
+        profile = local_library.LocalLibrary().get_merchant_profile(profile_id)
+    except Exception:
+        profile = None
+    if profile is None:
+        return subject
+    store = "，".join(
+        bit
+        for bit in (profile.industry, profile.main_business, profile.target_customer)
+        if bit
+    )
+    if not store:
+        return subject
+    if not subject:
+        return store
+    return f"{subject}（本店是{store}；文案必须围绕本店的生意讲）"
 
 
 def generate_script(task_id, params):
@@ -361,7 +393,7 @@ def generate_script(task_id, params):
         if script_meta:
             _TASK_SCRIPT_META[task_id] = script_meta
         video_script = llm.generate_script(
-            video_subject=params.video_subject,
+            video_subject=_script_subject_anchor(params),
             language=params.video_language,
             paragraph_number=params.paragraph_number,
             video_script_prompt=params.video_script_prompt,

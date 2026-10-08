@@ -9359,6 +9359,28 @@ QUICK_TONE_PRESETS = {
 }
 
 
+def _quick_script_subject_anchor(subject: str) -> str:
+    """主题锚点：把所选商家档案拼进主题，防止宽泛主题写成别人家的故事。
+
+    （实测："知识科普"四个字被写成儿童电路实验，而这家店是汽车托运——
+    文案与生意脱节，成片门不对题。）
+    """
+    subject = str(subject or "").strip()
+    profile = _selected_merchant_profile()
+    if not profile:
+        return subject
+    store = "，".join(
+        bit
+        for bit in (profile.industry, profile.main_business, profile.target_customer)
+        if bit
+    )
+    if not store:
+        return subject
+    if not subject:
+        return store
+    return f"{subject}（本店是{store}；文案必须围绕本店的生意讲）"
+
+
 def _quick_tone_prompt() -> str:
     """口气预设 → 提示词片段：自定义走用户输入，没选就不加戏。"""
     tone_id = str(st.session_state.get("quick_tone_preset") or "")
@@ -9551,7 +9573,9 @@ def _render_quick_create_card():
                         try:
                             draft = str(
                                 llm.generate_script(
-                                    video_subject=subject,
+                                    video_subject=_quick_script_subject_anchor(
+                                        subject
+                                    ),
                                     language=str(
                                         st.session_state.get("video_language") or ""
                                     ),
