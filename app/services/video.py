@@ -1714,6 +1714,53 @@ def _subtitle_extra_terms(params: VideoParams) -> list[str]:
     return [str(item).strip() for item in raw if str(item).strip()]
 
 
+def _plan_sentence_guides(params) -> list[tuple[str, str, list[str]]]:
+    """方案逐句（文本, 角色, 强调词）清单；无方案/解析失败返回空。"""
+    plan_data = getattr(params, "director_plan", None) or {}
+    if not plan_data:
+        return []
+    try:
+        from app.services import director
+
+        plan = director.DirectorPlan.from_dict(plan_data)
+    except Exception as exc:  # noqa: BLE001 - 方案是增强信息，不挡渲染
+        logger.debug(f"director plan guides unavailable: {exc}")
+        return []
+    return [
+        (sentence.text, sentence.role, list(sentence.emphasis))
+        for sentence in plan.sentences
+        if sentence.text.strip()
+    ]
+
+
+def _match_plan_sentence(
+    guides: list[tuple[str, str, list[str]]], phrase: str
+) -> tuple[str, list[str]] | None:
+    """字幕块 → 方案句子（块常是句的一段：双向包含 + 句首/块首互含）。"""
+    if not guides:
+        return None
+    text = re.sub(r"[\s，。！？、；：,.!?;:]+", "", str(phrase or ""))
+    if not text:
+        return None
+    for sentence, role, emphasis in guides:
+        norm = re.sub(r"[\s，。！？、；：,.!?;:]+", "", sentence)
+        if not norm:
+            continue
+        if text in norm or norm in text:
+            return role, emphasis
+        if len(text) >= 6 and text[:6] in norm:
+            return role, emphasis
+        if len(norm) >= 6 and norm[:6] in text:
+            return role, emphasis
+    return None
+
+
+def _phrase_emphasis_terms(params, phrase: str) -> list[str]:
+    """字幕块对应的方案强调词（花字引擎 extra_terms：词级高亮）。"""
+    guide = _match_plan_sentence(_plan_sentence_guides(params), phrase)
+    return list(guide[1]) if guide else []
+
+
 def _fancy_subtitle_clip(
     phrase: str,
     params: VideoParams,
@@ -1743,7 +1790,8 @@ def _fancy_subtitle_clip(
         int(params.font_size),
         style,
         max_width=max_width,
-        extra_terms=_subtitle_extra_terms(params),
+        # 词级强调 = 素材业务词 + 方案逐句强调词（导演点名的词才高亮）。
+        extra_terms=_subtitle_extra_terms(params) + _phrase_emphasis_terms(params, phrase),
     )
     text_clip = ImageClip(np.array(image), transparent=True)
     if rounded_bg_enabled and bg_color:
@@ -1888,9 +1936,18 @@ def generate_video(
         # 通过 subtitle_emphasis_grading=False 显式关闭，其余场景保持旧行为。
         _grading_enabled = getattr(params, "subtitle_emphasis_grading", None)
         if _grading_enabled is not False:
-            _emphasis = bool(
-                __import__("re").search(r"\d{2,}|什么价|多少钱|报价|免费|限时", phrase)
-            ) or (len(phrase) <= 8 and phrase.strip().endswith(("？", "?", "！", "!")))
+            _plan_guide = _match_plan_sentence(_plan_sentence_guides(params), phrase)
+            if _plan_guide is not None:
+                # 方案（导演）说了算：钩子/证据/引导句大字重描边，说明句小字。
+                _emphasis = _plan_guide[0] in ("hook", "proof", "cta")
+            else:
+                _emphasis = bool(
+                    __import__("re").search(
+                        r"\d{2,}|什么价|多少钱|报价|免费|限时", phrase
+                    )
+                ) or (
+                    len(phrase) <= 8 and phrase.strip().endswith(("？", "?", "！", "!"))
+                )
             _base_font, _base_stroke = params.font_size, params.stroke_width
             if not _emphasis:
                 params.font_size = max(40, int(_base_font * 0.62))

@@ -14,6 +14,38 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-08（第五十六批）：导演方案 P1-b（A+B）——词级强调进花字 + 角色驱动字幕分级
+
+**需求依据**：导演方案的 emphasis（强调词）与 role（钩子/卖点/证据/引导）
+此前只存不用。本批让它们进字幕渲染：导演点名的词在花字里词级高亮，
+句子角色决定字幕分级（呼应首尾的句子大字重描边，说明句小字）。
+
+**修改的主要模块**（`app/services/video.py`）：
+
+1. 方案逐句指导助手：`_plan_sentence_guides`（逐句文本/角色/强调词）+
+   `_match_plan_sentence`（字幕块→方案句子对位：块常是句的一段，双向
+   包含 + 句首/块首互含）+ `_phrase_emphasis_terms`（块对应的强调词）。
+2. **词级强调**：花字位图渲染的 `extra_terms` = 素材业务词 + 方案逐句
+   强调词（复用 fancy_text 的关键词高亮能力，block/marker/color 三种
+   花字样式都吃）。
+3. **角色驱动分级**：字幕分级（原启发式：价格/问句=大字）升级为方案优先
+   ——hook/proof/cta 句大字重描边、point 说明句小字；无方案回落原启发式
+   （视频层零破坏）。`subtitle_emphasis_grading=False` 显式关闭语义不变。
+
+**用户可见结果**：有方案时，开头钩子句、价格证据句、结尾引导句是大字，
+说明句是小字——片子有节奏；导演点名强调的词（如"不到5毛钱""1800元"）
+在字幕里高亮。
+
+**验证**：`test_video_plan_guides.py` 3 项（对位三分支/强调词/无方案空）
++ `test_video` 渲染回归 + director 63 passed / 59 subtests；ruff 全清；全量 test/ **1634 passed / 17 skipped / 17339 subtests**（382 秒，零失败）。
+
+**已知限制及下一步**：P1-b 的 C 切片（配音逐句真时长进付费生成器的
+minimum_duration——要穿 wavespeed/seedance/ofox/muapi/openai_image 每个
+按需生成器的计费语义）单独成批做；emphasis 只在花字样式（block/marker/
+color）下高亮，普通字幕样式只有分级无词高亮（引擎能力如此）。
+
+---
+
 ## 2026-10-08（第五十五批）：导演方案 P1-a——逐句指导真正进剪辑链路
 
 **需求依据**：P0 把方案（内部 JSON 合同）生成并落盘，但逐句指导只存未用；
