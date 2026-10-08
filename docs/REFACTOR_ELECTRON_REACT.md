@@ -1,0 +1,266 @@
+# 引知智影 UI 重构任务书：Electron + React + FastAPI（交 Muse 执行）
+
+> 2026-10-09 产品负责人拍板：客户端 UI 从 Streamlit 换成 Electron + React，
+> 中间加本地 FastAPI 接口层；**视频引擎一行不动**。本文档写给独立执行的
+> AI 编码代理（Muse），24 小时无人值守。文档即任务全权说明——聊天记录
+> 不算数，一切以本文与 docs/ 六件套为准。
+
+---
+
+## 0. 任务一句话
+
+把桌面客户端的界面层从 Streamlit（webui/Main.py，约 1.5 万行）替换成
+**Electron + React 18 + TypeScript + Tailwind CSS + shadcn/ui**，数据与
+生成能力通过**本地 FastAPI 服务**暴露；`app/services/` 引擎（视频管线、
+导演方案、素材库、任务层）**禁止改动**。运营后台（admin_api/admin-web）
+不动。3 周工期压缩执行，本文给出 24 小时首推节奏（W1+W2 为主，W3 收尾）。
+
+**为什么要换**（背景，帮助理解优先级）：
+1. 迭代税太重：Streamlit 改一个小控件要 30~60 分钟（巨石文件 + 13 语种
+   + CSS 军备 + 真机验证链），产品负责人实测不可接受；
+2. 视觉天花板：Streamlit 控件外观被框架锁死，产品"卖相不够"；
+3. WKWebView（pywebview 壳）合成怪癖：蒙版闪屏修了四轮、点击穿透等，
+   Chromium 一致性可根除。
+
+---
+
+## 1. 仓库现状盘点（接手前先读）
+
+| 子系统 | 位置 | 本次处置 |
+|---|---|---|
+| 视频引擎 | `app/services/`（task 管线、llm、director、voice、material、video、local_library、packaging/output/text/style 模板注册表） | **禁区，一行不改** |
+| 数据模型 | `app/models/schema.py`（VideoParams 等） | 禁区（新增可选字段可以，改语义不行） |
+| Streamlit 客户端 | `webui/Main.py` + `webui/components/` + `webui/styles.css` + `webui/i18n/` | **替换目标**；迁移期并存，W3 末退役 |
+| 运营后台 | `admin_api/`（FastAPI）+ `admin-web/`（React18+TS+AntD5） | 不动；**参考实现**（登录/媒体签名 URL/构建管线可复刻） |
+| 桌面打包 | `packaging/macos/`（uv 内嵌运行时、bundle_launcher、native_window、build_bundle.sh） | W3 扩展：Electron 壳进包 |
+| 测试 | `test/`（pytest 全量，约 1642 passed / 17 skipped）、`test_admin/`（独立） | 引擎测试必须保持全绿；Streamlit 专属测试随退役处置 |
+| 文档 | `docs/`（PRD/ARCHITECTURE/DEVELOPMENT_LOG/IMPLEMENTATION_PLAN/PENDING_CONFIRMATIONS/ADMIN_*） | 每批同步更新（见 §10） |
+
+日常命令：
+
+```bash
+.venv/bin/python -m pytest test/ -q        # 全量 ~7 分钟，必须全绿
+.venv/bin/python -m ruff check app webui test   # 或限定改动文件
+git diff --check
+# 运行中的桌面 App：/Applications/引知智影.app（数据在 ~/Documents/引知智影/）
+# 服务端口约定：Streamlit 8501（App）/ 8502（dev）；新 FastAPI 建议 8765
+```
+
+---
+
+## 2. 目标架构（拍板结论，不要再选型）
+
+```
+┌─ Electron 桌面壳（替换 pywebview）────────────────────┐
+│  ┌─ React 18 + TS + Vite + Tailwind + shadcn/ui ────┐ │
+│  │  四步向导 / 素材弹窗 / 全屏进度 / 结果区 /        │ │
+│  │  我的作品 / 我的素材 / 我的店铺 / 音色 / 设置     │ │
+│  └──────────────┬──────────────────────────────────┘ │
+│                 │ REST + SSE（127.0.0.1:8765）        │
+│  ┌─ FastAPI 本地接口层（新增，薄）─────────────────┐  │
+│  └──────────────┬─────────────────────────────────┘  │
+└─────────────────┼────────────────────────────────────┘
+      ┌─ app/services 引擎（进程内 import）───┐  ← 禁区
+      └─ SQLite（storage/library/inzir-video.db）
+         + storage/tasks、storage/local_videos ─┘  ← 数据格式不变
+```
+
+| 层 | 技术 | 说明 |
+|---|---|---|
+| 壳 | Electron（electron-builder 打包、electron-updater 自动更新） | 调试=用户内核（Chromium），根治 WKWebView 类怪病 |
+| 前端 | React 18 + TypeScript + Vite + Tailwind CSS + shadcn/ui | 组件源码在仓库内（shadcn 模式），AI 可直接改 |
+| 前端状态/路由 | TanStack Query + zustand + react-router | 服务端状态与本地状态分离 |
+| 接口 | FastAPI + uvicorn（复刻 admin_api 模式：异常信封、审计、媒体签名可选） | 引擎进程内直调，零 RPC 转换 |
+| 进度推送 | SSE（`/api/tasks/{id}/events`）兜底 1s 轮询 | 全屏进度页实时 |
+| 引擎/数据 | **不动** | 任务目录、script.json、SQLite 表结构全部兼容 |
+
+**明确不选**（别再纠结）：Tauri（macOS 系统 WebView=把 WKWebView 的坑请
+回来）；Vue/Element（可行但 React+TS 是 AI 语料最厚、admin-web 资产可复刻
+的一档）；Flutter（桌面 Web 生态弱）。
+
+---
+
+## 3. 硬约束（违反=返工）
+
+1. **引擎零改动**：`app/services/**`、`app/models/**` 不许改。需要新能力
+   就在接口层包装。唯一例外：为接口层新增纯辅助函数（不改既有函数签名）。
+2. **数据兼容**：`storage/` 目录、SQLite 表、任务 `script.json` 快照格式
+   不变——旧任务要能在新 UI 里查到、播放、下载。
+3. **本地优先**：素材/成片留在客户电脑；新 UI 不上传内容；登录/权益是
+   未来层（不在本任务范围）。
+4. **零技术词汇**：界面文案禁止出现 API/JSON/Token/参数/渲染/日志等词
+   （产品红线，历史上因此返工过）。技术日志不得出现在客户界面。
+5. **视觉规范**（产品负责人审美，验收项）：主题色 `#2563EB`；卡片式布局、
+   大圆角 16~20px、柔和阴影、留白充足；拒绝企业后台风（密集表格/紧凑
+   间距）；侧边栏不要 emoji 图标（用 lucide 图标）；**任何子页面必须能
+   返回上一页**；启动期不得弹引导/调试面板。
+6. **中英双语**：zh 为主、en 兜底（次要语种已冻结，别翻译）。
+7. **付费不自动扣费**：生成前展示用量/报价，用户确认才执行（全 AI 广告档）。
+8. **每批收口**：代码+测试+`docs/DEVELOPMENT_LOG.md` 条目（六段式：需求/
+   修改的主要模块/用户可见结果/验证/已知限制及下一步/文档同步）+ 中文
+   约定式提交 + `git push origin main` + `git ls-remote origin main` 核对
+   远端 HEAD == 本地 HEAD。
+9. **并行安全**：动共享文件前 `git status --short` 看脏区；`git add` 只加
+   显式路径，禁 `git add -A`；工作区可能有他人 WIP（勿动 `docs/ADMIN_*` 未
+   完成条目、`storage/`）。
+10. **不动用户真实数据**：`~/Documents/引知智影/`（已装 App 的数据目录）
+    只读验证，不许写坏；测试用临时目录。
+
+---
+
+## 4. 引擎 API 清单（接口层要调的真实函数名）
+
+提交与任务：
+
+| 函数 | 用途 |
+|---|---|
+| `app.services.webui_task.submit_generation(task_id, params, **kw)` | 登记并后台启动生成（立即返回） |
+| `app.services.state.get_task(task_id)` / `patch_task(...)` | 任务快照查询/更新（`sm.state`） |
+| `app.services.webui_task.get_task_logs(task_id)` | 任务日志（**内部排查用**，不进客户 UI） |
+| `utils.task_dir()` / `utils.storage_dir(name)` | 任务目录/存储目录 |
+
+业务数据（SQLite，`local_library.LocalLibrary()`）：
+
+| 方法 | 用途 |
+|---|---|
+| `list/get/add_local_asset(s)` / `remove_local_asset` | 素材库（含文件路径、封面、标签） |
+| `list/get/upsert/remove/rename_local_work(s)` | 作品库 |
+| `list/get/create/update/delete_merchant_profiles` | 店铺档案 |
+
+生成能力：
+
+| 函数 | 用途 |
+|---|---|
+| `app.services.llm.generate_script(...)` | 写文案（支持 `prefer_fast_model=True` 快档） |
+| `app.services.director.generate_director_plan(...)` | 一次调用出「标题+文案+逐句剪辑指导」方案（内部 JSON，不给用户看）；`plan_to_script/plan_to_search_terms/sync_plan_sentences/order_local_materials` |
+| `app.services.voice.*` | 音色列表/试听/克隆（细节读源码） |
+| `app.services.packaging_templates/output_templates/text_templates/style_packs` | 包装/字幕配音/标题/风格包注册表（前端选项从接口拿，禁硬编码 id） |
+| `app.services.thumbnail` / 封面工具 | 素材封面（软依赖，缺失降级） |
+
+参数装配参考 `webui/Main.py::_submit_quick_generation`（一键通道默认值
+都在那里，**照抄它的参数装配语义**，别自创）。
+素材导入信任边界：只收 `storage/local_videos`（上传）与素材中心索引内
+文件——照抄 `video.resolve_local_material_path` 的约束，别开新口子。
+
+---
+
+## 5. UI 页清单（Streamlit 现状 → React 目标）
+
+| 页面 | 现状（webui/Main.py） | React 目标 |
+|---|---|---|
+| 首页 | 快捷入口三卡 + 最近作品 + 正在制作 | 保持信息架构，视觉重做 |
+| **做视频四步向导** | 第①画面来源三档（用我的素材/AI 自动配/AI 生成）+ 素材弹窗；第②文案确认（AI 写好/自己写，可改）；第③包装模板（封面卡）/风格包；第④确认出片（汇总行/版本数/报价卡/一键剪辑） | 核心页，W2 完成；步骤条+分步卡照 `docs/design/desktop-prototype-v3.html` |
+| 素材弹窗 | 多选草稿、类型筛选、吸顶操作条、点卡即选 | 独立组件；点卡即选（无「使用这个」按钮） |
+| 全屏进度 | 六阶段（写文案→精修→配音→对字幕→挑画面→剪辑合成）+ 百分比 + 后台运行 | 保留现有视觉语言（用户点名保留）；SSE 驱动 |
+| 结果区 | 成片播放/下载、文案可编辑重做、发出去、轻反馈重做、「再做一条」 | 保留；技术日志不出现 |
+| 我的作品 | 卡片网格、发布、重做 | 保持 |
+| 我的素材 | 封面卡网格、导入、标签 | 保持 |
+| 我的店铺 | 档案表单（预设选项+示例占位） | 保持 |
+| 音色选择 | 音色浏览器/试听/克隆 | 保持 |
+| 设置 | 弹窗七页签（只渲染当前页签——性能坑） | 普通设置页 |
+| 一键追爆款 | 独立模块（抓取→改写→去生成） | 后置（W3 或砍到第二批） |
+| 精细模式 | 长表单（五步） | 后置为「高级模式」，第二期 |
+
+---
+
+## 6. 24 小时首推节奏（W1+W2 为主）
+
+| 时段 | 交付 | 验收 |
+|---|---|---|
+| 0~6h | **FastAPI 接口层**（`client_api/` 或 `app/api/`，uvicorn 起在 8765）：任务提交/进度 SSE、素材/作品/店铺 CRUD、选项注册表、文件媒体（本地路径直读或签名 URL） | 进程内 httpx 冒烟：提交→查进度→查任务列表全通 |
+| 4~8h | **设计系统**：Tailwind + shadcn 定制（主题令牌 #2563EB、圆角/阴影/字体），组件库（卡片/步骤条/封面卡/按钮/表单） | Storybook 可免；首页+向导第一屏视觉过目 |
+| 8~18h | **做视频四步向导 + 素材弹窗 + 全屏进度 + 结果区**（React） | 一条真实出片全流程走通（引擎测试依旧全绿） |
+| 18~24h | 作品/素材/店铺页 + Electron 壳（electron-builder、打包脚本并入 packaging/macos）+ 自动更新骨架 | `open` 新壳能走完出片；遗留清单落 PENDING_CONFIRMATIONS |
+
+**并存策略**：迁移期 Streamlit 照跑（8501），新前端独立端口；W3 末 Electron
+窗口指向新前端，Streamlit 退役。**每个 slice 独立收口**（代码+测试+日志+
+提交推送），砍半也要交完整的。
+
+---
+
+## 7. 设计规范（验收对照）
+
+- 主题：主色 `#2563EB`（Blue-600），导航可用 `#1e40af→#2563eb` 渐变；
+- 卡片：圆角 16~20px、阴影柔和（`0 8px 24px rgba(35,55,110,.08)`类）、内边距充足；
+- 字体：系统中文字体栈（PingFang SC 等）；标题最多两行省略；
+- 图标：lucide-react（禁 emoji 当图标）；
+- 反馈：任何点击有状态反馈（选中态=描边+对勾角标）；操作有 loading；
+- 错误文案：说人话（发生了什么+下一步做什么），禁栈追踪；
+- 原型对照：`docs/design/desktop-prototype-v3.html`（四步向导金样）。
+
+---
+
+## 8. 已知坑（2026-10 月实战换来的，别重新踩）
+
+1. **WKWebView 合成怪癖**（蒙版闪屏/图层被回收/点击穿透）——Electron 换
+   Chromium 根治，但迁移期 pywebview 还在跑旧 UI，动 styles.css 要同步。
+2. **Streamlit 控件键机制**（widget key 写入时机、pending 中转、僵尸键）
+   ——只影响旧 UI；读 Main.py 时别被绕进去。
+3. **AST 抽取测试**：`test/` 里多处测试把 Main.py 的函数抽出来执行
+   （`_exec_webui_function`），改 Main.py 常要补抽取命名空间桩；新 React
+   代码不受此约束，但**别删这些测试**（并存期保护旧 UI）。
+4. **i18n**：只维护 zh/en；`test_webui_i18n.py` 两条次要语种覆盖测试已
+   skip（2026-10-09 拍板）。新前端的文案直接写组件内 i18n（zh/en）即可。
+5. **时间字段是 UTC aware**（`utc_now_iso` 带 `+00:00`）：比较前归一，
+   与 naive `datetime.now()` 比会 TypeError。
+6. **SQLite/JSON 中文**必须 engine 级 `json_serializer(ensure_ascii=False)`。
+7. **认证类 HTTP 测试用进程内 httpx**：token 过终端输出会被脱敏成占位符
+   （误以为 401）。
+8. **gitee push 假 IP 劫持**（Clash TUN 把 gitee 解析进 198.18.x）：症状
+   `Connection closed by 198.18.x port 22`；解法见
+   `docs/DEVELOPMENT_LOG.md` 历史条目（DoH 取真实 IP + HostKeyAlias 路由）。
+9. **打包半同步 = 白屏**：rsync 同步代码到已装 App 要整树（app/ + webui/
+   + resource/）；新 Electron 包同理，冒烟脚本必须 import 全部新模块。
+10. **不要动**：`~/Documents/引知智影/`（客户数据）、`storage/`（开发数据）、
+    工作区他人 WIP、`resource/fonts` 授权替换表（admin_api/fonts.py）。
+11. **改一个按钮 ≠ 一件事**：老 UI 的税（i18n×13、测试桩）大多随迁移消亡
+    ——新 UI 上别再引入同类全局同步义务。
+
+---
+
+## 9. 验证门（每批都要过）
+
+```bash
+.venv/bin/python -m pytest test/ -q        # 全量必须 0 failed（后台跑，别前台）
+.venv/bin/python -m pytest test_admin -q   # 碰 admin_api 才需要
+.venv/bin/python -m ruff check <改动文件>
+git diff --check
+cd <新前端目录> && npm run build            # tsc + vite build 必须过
+```
+
+真机验收：**已安装的 App 才算数**（用户只认 `/Applications/引知智影.app`）。
+新壳验收至少：启动→首页→四步向导→真实出一条片→结果区下载。
+UI/视觉改动要真截图过目（工具验不了审美）。
+
+## 10. 无人值守纪律
+
+- **别等拍板**：显而易见的决策直接做并记入 `docs/PENDING_CONFIRMATIONS.md`
+  的决策记录；真正歧义/高风险才提问，且给出你已采用的默认。
+- 每批写 `docs/DEVELOPMENT_LOG.md`（六段式，插在最新条目之前 = 新在上）；
+  同步 `IMPLEMENTATION_PLAN.md` 当前执行项。
+- 收尾报告给产品负责人：可点击的验收路径（点什么、按什么顺序）+ 遗留
+  清单（诚实，不要"基本完成"式形容词）。
+- 提交规范：`feat|fix|docs|chore(范围): 中文标题` + 要点列表 + 测试计数。
+
+## 11. 交付物清单（24h 后对表）
+
+1. FastAPI 接口层（含冒烟脚本）+ 新前端工程（React/TS/Tailwind/shadcn）；
+2. 四步向导+素材弹窗+进度+结果区可走通真实出片；
+3. Electron 壳可启动（打包脚本可后补）；
+4. 全量测试 0 failed；开发日志条目；`PENDING_CONFIRMATIONS` 遗留清单；
+5. 本文档的「执行记录」附录（Muse 追加：做了什么/没做什么/为什么）。
+
+## 12. 参考文档索引
+
+- `docs/PRODUCT_REQUIREMENTS_V1.md`（功能与验收，§4.2 向导/全 AI 广告/导演方案）
+- `docs/design/director-json-spec.md`（方案 JSON=内部合同）
+- `docs/design/desktop-prototype-v3.html`（UI 金样）
+- `docs/ARCHITECTURE.md`（§10 组件化约束）
+- `docs/ADMIN_PRD.md` / `docs/ADMIN_DEV.md`（后台规格，接口风格参照）
+- `docs/DEVELOPMENT_LOG.md`（历史实现与坑的编年史，**先读最近 10 批**）
+
+---
+
+## 附录 A：执行记录（Muse 追加，倒序）
+
+（执行中在此追加：日期 / 做了什么 / 验证数字 / 遗留）
