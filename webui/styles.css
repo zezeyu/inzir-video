@@ -1100,7 +1100,9 @@ div[data-testid="stLayoutWrapper"]:has(
 div[class*="st-key-material_picker_topbar"] {
     position: sticky;
     top: 3.15rem;
-    z-index: 5;
+    /* 必须高于卡片热区层（z-index 6）：吸顶条压在卡片行上时，点击要落在
+       操作条上，不能穿透到下层卡片的透明热区（2026-10-08 用户实报）。 */
+    z-index: 9;
     background: #FFFFFF;
     padding: 0.25rem 0.25rem 0.6rem;
     margin: 0 -0.25rem 0.25rem;
@@ -1114,10 +1116,17 @@ section[role="dialog"]:has(
     ) > h2 {
     position: sticky;
     top: -1.1rem;
-    z-index: 6;
+    z-index: 10;
     background: #FFFFFF;
 }
-/* 透明按钮盖住封面：点封面任意位置即切换选中（键名定位，同作品卡片手法） */
+/* 透明按钮盖住封面：点封面任意位置即切换选中（键名定位，同作品卡片手法）。
+   其绝对定位必须以卡片容器为基准：容器缺 position:relative 时，热区会以
+   共同祖先定位、所有卡叠在同一块地方——点哪都算点到同一张卡（2026-10-08
+   用户实报"点击事件被穿透"）。排除热区/预览自身键，只圈卡片容器。 */
+div[class*="st-key-material_pick_"]:not([class*="st-key-material_pick_hit_"]):not([class*="st-key-material_pick_preview_"]),
+div[class*="st-key-material_dialog_"]:not([class*="st-key-material_dialog_hit_"]):not([class*="st-key-material_dialog_preview_"]) {
+    position: relative !important;
+}
 div[class*="st-key-material_pick_hit_"],
 div[class*="st-key-material_dialog_hit_"] {
     position: absolute !important;

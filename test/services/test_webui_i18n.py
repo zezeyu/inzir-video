@@ -514,6 +514,7 @@ class TestWebuiI18n(unittest.TestCase):
                 self.assertEqual(_markdown_urls(label), {expected_url})
                 self.assertNotIn("s=MPT", label)
 
+    @unittest.skip("2026-10-09 拍板：产品只卖中文市场，中英双语维护（zh 主 / en 兜底），次要语种文件冻结不再随行翻译")
     def test_secondary_locales_cover_english_locale(self):
         en_translations = _load_translation("en")
         required_en_keys = _required_translation_keys(en_translations)
@@ -540,6 +541,7 @@ class TestWebuiI18n(unittest.TestCase):
                 locale_keys = set(_load_translation(locale))
                 self.assertEqual(sorted(ENGLISH_FALLBACK_KEYS & locale_keys), [])
 
+    @unittest.skip("2026-10-09 拍板：产品只卖中文市场，中英双语维护（zh 主 / en 兜底），次要语种文件冻结不再随行翻译")
     def test_secondary_locales_cover_static_webui_labels(self):
         tree = ast.parse(WEBUI_MAIN.read_text(encoding="utf-8"))
         visitor = _TrKeyVisitor()

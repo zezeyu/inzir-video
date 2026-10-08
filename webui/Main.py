@@ -9396,17 +9396,6 @@ def _render_quick_material_picker_if_open() -> None:
     return
 
 
-# 常用主题胶囊：点一下直接填进主题框。商家表单不许出裸填空题（PRD 3.1）——
-# 抽象字段给预设选项 + 示例占位，用户「也知道填什么」。
-QUICK_SUBJECT_CHIPS = (
-    ("Wizard Subject Chip Store Event", "门店活动"),
-    ("Wizard Subject Chip New Arrival", "新品上架"),
-    ("Wizard Subject Chip Case Study", "案例展示"),
-    ("Wizard Subject Chip Price Quote", "价格报价"),
-    ("Wizard Subject Chip Knowledge", "知识科普"),
-    ("Wizard Subject Chip Holiday", "节日促销"),
-)
-
 # 文案口气预设：标签（一句话说明）+ 真正进提示词的语气要求。选「实在老板」
 # 就该生成直来直去报实价的文案——预设值必须进提示词，不是存个标签不用。
 QUICK_TONE_PRESETS = {
@@ -9702,32 +9691,6 @@ def _render_quick_create_card():
             create_wizard.question(
                 st, tr("Wizard Script Question"), tr("Wizard Script Hint")
             )
-            # 常用主题 = 输入辅助小胶囊（v3 口径：点一下填进下面的框），
-            # 紧贴输入框上方；点击必须给选中态（用户报过「点了没反馈」）。
-            st.markdown(
-                f'<div class="inzir-quick-step-title inzir-subject-chips-title">'
-                f'{tr("Wizard Subject Chips Title")}</div>',
-                unsafe_allow_html=True,
-            )
-            current_subject = str(
-                st.session_state.get("quick_create_subject") or ""
-            ).strip()
-            chip_cols = st.columns([1] * len(QUICK_SUBJECT_CHIPS))
-            for chip_col, (chip_key, chip_fallback) in zip(
-                chip_cols, QUICK_SUBJECT_CHIPS
-            ):
-                chip_label = tr(chip_key) or chip_fallback
-                with chip_col:
-                    st.button(
-                        chip_label,
-                        key=f"quick_subject_chip_{chip_key}",
-                        type="primary"
-                        if current_subject == chip_label
-                        else "secondary",
-                        on_click=_set_quick_subject,
-                        args=(chip_label,),
-                        use_container_width=True,
-                    )
             subject = st.text_area(
                 tr("Quick Create Title"),
                 placeholder=tr("Quick Create Placeholder"),

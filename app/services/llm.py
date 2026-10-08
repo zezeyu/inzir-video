@@ -314,7 +314,36 @@ def _extract_qwen_generation_text(response) -> str:
     return _normalize_text_response(text, "qwen")
 
 
-def _generate_response(prompt: str, app_config=None) -> str:
+# 量产型任务（写稿/出方案）的已知降档表：旗舰档写稿慢（用户实测一分多钟
+# 全是等待），同家快档质量足够。config 里 llm_fast_model_name 显式配置优先。
+_FAST_MODEL_SWAPS = {
+    "mimo-v2.6-pro": "mimo-v2.6-flash",
+    "mimo-v2.5-pro": "mimo-v2.5",
+    "deepseek-reasoner": "deepseek-chat",
+    "gpt-4o": "gpt-4o-mini",
+}
+
+
+def fast_model_override(app_config=None) -> str:
+    """写稿/出方案用的快档模型名；空串 = 不换档（默认行为零变化）。"""
+    runtime_app_config = app_config if app_config is not None else config.app
+    explicit = str(runtime_app_config.get("llm_fast_model_name", "") or "").strip()
+    if explicit:
+        return explicit
+    llm_provider = str(
+        runtime_app_config.get("llm_provider", DEFAULT_LLM_PROVIDER_ID)
+    ).lower()
+    provider = get_llm_provider(llm_provider)
+    if provider is None:
+        return ""
+    configured = runtime_app_config.get(provider.config_key("model_name"), "")
+    model = str(provider.resolve_model_name(configured) or "").strip().lower()
+    return _FAST_MODEL_SWAPS.get(model, "")
+
+
+def _generate_response(
+    prompt: str, app_config=None, model_override: str | None = None
+) -> str:
     try:
         # WebUI 在视频生成期间允许用户准备下一条文案。调用方可以传入提交瞬间
         # 的配置快照，确保模型请求重试期间不会因为后台任务结束并应用新配置，
@@ -331,7 +360,10 @@ def _generate_response(prompt: str, app_config=None) -> str:
         api_key = runtime_app_config.get(provider.config_key("api_key"), "")
         configured_model = runtime_app_config.get(provider.config_key("model_name"), "")
         model_name = provider.resolve_model_name(configured_model)
-        if configured_model and model_name != configured_model:
+        if model_override:
+            model_name = str(model_override).strip() or model_name
+        logger.info(f"llm model: {model_name}")
+        if configured_model and model_name != configured_model and not model_override:
             logger.warning(
                 f"{llm_provider} model '{configured_model}' is deprecated, "
                 f"fallback to '{model_name}'"
