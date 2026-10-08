@@ -14,6 +14,46 @@
   `/Applications/引知智影.app` 就地升级到第四十六批（四步向导 + 向导补齐，
   含 `webui/components/`），包内运行时导入实测 + 产物验证通过。
 
+## 2026-10-09（第六十五批）：Muse 四切片交付验收 + 壳启动复用小修
+
+**需求依据**：Muse 按 `docs/REFACTOR_ELECTRON_REACT.md` 完成 24h 四切片
+（5 个提交，远端 `0269607`），本批为交付验收（任务书 §11 对表）+ 验收中
+发现的壳启动小修。
+
+**修改的主要模块**：
+
+1. 验收（Mac 实测，非纸面核对）：
+   - 引擎禁区：`git diff 0855e4b..0269607 -- app/services app/models` =
+     **0 行**（"引擎一行不动"属实）；
+   - 全量 test/ **1648 passed / 19 skipped / 17317 subtests**（Mac，407 秒）。
+     +8 = Muse 新增 `test_client_api_smoke.py` 8 项冒烟，数字对账吻合；
+     Muse 侧报的 23 failed 如其诊断为 Linux 容器 /tmp 跨文件系统环境问题，
+     Mac 上全部消失（0 failed）；
+   - 接口层真跑：`python -m client_api.main` 起 8765，`/api/health` ok、
+     `/api/options/video-sources` 三档来源文案真出自引擎注册表、
+     `/api/works` 真数据；9 路由模块（tasks/SSE、options、quote、script、
+     materials、works、shops、voice、media）；
+   - 前端：`desktop-web` npm install + `npm run build` Mac 上通过
+     （dist 293KB gzip 91KB）；开发日志 Slice A-D 四批六段式齐全。
+2. `desktop-shell/main.js` 启动小修：端口已有健康服务时直接复用
+   （`[shell] reusing existing client_api`），不再重拉撞端口打出
+   "exited with code 1" 吓人日志；`startApi` 改 async、主流程 await。
+   两条启动路径（复用/自拉）均实测过。
+
+**用户可见结果**：Electron 桌面窗口可开、新界面（首页/四步向导/素材弹窗/
+进度/结果/五页面）可点；接口层服务即开即用。
+
+**验证**：全量 1648 passed / 0 failed；shell 双路径启动实测
+（reusing 日志 / starting 日志 + 健康口 200）。
+
+**已知限制及下一步**：Muse 诚实声明的遗留四项待补——①完整出片未在沙盒
+走通（沙盒无 LLM Key、EdgeTTS 被代理挡，需 Mac 真跑验收）；②「发出去」
+「音色试听」为占位；③自动更新源未配置；④Mac 安装包待 `npm run dist`。
+用户真机验收路径：首页→做一条新视频→四步向导→一键剪辑→六阶段进度→
+结果页；侧边栏五页逐个点、验返回导航。
+
+---
+
 ## 2026-10-09（第六十四批）：重构 Slice D——五个页面 + Electron 壳 + 自动更新骨架
 
 **需求依据**：重构任务书 §6 Slice D + §2 目录建议。

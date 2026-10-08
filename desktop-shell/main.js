@@ -32,7 +32,17 @@ function findPython() {
   return "python3";
 }
 
-function startApi() {
+async function startApi() {
+  // 端口上已有健康服务（例如开发实例）就直接复用，不重复拉起撞端口
+  try {
+    const res = await fetch(API_HEALTH);
+    if (res.ok) {
+      console.log("[shell] reusing existing client_api on :8765");
+      return;
+    }
+  } catch {
+    /* 没有现成服务，正常拉起 */
+  }
   const python = findPython();
   console.log(`[shell] starting client_api with ${python}`);
   apiProc = spawn(python, ["-m", "client_api.main"], {
@@ -111,7 +121,7 @@ function setupAutoUpdate() {
 }
 
 app.whenReady().then(async () => {
-  startApi();
+  await startApi();
   const ok = await waitForApi();
   if (!ok) {
     console.error("[shell] client_api did not become ready in time");
