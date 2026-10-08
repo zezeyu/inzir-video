@@ -56,6 +56,8 @@ interface SettingsData {
       provider: string;
       providers: Array<{ id: string; label: string; enabled: boolean }>;
       has_api_key: boolean;
+      model_id: string;
+      base_url: string;
     };
   };
   material: {
@@ -238,6 +240,8 @@ function VoiceEngineCard() {
   const [dirty, setDirty] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [cloneKey, setCloneKey] = useState("");
+  const [cloneModel, setCloneModel] = useState("");
+  const [cloneBaseUrl, setCloneBaseUrl] = useState("");
   const [cloneDirty, setCloneDirty] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
 
@@ -250,7 +254,13 @@ function VoiceEngineCard() {
   });
 
   const saveCloneM = useMutation({
-    mutationFn: () => put("/api/settings/clone", { provider: "fish_audio", api_key: cloneKey }),
+    mutationFn: () =>
+      put("/api/settings/clone", {
+        provider: "voxcpm",
+        api_key: cloneKey,
+        model_id: cloneModel,
+        base_url: cloneBaseUrl,
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["settings"] });
       setCloneKey("");
@@ -309,40 +319,68 @@ function VoiceEngineCard() {
           <audio ref={audioRef} className="hidden" />
         </div>
 
-        {/* 声音克隆服务（附录 B-3：云端链路，起步档 Fish Audio） */}
+        {/* 声音克隆服务（附录 B-3：云端链路，起步档 VoxCPM 云 API） */}
         <div className="mt-6 pt-5 border-t border-line">
           <div className="text-sm font-extrabold mb-1">声音克隆服务</div>
-          <div className="hint mb-3">「我的声音」克隆走云端，不占你电脑资源。MiniMax 即将开放。</div>
+          <div className="hint mb-3">「我的声音」克隆走云端，不占你电脑资源，成本约分/毛级。</div>
           <FieldLabel>服务商</FieldLabel>
           <select
-            value="fish_audio"
+            value="voxcpm"
             disabled
             className="w-full rounded-xl border-[1.5px] border-line bg-canvas px-3.5 py-2.5 text-sm outline-none text-ink-mute"
           >
-            <option value="fish_audio">Fish Audio（付费，按量计费）</option>
+            {ve.clone.providers.map((p) => (
+              <option key={p.id} value={p.id} disabled={!p.enabled}>
+                {p.label}
+              </option>
+            ))}
           </select>
-          <div className="mt-3">
-            <FieldLabel>
-              服务口令
-              {ve.clone.has_api_key && !cloneKey && (
-                <span className="ml-2 text-xs font-normal text-green-600">已填写（不改请留空）</span>
-              )}
-            </FieldLabel>
-            <Input
-              type="password"
-              value={cloneKey}
-              onChange={(e) => {
-                setCloneKey(e.target.value);
-                setCloneDirty(true);
-              }}
-              placeholder={ve.clone.has_api_key ? "已保存，留空不修改" : "粘贴 Fish Audio 口令"}
-            />
+          <div className="grid grid-cols-2 gap-4 mt-3">
+            <div className="col-span-2">
+              <FieldLabel>
+                服务口令
+                {ve.clone.has_api_key && !cloneKey && (
+                  <span className="ml-2 text-xs font-normal text-green-600">已填写（不改请留空）</span>
+                )}
+              </FieldLabel>
+              <Input
+                type="password"
+                value={cloneKey}
+                onChange={(e) => {
+                  setCloneKey(e.target.value);
+                  setCloneDirty(true);
+                }}
+                placeholder={ve.clone.has_api_key ? "已保存，留空不修改" : "粘贴 VoxCPM 服务口令"}
+              />
+            </div>
+            <div>
+              <FieldLabel>模型</FieldLabel>
+              <Input
+                value={cloneDirty ? cloneModel : ve.clone.model_id}
+                onChange={(e) => {
+                  setCloneModel(e.target.value);
+                  setCloneDirty(true);
+                }}
+                placeholder="默认模型"
+              />
+            </div>
+            <div>
+              <FieldLabel>服务地址</FieldLabel>
+              <Input
+                value={cloneDirty ? cloneBaseUrl : ve.clone.base_url}
+                onChange={(e) => {
+                  setCloneBaseUrl(e.target.value);
+                  setCloneDirty(true);
+                }}
+                placeholder="默认地址"
+              />
+            </div>
           </div>
           {cloneDirty && (
             <div className="mt-3">
               <Button onClick={() => saveCloneM.mutate()} disabled={saveCloneM.isPending}>
                 {saveCloneM.isPending && <Loader2 size={15} className="animate-spin" />}
-                保存口令
+                保存克隆配置
               </Button>
             </div>
           )}

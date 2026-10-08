@@ -129,14 +129,18 @@ def _voice_engine_view() -> dict:
     return {
         "engine": current,
         "engines": engines,
-        # 声音克隆（附录 B-3）：云端链路，起步档 Fish Audio，MiniMax 预留
+        # 声音克隆（附录 B-3）：云端链路，起步档 VoxCPM 云 API，
+        # 备份档 Fish Audio / MiniMax 预留
         "clone": {
-            "provider": "fish_audio",
+            "provider": "voxcpm",
             "providers": [
-                {"id": "fish_audio", "label": "Fish Audio", "enabled": True},
-                {"id": "minimax", "label": "MiniMax（即将开放）", "enabled": False},
+                {"id": "voxcpm", "label": "VoxCPM 云（分/毛级）", "enabled": True},
+                {"id": "fish_audio", "label": "Fish Audio（备份档，即将开放）", "enabled": False},
+                {"id": "minimax", "label": "MiniMax（备份档，即将开放）", "enabled": False},
             ],
-            "has_api_key": _has(voice.get_fish_audio_api_key()),
+            "has_api_key": _has(config.voxcpm.get("api_key", "")),
+            "model_id": str(config.voxcpm.get("model_id", "") or ""),
+            "base_url": str(config.voxcpm.get("base_url", "") or ""),
         },
     }
 
@@ -261,16 +265,18 @@ def put_voice_engine(body: dict) -> dict:
     return ok(_voice_engine_view())
 
 
-@router.put("/clone", summary="保存声音克隆服务口令")
+@router.put("/clone", summary="保存声音克隆服务配置")
 def put_clone(body: dict) -> dict:
     provider = str(body.get("provider", "") or "")
-    if provider not in ("", "fish_audio"):
+    if provider not in ("", "voxcpm"):
         raise BAD_PARAM("这个克隆服务即将开放，敬请期待")
-    api_key = str(body.get("api_key", "") or "")
-    if api_key:
-        from .. import clone_provider
+    from .. import clone_provider
 
-        clone_provider.save_clone_api_key(api_key)
+    clone_provider.save_clone_config(
+        str(body.get("api_key", "") or ""),
+        str(body.get("model_id", "") or ""),
+        str(body.get("base_url", "") or ""),
+    )
     return ok(_voice_engine_view()["clone"])
 
 

@@ -93,9 +93,9 @@ def voice_preview(voice_id: str, body: dict) -> dict:
 
 
 # ---------------- 克隆音色「我的声音」（云端链路，附录 B-3） ----------------
-# 样本 10~30 秒 → Fish Audio 云端建声模型 → 本地只存映射（id/名字/云端模型 id）
-# + 样本音频（免费试听样本用）。任务配音时 voice_name 走 fish_audio:<模型 id>，
-# 引擎已有 fish_audio_tts，商家电脑不跑任何模型。
+# 起步档 VoxCPM 云 API：样本 10~30 秒存本地 → 任务配音时 voice_name 走
+# voxcpm:<音色> + 参考音频随请求进云端合成，商家电脑不跑任何模型。
+# 备份档（Fish Audio/MiniMax）、降本档（自部署 VoxCPM）后话，provider 字段预留切换。
 
 
 def _clone_meta_view(m: dict) -> dict:
@@ -103,7 +103,7 @@ def _clone_meta_view(m: dict) -> dict:
         "id": m.get("id"),
         "name": m.get("name"),
         "duration": m.get("duration"),
-        "provider": m.get("provider") or "fish_audio",
+        "provider": m.get("provider") or "voxcpm",
     }
 
 
@@ -117,14 +117,12 @@ def list_cloned_voices() -> dict:
     return ok({"items": items, "clone_configured": clone_provider.is_clone_configured()})
 
 
-@router.post("/cloned", summary="克隆音色：上传 10~30 秒样本，云端建声")
+@router.post("/cloned", summary="克隆音色：上传 10~30 秒样本并保存")
 def create_cloned_voice(
     file: UploadFile = File(...),  # noqa: B008 — FastAPI 惯用写法
     name: str = Form(""),
 ) -> dict:
     from app.services import clone_voices
-
-    from .. import clone_provider
 
     display_name = (name or "").strip() or "我的声音"
     filename = Path(file.filename or "").name
@@ -147,22 +145,12 @@ def create_cloned_voice(
     duration = _wav_duration_seconds(wav_bytes)
     if duration is not None and not (_CLONE_MIN_SECONDS <= duration <= _CLONE_MAX_SECONDS):
         raise BAD_PARAM(f"样本要 10~30 秒，你这段约 {duration:.0f} 秒")
-
-    # 云端建声（付费）：先建好模型再落本地映射，建失败不留半条记录。
-    try:
-        provider_voice_id = clone_provider.create_cloud_voice(display_name, wav_bytes)
-    except ValueError as exc:
-        raise BAD_PARAM(str(exc))
-    except RuntimeError as exc:
-        raise BizError(50001, str(exc), 500)
-
     try:
         meta = clone_voices.save_clone_voice(display_name, wav_bytes, duration=duration)
     except Exception as exc:  # noqa: BLE001 — 保存异常转人话
         logger.exception(f"client_api clone voice save failed: {exc}")
-        clone_provider.delete_cloud_voice(provider_voice_id)
         raise BizError(50001, "保存失败，请稍后重试", 500)
-    # 元数据补上云端模型 id（只改 JSON，不动引擎）。
+    # 元数据标上 provider（只改 JSON，不动引擎），给以后切备份档/降本档留口子。
     try:
         import json
 
@@ -170,33 +158,19 @@ def create_cloned_voice(
 
         meta_path = _meta_path(meta["id"])
         saved = json.loads(meta_path.read_text(encoding="utf-8"))
-        saved["provider"] = "fish_audio"
-        saved["provider_voice_id"] = provider_voice_id
+        saved["provider"] = "voxcpm"
         meta_path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception as exc:  # noqa: BLE001 — 元数据补写失败则回滚
+    except Exception as exc:  # noqa: BLE001 — 补写失败则回滚
         logger.exception(f"client_api clone voice meta patch failed: {exc}")
-        clone_provider.delete_cloud_voice(provider_voice_id)
         clone_voices.delete_clone_voice(meta["id"])
         raise BizError(50001, "保存失败，请稍后重试", 500)
-    return ok(_clone_meta_view({**meta, "provider": "fish_audio"}))
+    return ok(_clone_meta_view({**meta, "provider": "voxcpm"}))
 
 
-@router.delete("/cloned/{voice_id}", summary="克隆音色：删除（云端+本地）")
+@router.delete("/cloned/{voice_id}", summary="克隆音色：删除")
 def delete_cloned_voice(voice_id: str) -> dict:
-    import json
-
     from app.services import clone_voices
-    from app.services.clone_voices import _meta_path
 
-    from .. import clone_provider
-
-    try:
-        saved = json.loads(_meta_path(voice_id).read_text(encoding="utf-8"))
-        provider_voice_id = str(saved.get("provider_voice_id") or "")
-    except (OSError, ValueError):
-        provider_voice_id = ""
-    # 先删云端（尽力），再删本地
-    clone_provider.delete_cloud_voice(provider_voice_id)
     if not clone_voices.delete_clone_voice(voice_id):
         raise NOT_FOUND("克隆音色")
     return ok({"deleted": True})
