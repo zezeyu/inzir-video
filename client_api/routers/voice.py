@@ -185,8 +185,9 @@ def _synthesize_preview(
     if path.is_file() and path.stat().st_size > 0:
         return path
 
-    # 子进程跑 TTS，25 秒硬上限（asyncio 在子进程里正常，线程里不行）
-    ctx = multiprocessing.get_context("fork")
+    # 子进程跑 TTS，25 秒硬上限（spawn 模式：fork+asyncio 在 macOS 上会崩）
+    # 注意：spawn 需要重新 import，worker 函数必须在模块顶层
+    ctx = multiprocessing.get_context("spawn")
     queue = ctx.Queue()
     proc = ctx.Process(
         target=_tts_worker,
