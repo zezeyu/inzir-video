@@ -83,3 +83,6 @@ packaging/**/.cache/
 vite.config.d.ts
 desktop-web/vite.config.js
 desktop-shell/release/
+
+# 出厂预生成试听样本是随包资产，豁免上面的 *.mp3
+!resource/voice_samples/*.mp3
