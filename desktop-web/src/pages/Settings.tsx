@@ -293,6 +293,7 @@ function VoiceEngineCard() {
   const [cloneKey, setCloneKey] = useState("");
   const [cloneModel, setCloneModel] = useState("");
   const [cloneBaseUrl, setCloneBaseUrl] = useState("");
+  const [cloneProvider, setCloneProvider] = useState("");
   const [cloneDirty, setCloneDirty] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
 
@@ -312,7 +313,7 @@ function VoiceEngineCard() {
   const saveCloneM = useMutation({
     mutationFn: () =>
       put("/api/settings/clone", {
-        provider: "voxcpm",
+        provider: cloneProvider || ve?.clone.provider || "voxcpm",
         api_key: cloneKey,
         model_id: cloneModel,
         base_url: cloneBaseUrl,
@@ -422,9 +423,12 @@ function VoiceEngineCard() {
           <div className="hint mb-3">「我的声音」克隆走云端，不占你电脑资源，成本约分/毛级。</div>
           <FieldLabel>服务商</FieldLabel>
           <select
-            value="voxcpm"
-            disabled
-            className="w-full rounded-xl border-[1.5px] border-line bg-canvas px-3.5 py-2.5 text-sm outline-none text-ink-mute"
+            value={cloneProvider || ve.clone.provider}
+            onChange={(e) => {
+              setCloneProvider(e.target.value);
+              setCloneDirty(true);
+            }}
+            className="w-full rounded-xl border-[1.5px] border-line bg-white px-3.5 py-2.5 text-sm outline-none focus:border-primary"
           >
             {ve.clone.providers.map((p) => (
               <option key={p.id} value={p.id} disabled={!p.enabled}>
@@ -432,6 +436,11 @@ function VoiceEngineCard() {
               </option>
             ))}
           </select>
+          {(cloneProvider || ve.clone.provider) === "mimo" ? (
+            <div className="hint mt-3">
+              使用声音引擎里配置的小米 MiMo 口令，无需单独填写。克隆走云端，不占你电脑资源。
+            </div>
+          ) : (
           <div className="grid grid-cols-2 gap-4 mt-3">
             <div className="col-span-2">
               <FieldLabel>
@@ -475,6 +484,7 @@ function VoiceEngineCard() {
               />
             </div>
           </div>
+          )}
           {cloneDirty && (
             <div className="mt-3">
               <Button onClick={() => saveCloneM.mutate()} disabled={saveCloneM.isPending}>

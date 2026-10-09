@@ -148,11 +148,12 @@ def _voice_engine_view() -> dict:
         "engines": engines,
         "api_key_masked": _get_tts_api_key_masked(current),
         # 声音克隆（附录 B-3）：云端链路，起步档 VoxCPM 云 API，
-        # 备份档 Fish Audio / MiniMax 预留
+        # 备份档 Fish Audio / MiniMax 预留；Mimo 全家桶可用同一 key
         "clone": {
-            "provider": "voxcpm",
+            "provider": str(config.app.get("clone_provider", "voxcpm") or "voxcpm"),
             "providers": [
                 {"id": "voxcpm", "label": "VoxCPM 云（分/毛级）", "enabled": True},
+                {"id": "mimo", "label": "小米 MiMo（与配音同一 key）", "enabled": True},
                 {"id": "fish_audio", "label": "Fish Audio（备份档，即将开放）", "enabled": False},
                 {"id": "minimax", "label": "MiniMax（备份档，即将开放）", "enabled": False},
             ],
@@ -347,15 +348,23 @@ def _get_tts_api_key_masked(engine_id: str) -> str:
 @router.put("/clone", summary="保存声音克隆服务配置")
 def put_clone(body: dict) -> dict:
     provider = str(body.get("provider", "") or "")
-    if provider not in ("", "voxcpm"):
+    if provider not in ("", "voxcpm", "mimo"):
         raise BAD_PARAM("这个克隆服务即将开放，敬请期待")
+    if provider:
+        config.app["clone_provider"] = provider
     from .. import clone_provider
 
-    clone_provider.save_clone_config(
-        str(body.get("api_key", "") or ""),
-        str(body.get("model_id", "") or ""),
-        str(body.get("base_url", "") or ""),
-    )
+    # Mimo 用配音的同一 key，不用单独填
+    if provider == "mimo":
+        # 不存独立 key，复用 mimo_api_key
+        pass
+    else:
+        clone_provider.save_clone_config(
+            str(body.get("api_key", "") or ""),
+            str(body.get("model_id", "") or ""),
+            str(body.get("base_url", "") or ""),
+        )
+    config.save_config()
     return ok(_voice_engine_view()["clone"])
 
 
