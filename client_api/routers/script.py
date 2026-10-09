@@ -41,6 +41,19 @@ def write_script(body: ScriptWriteRequest) -> dict:
     subject = (body.subject or "").strip()
     if not subject:
         raise BAD_PARAM("先说一句想做什么视频吧")
+    # 预检：没配 LLM 口令直接拦
+    from app.models.llm_provider import get_llm_provider
+
+    provider_id = str(config.app.get("llm_provider", "") or "moonshot").strip()
+    try:
+        provider = get_llm_provider(provider_id)
+        api_key = str(config.app.get(provider.config_key("api_key"), "") or "").strip()
+        if provider.requires_api_key and not api_key:
+            raise BizError(50001, "还没配置 AI 服务口令，去设置页配好再试", 400)
+    except BizError:
+        raise
+    except Exception:
+        pass
     anchor = engine._merchant_anchor_text(body.merchant_profile_id)
     full_subject = f"{subject}（{anchor}；文案必须围绕本店的生意讲）" if anchor else subject
     try:
@@ -88,6 +101,19 @@ def make_plan(body: PlanRequest) -> dict:
     subject = (body.subject or "").strip()
     if not subject:
         raise BAD_PARAM("先说一句想做什么视频吧")
+    # 预检：没配 LLM 口令直接拦，不让用户空转等超时
+    from app.models.llm_provider import get_llm_provider
+
+    provider_id = str(config.app.get("llm_provider", "") or "moonshot").strip()
+    try:
+        provider = get_llm_provider(provider_id)
+        api_key = str(config.app.get(provider.config_key("api_key"), "") or "").strip()
+        if provider.requires_api_key and not api_key:
+            raise BizError(50001, "还没配置 AI 服务口令，去设置页配好再试", 400)
+    except BizError:
+        raise
+    except Exception:
+        pass  # 取不到 provider 信息就不拦，走正常流程
     anchor = engine._merchant_anchor_text(body.merchant_profile_id)
     full_subject = f"{subject}（{anchor}；文案必须围绕本店的生意讲）" if anchor else subject
     fast_model = llm.fast_model_override()
