@@ -203,9 +203,11 @@ app.mount("/fonts", StaticFiles(directory=config.FONTS_SERVE_DIR), name="fonts")
 
 
 from admin_api import (  # noqa: E402 — 依赖 app 上下文之后注册
+    router_accounts,
     router_assets,
     router_audit,
     router_auth,
+    router_bgm,
     router_enums,
     router_sync,
     router_taxonomy,
@@ -213,7 +215,7 @@ from admin_api import (  # noqa: E402 — 依赖 app 上下文之后注册
 )
 
 for router_module in (
-    router_auth, router_enums, router_assets, router_taxonomy,
+    router_auth, router_accounts, router_bgm, router_enums, router_assets, router_taxonomy,
     router_templates, router_audit, router_sync,
 ):
     app.include_router(router_module.router, prefix=API_PREFIX)

@@ -59,6 +59,36 @@ Linux 容器环境问题，本次零改动路径）。
 
 ---
 
+## 2026-10-09（第七十六批）：一键追爆款移植 + 后台管理（账号/BGM）+ 测试服务器部署
+
+**需求**：附录 D 之后的两件新任务。
+
+**一键追爆款（desktop-web 独立页）**：
+- 后端 `client_api/routers/trending.py`：POST /api/trending/fetch（关键词→爆款卡片）、
+  POST /api/trending/rewrite（选中卡片→改写文案），复用引擎 trending.py。
+- 前端 `desktop-web/src/pages/Trending.tsx`：找爆款→选卡片→AI 改写→草稿精修→
+  去生成视频（useWizard 预填文案后跳 /wizard）。路由 /trending + /viral。
+
+**后台管理系统（admin_api + admin-web）**：
+- 账号管理（C-05）：`admin_api/router_accounts.py`——列表/新建/重置密码/启用停用，
+  仅管理员可访问，不可停用自己、不可停用最后一个管理员，全写审计日志。
+- BGM 管理（C-2）：`BgmTrack` 模型 + `admin_api/router_bgm.py`——上传/列表/
+  编辑/上架下架（下架仅管理员）/试听流，文件落 BGM_STORAGE_DIR。
+- 前端：`AccountsPage.tsx`、`BgmPage.tsx`，导航按角色显隐。
+
+**测试服务器部署（134.175.219.67）**：
+- SSH：~/.ssh/erp_muse（ed25519），Host erp-muse，走代理隧道。
+- 环境：~/.local/node（v20.11.0）+ pm2 7.0.4 + ~/.venv-admin（Python 3.11）。
+- 前端静态 → /www/wwwroot/inzir-video-admin；曲库 → /www/wwwroot/inzir-video-assets/bgm；
+  后端 pm2 inzir-video-admin-api（:8766，SQLite 本地库，不碰现有数据库）。
+- 范围纪律：只碰上述两目录 + inzir-video-* pm2 服务；erp/xiangyuan/wwy/旧 inzir 不碰。
+
+**验证**：trending 后端 ruff 通过；desktop-web 构建通过；admin-web 构建通过。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第七十五批）：音色页三修——试听失败提示/去重/头像映射
 
 **问题来源**：用户 Mac 真机验收截图反馈——①试听没声音 ②卡通头像重复

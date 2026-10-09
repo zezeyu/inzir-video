@@ -174,3 +174,26 @@ class AuditLog(Base):
 
 
 # 审计日志只增不改：DB 层用触发器太重，P0 在服务层保证（无 update/delete 入口）。
+
+
+class BgmTrack(Base):
+    """BGM 曲库（附录 C-2）：服务端托管，客户端选中才下载到本地缓存。"""
+
+    __tablename__ = "bgm_track"
+
+    id: Mapped[str] = mapped_column(Char(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    category: Mapped[str] = mapped_column(String(50), nullable=False, default="")  # 分类：轻快/舒缓/燃/国风…
+    file_key: Mapped[str] = mapped_column(String(512), nullable=False)  # bgm/{uuid}.mp3
+    file_size: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    duration: Mapped[float | None] = mapped_column(Float, nullable=True)  # 秒
+    license_note: Mapped[str] = mapped_column(String(1000), default="", nullable=False)  # 授权凭证
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="active")  # active|offline
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_by: Mapped[str | None] = mapped_column(
+        Char(36), ForeignKey("admin_user.id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (Index("ix_bgm_status_sort", "status", "sort_order"),)

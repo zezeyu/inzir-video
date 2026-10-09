@@ -1,5 +1,4 @@
 import { Route, Routes } from "react-router-dom";
-import { PageHeader } from "./components/PageHeader";
 import { Sidebar } from "./components/Sidebar";
 import { Home } from "./pages/Home";
 import { Materials } from "./pages/Materials";
@@ -7,20 +6,10 @@ import { Progress } from "./pages/Progress";
 import { Result } from "./pages/Result";
 import { Settings } from "./pages/Settings";
 import { Shops } from "./pages/Shops";
+import { Trending } from "./pages/Trending";
 import { VoicePage } from "./pages/Voice";
 import { Wizard } from "./pages/Wizard";
 import { Works } from "./pages/Works";
-
-function Stub({ title, sub }: { title: string; sub?: string }) {
-  return (
-    <div>
-      <PageHeader title={title} sub={sub} backTo="/" />
-      <div className="card p-10 text-center text-ink-mute text-sm mt-5">
-        界面即将到来
-      </div>
-    </div>
-  );
-}
 
 export default function App() {
   return (
@@ -30,10 +19,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/create" element={<Wizard />} />
-          <Route
-            path="/viral"
-            element={<Stub title="一键追爆款" sub="挑条同行爆款，换成你的内容" />}
-          />
+          <Route path="/viral" element={<Trending />} />
+          <Route path="/trending" element={<Trending />} />
           <Route path="/works" element={<Works />} />
           <Route path="/materials" element={<Materials />} />
           <Route path="/shops" element={<Shops />} />

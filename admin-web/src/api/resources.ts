@@ -2,9 +2,11 @@
 
 import { http, request } from "./client";
 import type {
+  AdminAccount,
   Asset,
   AssetDetail,
   AuditEntry,
+  BgmTrack,
   Category,
   EnumsPayload,
   Me,
@@ -143,4 +145,35 @@ export const auditApi = {
 // ---------------- 桌面端同步（P1 预留，本期只读）
 export const syncApi = {
   templates: () => http.get<{ items: Template[]; total: number }>("/sync/templates"),
+};
+
+// ---------------- 账号管理（C-05，仅管理员）
+export const accountsApi = {
+  list: () => http.get<{ items: AdminAccount[] }>("/accounts"),
+  create: (body: { username: string; password: string; role: "admin" | "operator" }) =>
+    http.post<AdminAccount>("/accounts", body),
+  resetPassword: (id: string, new_password: string) =>
+    http.post<AdminAccount>(`/accounts/${id}/password`, { new_password }),
+  setStatus: (id: string, action: "enable" | "disable") =>
+    http.post<AdminAccount>(`/accounts/${id}/status`, { action }),
+};
+
+// ---------------- BGM 曲库（C-02）
+export const bgmApi = {
+  list: (params?: { category?: string; status?: string }) =>
+    http.get<{ items: BgmTrack[]; categories: string[] }>("/bgm", params),
+  upload: (file: File, body: { name: string; category: string; license_note: string }) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("name", body.name);
+    form.append("category", body.category);
+    form.append("license_note", body.license_note);
+    return request<BgmTrack>({ method: "post", url: "/bgm/upload", data: form, timeout: 0 });
+  },
+  update: (
+    id: string,
+    body: { name?: string; category?: string; license_note?: string; sort_order?: number }
+  ) => http.put<BgmTrack>(`/bgm/${id}`, body),
+  setStatus: (id: string, action: "publish" | "offline") =>
+    http.post<BgmTrack>(`/bgm/${id}/status`, { action }),
 };

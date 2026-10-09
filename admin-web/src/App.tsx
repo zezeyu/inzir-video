@@ -12,6 +12,8 @@ const TagsPage = lazy(() => import("./pages/TagsPage"));
 const TemplatesPage = lazy(() => import("./pages/TemplatesPage"));
 const TemplateEditPage = lazy(() => import("./pages/TemplateEditPage"));
 const AuditPage = lazy(() => import("./pages/AuditPage"));
+const AccountsPage = lazy(() => import("./pages/AccountsPage"));
+const BgmPage = lazy(() => import("./pages/BgmPage"));
 
 function Page({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<div style={{ display: "grid", placeItems: "center", padding: 120 }}><Spin size="large" /></div>}>{children}</Suspense>;
@@ -47,6 +49,8 @@ export default function App() {
         <Route path="/templates" element={<Page><TemplatesPage /></Page>} />
         <Route path="/templates/:id/edit" element={<Page><TemplateEditPage /></Page>} />
         <Route path="/audit-logs" element={<Page><AuditPage /></Page>} />
+        <Route path="/bgm" element={<Page><BgmPage /></Page>} />
+        <Route path="/accounts" element={<Page><AccountsPage /></Page>} />
         <Route path="*" element={<Navigate to="/assets" replace />} />
       </Route>
     </Routes>

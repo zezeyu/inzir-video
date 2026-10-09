@@ -207,3 +207,32 @@ export interface UploadResult {
   asset: Asset | null;
   message: string;
 }
+
+// ---------------- 账号管理（C-05） -------------------------------------------
+
+export interface AdminAccount {
+  id: string;
+  username: string;
+  role: "admin" | "operator";
+  role_name: string;
+  status: "active" | "disabled";
+  status_name: string;
+  last_login_at: string | null;
+  created_at: string | null;
+}
+
+// ---------------- BGM 曲库（C-02） -------------------------------------------
+
+export interface BgmTrack {
+  id: string;
+  name: string;
+  category: string;
+  file_size: number;
+  duration: number | null;
+  license_note: string;
+  status: "active" | "offline";
+  status_name: string;
+  sort_order: number;
+  audio_url: string;
+  created_at: string | null;
+}

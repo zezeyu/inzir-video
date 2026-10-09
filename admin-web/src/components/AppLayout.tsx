@@ -13,6 +13,8 @@ import {
   PanelLeftOpen,
   LogOut,
   ChevronDown,
+  Users,
+  Music,
 } from "lucide-react";
 import { useAuth } from "../auth";
 
@@ -23,6 +25,7 @@ interface NavItem {
   label: string;
   to: string;
   icon: React.ReactNode;
+  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -31,7 +34,9 @@ const NAV_ITEMS: NavItem[] = [
   { key: "categories", label: "分类管理", to: "/categories", icon: <FolderTree size={20} /> },
   { key: "tags", label: "标签管理", to: "/tags", icon: <Tags size={20} /> },
   { key: "templates", label: "模板管理", to: "/templates", icon: <Clapperboard size={20} /> },
+  { key: "bgm", label: "BGM 曲库", to: "/bgm", icon: <Music size={20} /> },
   { key: "audit", label: "操作日志", to: "/audit-logs", icon: <ScrollText size={20} /> },
+  { key: "accounts", label: "账号管理", to: "/accounts", icon: <Users size={20} />, adminOnly: true },
 ];
 
 export default function AppLayout() {
@@ -90,7 +95,7 @@ export default function AppLayout() {
           )}
         </div>
         <nav style={{ padding: "12px 8px" }}>
-          {NAV_ITEMS.map((item) => (
+          {NAV_ITEMS.filter((item) => !item.adminOnly || me?.role === "admin").map((item) => (
             <NavLink key={item.key} to={item.to} style={{ textDecoration: "none" }}>
               {({ isActive }) => (
                 <div
