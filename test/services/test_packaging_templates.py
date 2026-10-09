@@ -293,4 +293,4 @@ def test_recommend_matches_custom_home_and_brand_promo():
 
 def test_new_presets_are_first_in_gallery_order():
     options = pk.packaging_option_ids()
-    assert options[:3] == ["auto", "clean_news", "beat_story"]
+    assert options[:3] == ["auto", "furniture_talk", "clean_news"]

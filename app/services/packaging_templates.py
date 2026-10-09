@@ -65,6 +65,22 @@ class PackagingTemplate:
 
 # 预设顺序即界面展示顺序：推荐位在最前，其后按商家高频场景排列。
 PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
+    "furniture_talk": PackagingTemplate(
+        id="furniture_talk",
+        name_key="Packaging Furniture Talk",
+        desc_key="Packaging Furniture Talk Desc",
+        icon="🏠",
+        accent="#B45309",
+        subtitle_template="emotional",
+        voice_template="calm_boss",
+        transition="",
+        clip_duration=6,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.12,
+        title_style="",
+        cover_file="",
+    ),
     "marketing": PackagingTemplate(
         id="marketing",
         name_key="Packaging Marketing",
@@ -213,6 +229,7 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
 
 # 界面展示顺序（自动匹配位由 :func:`packaging_option_ids` 单独拼在最前）。
 PACKAGING_ORDER: tuple[str, ...] = (
+    "furniture_talk",
     "clean_news",
     "beat_story",
     "marketing",
