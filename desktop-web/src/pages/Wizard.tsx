@@ -60,6 +60,7 @@ function Step1() {
   const [modalOpen, setModalOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [uploadSuccess, setUploadSuccess] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
   const sourcesQ = useQuery({
@@ -83,13 +84,16 @@ function Step1() {
     if (!files || files.length === 0) return;
     setUploading(true);
     setUploadError("");
+    setUploadSuccess("");
+    const names = Array.from(files).map((f) => f.name).join("、");
     try {
       for (const f of Array.from(files)) {
         const form = new FormData();
         form.append("file", f);
         await postForm("/api/materials/upload", form);
       }
-      qc.invalidateQueries({ queryKey: ["materials"] });
+      await qc.invalidateQueries({ queryKey: ["materials"] });
+      setUploadSuccess(`已上传 ${files.length} 个文件：${names}`);
     } catch (e) {
       setUploadError(e instanceof ApiError ? e.message : "上传失败，请稍后重试");
     } finally {
@@ -190,7 +194,10 @@ function Step1() {
               </div>
             </div>
             {uploadError && (
-              <div className="text-red-600 text-sm mt-2">{uploadError}</div>
+              <div className="text-red-600 text-sm mt-2 font-bold">⚠ {uploadError}</div>
+            )}
+            {uploadSuccess && (
+              <div className="text-green-600 text-sm mt-2 font-bold">✓ {uploadSuccess}</div>
             )}
             {materialsQ.isLoading ? (
               <div className="flex items-center gap-2 text-ink-mute text-sm py-6">
