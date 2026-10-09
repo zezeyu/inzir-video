@@ -77,20 +77,25 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         animation="wipe_in",
     ),
     "furniture_title": TextTemplate(
-        # 家居大标题：顶部白字黑描边（对照 2026-10-10 视频2反推）
-        # 如 "▶▶ 定制和成品"，无底框，靠描边保证可读性
+        # 家居大标题：顶部（2026-10-10 用户规范 v1）
+        # - 字体：叙黑体 Bold，新闻风格，干净
+        # - 位置：顶部 15-22%，水平居中
+        # - 字号：58（字幕 36 的 1.6 倍）
+        # - 颜色：白色，加粗，黑色柔和阴影（非厚重描边）
+        # - 动画：轻微呼吸（由渲染层实现，此处标记）
+        # - 禁止荧光色
         id="furniture_title",
         name_key="Text Template Furniture Title",
-        font="DouyinSansBold.otf",
+        font="NotoSansCJK-Bold.ttc",
         banner="none",
         bg_start="#00000000",
         bg_end="#00000000",
         text_color="#FFFFFF",
         stroke_color="#000000",
-        stroke_width=2.5,
-        accent="#FFD246",
+        stroke_width=1.0,
+        accent="#FFFFFF",
         decorations=(),
-        animation="none",
+        animation="fade",
     ),
     "cream_sweet": TextTemplate(
         # 奶油甜：生活方式/暖内容
