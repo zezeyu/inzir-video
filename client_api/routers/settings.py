@@ -69,6 +69,14 @@ def _tail(value) -> str:
     return s[-4:] if len(s) >= 4 else ("*" * len(s) if s else "")
 
 
+def _masked(value) -> str:
+    """掩码显示：前 4 + ************ + 后 4，如 sdfs************ee56。"""
+    s = str(value or "").strip()
+    if len(s) <= 8:
+        return "*" * len(s) if s else ""
+    return f"{s[:4]}{'*' * 12}{s[-4:]}"
+
+
 def _llm_view() -> dict:
     provider_id = str(
         config.app.get("llm_provider", DEFAULT_LLM_PROVIDER_ID) or DEFAULT_LLM_PROVIDER_ID
@@ -79,6 +87,8 @@ def _llm_view() -> dict:
     tips_map = _zh_tips()
     for spec in LLM_PROVIDER_REGISTRY:
         tips = str(tips_map.get(f"llm_provider_tips.{spec.provider_id}", "") or "")
+        # 每个服务商的口令状态独立，前端切换服务商时联动显示
+        pkey = str(config.app.get(spec.config_key("api_key"), "") or "")
         providers.append(
             {
                 "id": spec.provider_id,
@@ -92,6 +102,8 @@ def _llm_view() -> dict:
                 "default_base_url": spec.default_base_url,
                 "api_key_url": spec.api_key_url,
                 "tips": tips,
+                "has_api_key": _has(pkey),
+                "api_key_masked": _masked(pkey),
             }
         )
     spec = get_llm_provider(provider_id)
@@ -101,6 +113,7 @@ def _llm_view() -> dict:
         "providers": providers,
         "has_api_key": _has(api_key_val),
         "api_key_tail": _tail(api_key_val),
+        "api_key_masked": _masked(api_key_val),
         "model_name": str(config.app.get(spec.config_key("model_name"), "") or ""),
         "base_url": str(config.app.get(spec.config_key("base_url"), "") or ""),
         "api_key_url": spec.api_key_url,

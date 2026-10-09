@@ -52,6 +52,7 @@ function usePreviewPlayer() {
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [errorId, setErrorId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -76,21 +77,23 @@ function usePreviewPlayer() {
     }
     setLoadingId(id);
     setErrorId(null);
+    setErrorMsg("");
     try {
       const url = await urlFor(id);
       audio.src = url;
       await audio.play();
       setPlayingId(id);
-    } catch {
+    } catch (e) {
       // 试听失败给提示，不再静默（之前用户只听到"没声音"）
       setErrorId(id);
-      window.setTimeout(() => setErrorId((cur) => (cur === id ? null : cur)), 4000);
+      setErrorMsg(e instanceof ApiError ? e.message : "试听失败，检查网络后重试");
+      window.setTimeout(() => setErrorId((cur) => (cur === id ? null : cur)), 5000);
     } finally {
       setLoadingId(null);
     }
   };
 
-  return { playingId, loadingId, errorId, toggle };
+  return { playingId, loadingId, errorId, errorMsg, toggle };
 }
 
 /* ---------------- 我的声音（克隆） ---------------- */
@@ -442,7 +445,7 @@ export function VoicePage() {
     queryFn: () => get<Voice[]>("/api/voices"),
   });
   const voices = q.data ?? [];
-  const { playingId, loadingId, errorId, toggle } = usePreviewPlayer();
+  const { playingId, loadingId, errorId, errorMsg, toggle } = usePreviewPlayer();
 
   const choose = (id: string) => {
     const next = defaultVoice === id ? "" : id;
@@ -553,7 +556,7 @@ export function VoicePage() {
                 </button>
                 {failed && (
                   <span className="absolute -bottom-1 left-5 text-[11px] text-red-500 bg-white px-2 rounded-full shadow">
-                    试听失败，检查网络或稍后重试
+                    {errorMsg || "试听失败，检查网络后重试"}
                   </span>
                 )}
               </div>

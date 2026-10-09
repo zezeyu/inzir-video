@@ -40,6 +40,8 @@ interface LlmProvider {
   default_base_url: string;
   api_key_url: string;
   tips: string;
+  has_api_key: boolean;
+  api_key_masked: string;
 }
 
 interface SettingsData {
@@ -160,6 +162,7 @@ function LlmCard() {
               value={cur}
               onChange={(e) => {
                 setProvider(e.target.value);
+                setApiKey(""); // 切换服务商时清空输入，显示新服务商的口令状态
                 setDirty(true);
               }}
               className="w-full rounded-xl border-[1.5px] border-line bg-white px-3.5 py-2.5 text-sm outline-none focus:border-primary"
@@ -175,21 +178,45 @@ function LlmCard() {
             <div className="col-span-2">
               <FieldLabel>
                 服务口令
-                {llm.has_api_key && !apiKey && (
+                {spec.has_api_key && !apiKey && (
                   <span className="ml-2 text-xs font-normal text-green-600">
-                    已保存{llm.api_key_tail ? `（尾号 ${llm.api_key_tail}）` : ""}，不改请留空
+                    已保存，不改请留空
                   </span>
+                )}
+                {spec.api_key_url && (
+                  <button
+                    type="button"
+                    onClick={() => window.open(spec.api_key_url, "_blank", "noopener")}
+                    className="ml-2 text-xs font-normal text-primary hover:underline"
+                  >
+                    去官网获取口令 ↗
+                  </button>
                 )}
               </FieldLabel>
               <Input
-                type="password"
-                value={apiKey}
+                type="text"
+                value={apiKey || (spec.has_api_key ? spec.api_key_masked : "")}
                 onChange={(e) => {
                   setApiKey(e.target.value);
                   setDirty(true);
                 }}
-                placeholder={llm.has_api_key ? "已保存，留空不修改" : "粘贴服务商给你的口令"}
+                onFocus={(e) => {
+                  // 点进去就清空掩码，方便粘贴新口令
+                  if (!apiKey && spec.has_api_key) {
+                    setApiKey("");
+                  }
+                  e.target.select();
+                }}
+                placeholder={spec.has_api_key ? "" : "粘贴服务商给你的口令"}
+                className="font-mono"
               />
+              <div className="mt-1.5 text-xs text-ink-mute">
+                {apiKey
+                  ? "已输入新口令，点保存生效"
+                  : spec.has_api_key
+                    ? "显示的是掩码，不是真实口令；要换就直接粘贴新的"
+                    : ""}
+              </div>
             </div>
           )}
           {spec?.requires_model_name && (
@@ -258,6 +285,7 @@ function VoiceEngineCard() {
   const [engine, setEngine] = useState("");
   const [dirty, setDirty] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [previewErr, setPreviewErr] = useState("");
   const [cloneKey, setCloneKey] = useState("");
   const [cloneModel, setCloneModel] = useState("");
   const [cloneBaseUrl, setCloneBaseUrl] = useState("");
@@ -289,6 +317,7 @@ function VoiceEngineCard() {
 
   const preview = async () => {
     setPreviewing(true);
+    setPreviewErr("");
     try {
       const r = await post<{ audio_url: string }>("/api/voices/preview-engine", {
         engine: dirty ? engine : ve?.engine,
@@ -297,8 +326,9 @@ function VoiceEngineCard() {
         audioRef.current.src = r.audio_url;
         await audioRef.current.play();
       }
-    } catch {
-      /* 试音失败静默，按钮只是辅助 */
+    } catch (e) {
+      // 试音失败要告诉用户，不再静默
+      setPreviewErr(e instanceof ApiError ? e.message : "试音失败，检查网络后重试");
     } finally {
       setPreviewing(false);
     }
@@ -325,7 +355,15 @@ function VoiceEngineCard() {
             </option>
           ))}
         </select>
-        <div className="hint mt-2">免费档无需任何配置，付费档即将开放。</div>
+        <div className="hint mt-2">
+          免费档（Edge 朗读）无需任何配置，直接可用。
+          {ve.engines.some((e) => !e.enabled) && (
+            <span className="text-ink-mute">
+              {" "}
+              付费档（MiniMax 等）正在对接中，开放后这里可切换，到时需要去官网申请口令。
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-2.5 mt-4">
           <Button onClick={() => saveM.mutate()} disabled={saveM.isPending || !dirty}>
             {saveM.isPending && <Loader2 size={15} className="animate-spin" />}
@@ -336,6 +374,7 @@ function VoiceEngineCard() {
             试音
           </Button>
           <audio ref={audioRef} className="hidden" />
+          {previewErr && <span className="text-sm text-red-500">{previewErr}</span>}
         </div>
 
         {/* 声音克隆服务（附录 B-3：云端链路，起步档 VoxCPM 云 API） */}
@@ -580,7 +619,15 @@ function KeyBackupCard() {
           <Button
             variant="outline"
             disabled={count === 0 || working}
-            onClick={() => downloadFile("/api/settings/key-backup/export", "inzir-keys.json")}
+            onClick={async () => {
+              setMsg("");
+              try {
+                await downloadFile("/api/settings/key-backup/export", "inzir-keys.json");
+                setMsg("备份已导出，请妥善保管");
+              } catch (e) {
+                setMsg(e instanceof ApiError ? e.message : "导出失败，请稍后重试");
+              }
+            }}
           >
             <Download size={15} />
             导出备份
@@ -664,6 +711,7 @@ function CacheCard() {
 /* ---------------- 诊断 ---------------- */
 function DiagnosticsCard() {
   const { data } = useSettings();
+  const [msg, setMsg] = useState("");
   const d = data?.diagnostics;
   if (!d) return null;
   return (
@@ -678,14 +726,23 @@ function DiagnosticsCard() {
             历史任务：<span className="font-bold text-ink">{d.tasks_total}</span> 条
           </div>
         </div>
-        <div className="mt-4">
+        <div className="mt-4 flex items-center gap-2.5">
           <Button
             variant="outline"
-            onClick={() => downloadFile("/api/settings/diagnostics/export", "inzir-diagnostics.log")}
+            onClick={async () => {
+              setMsg("");
+              try {
+                await downloadFile("/api/settings/diagnostics/export", "inzir-diagnostics.log");
+                setMsg("诊断日志已导出");
+              } catch (e) {
+                setMsg(e instanceof ApiError ? e.message : "导出失败，请稍后重试");
+              }
+            }}
           >
             <Download size={15} />
             导出诊断日志
           </Button>
+          {msg && <span className="text-sm text-ink-soft">{msg}</span>}
         </div>
       </CardBody>
     </Card>

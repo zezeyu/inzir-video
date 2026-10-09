@@ -44,18 +44,19 @@ export function voiceNickname(name: string): string {
 }
 
 /**
- * 8 张卡通头像固定对应 8 个常用音色（按归一化技术名匹配）。
+ * 8 张卡通头像固定对应 8 个常用音色（按归一化技术名匹配），男女对应：
+ * 女声（晓晓/晓伊/晓北/晓双）→ avatar-1/3/7/5；男声（云健/云希/云夏/云扬）→ avatar-2/4/6/8。
  * 其余音色返回 null，调用方用话筒图标占位。
  */
 const AVATAR_BY_VOICE: Record<string, string> = {
-  Xiaoxiao: avatar1,
-  Xiaoyi: avatar2,
-  Yunjian: avatar3,
-  Yunxi: avatar4,
-  Yunxia: avatar5,
-  Yunyang: avatar6,
-  Xiaobei: avatar7,
-  Xiaoshuang: avatar8,
+  Xiaoxiao: avatar1, // 女
+  Xiaoyi: avatar3, // 女
+  Xiaobei: avatar7, // 女
+  Xiaoshuang: avatar5, // 女
+  Yunjian: avatar2, // 男
+  Yunxi: avatar4, // 男
+  Yunxia: avatar6, // 男（YunxiaNeural-Male）
+  Yunyang: avatar8, // 男
 };
 
 function baseName(id: string): string {
