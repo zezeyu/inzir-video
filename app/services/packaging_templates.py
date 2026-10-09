@@ -127,6 +127,71 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         bgm_volume=0.16,
         title_style="cream_sweet",
     ),
+    # ===== 2026-10-10 新增热门模板（用户要求多整理几个）=====
+    "price_crash": PackagingTemplate(
+        id="price_crash",
+        name_key="Packaging Price Crash",
+        desc_key="Packaging Price Crash Desc",
+        icon="💥",
+        accent="#E60023",
+        subtitle_template="hot_quote",  # 白字粗黑描边+关键词亮黄，报价味
+        voice_template="energetic_seeding",
+        transition="ZoomIn",
+        clip_duration=2,  # 快节奏，2秒一镜
+        clip_speed=1.1,
+        bgm_type="random",
+        bgm_volume=0.25,
+        title_style="hot_red",  # 爆款红条
+        cover_file="",
+    ),
+    "story_emotional": PackagingTemplate(
+        id="story_emotional",
+        name_key="Packaging Story Emotional",
+        desc_key="Packaging Story Emotional Desc",
+        icon="💧",
+        accent="#6366F1",
+        subtitle_template="emotional",  # 居中字幕，情绪感
+        voice_template="friendly_owner",  # 亲切讲述
+        transition="FadeIn",
+        clip_duration=5,  # 慢节奏，娓娓道来
+        clip_speed=0.95,
+        bgm_type="random",
+        bgm_volume=0.15,
+        title_style="",
+        cover_file="",
+    ),
+    "product_fast": PackagingTemplate(
+        id="product_fast",
+        name_key="Packaging Product Fast",
+        desc_key="Packaging Product Fast Desc",
+        icon="⚡",
+        accent="#F59E0B",
+        subtitle_template="marketing",  # 红描边+弹跳，抓眼球
+        voice_template="energetic_seeding",
+        transition="",
+        clip_duration=2,  # 快剪
+        clip_speed=1.15,
+        bgm_type="random",
+        bgm_volume=0.2,
+        title_style="blue_bubble",
+        cover_file="",
+    ),
+    "tutorial_pro": PackagingTemplate(
+        id="tutorial_pro",
+        name_key="Packaging Tutorial Pro",
+        desc_key="Packaging Tutorial Pro Desc",
+        icon="📚",
+        accent="#0EA5E9",
+        subtitle_template="furniture_bottom",  # 底部干净字幕，不挡操作
+        voice_template="pro_narrator",
+        transition="",
+        clip_duration=4,
+        clip_speed=1.0,
+        bgm_type="none",
+        bgm_volume=0.0,  # 教程不加 BGM，干净
+        title_style="furniture_title",
+        cover_file="",
+    ),
     "variety": PackagingTemplate(
         id="variety",
         name_key="Packaging Variety",
