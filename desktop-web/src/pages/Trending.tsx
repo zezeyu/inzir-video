@@ -21,6 +21,7 @@ interface TrendPost {
   title: string;
   content: string;
   platform: string;
+  account: string;
   hook: string;
   reason: string;
 }
@@ -169,6 +170,11 @@ export function Trending() {
                       {p.platform && (
                         <span className="text-[11px] font-bold text-ink-mute bg-canvas rounded-full px-2.5 py-0.5">
                           {p.platform}
+                        </span>
+                      )}
+                      {p.account && (
+                        <span className="text-[11px] font-bold text-ink-soft bg-canvas rounded-full px-2.5 py-0.5">
+                          @{p.account}
                         </span>
                       )}
                       {p.hook && (

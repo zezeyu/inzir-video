@@ -77,7 +77,7 @@ def build_trending_posts_prompt(
 ## Constrains:
 1. 只输出一个 json 数组，别的什么都不要输出（不要解释、不要 markdown 代码块）。
 2. 每个元素是一个对象，字段固定为：
-   {{"title": "视频标题", "content": "完整口播文案", "platform": "平台名", "hook": "开头钩子类型", "reason": "一句话说明它为什么火"}}
+   {{"title": "视频标题", "content": "完整口播文案", "platform": "平台名", "account": "发布账号昵称", "hook": "开头钩子类型", "reason": "一句话说明它为什么火"}}
 3. content 必须是完整可读的口播文案（不是摘要），每条 60~150 字。
 4. {count} 条覆盖不同的钩子手法和内容角度，不要同质化；title 不重复。
 5. hook 用短语概括开头 3 秒的抓人手法（如：反常识提问、价格冲突、场景代入）。
@@ -133,6 +133,7 @@ def parse_trending_posts(response: str) -> list[dict[str, Any]]:
                 "title": title,
                 "content": content,
                 "platform": _clean_text(raw.get("platform"), 20) or "短视频",
+                "account": _clean_text(raw.get("account"), 30) or "未知账号",
                 "hook": _clean_text(raw.get("hook"), 40),
                 "reason": _clean_text(raw.get("reason"), 60),
                 "source": "ai",
