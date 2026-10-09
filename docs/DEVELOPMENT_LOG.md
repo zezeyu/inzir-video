@@ -59,6 +59,31 @@ Linux 容器环境问题，本次零改动路径）。
 
 ---
 
+## 2026-10-09（第七十七批）：admin 后端切 MySQL
+
+**需求**：产品负责人确认，admin 后端数据库从开发期 SQLite 切到 MySQL
+（`inzir_video` 库，`ADMIN_DATABASE_URL` 已配）。
+
+**过程**：
+1. 服务器装 pymysql；检查 SQLite：只有 seed 的 admin（1 行）+ 7 条登录日志，
+   无测试 BGM，干净切换无需迁移。
+2. MySQL 5.6 不支持 JSON 类型：`admin_api/models.py` 的 `JSONType()` 改为
+   `TypeDecorator`（TEXT + 自动 JSON 序列化），兼容 5.6。
+3. 建表：7 张全齐（含新增的 `bgm_track`）；重新 seed 初始管理员
+   `admin` / `Admin@123456`。
+4. pm2 改用 `ecosystem.config.js`（含 `ADMIN_DATABASE_URL` 与
+   `BGM_STORAGE_DIR`），`pm2 save` 保证重启自启。
+
+**验证**：重启后登录 OK、账号列表 1 个、BGM 列表 0 首；直连 MySQL 确认
+`inzir_video` 库三表行数对得上。
+
+**运维备忘**：以后前端构建部署记得 `chmod -R o+rX`（nginx 403 教训）；
+服务器已禁 SSH 密码登录，只留密钥。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第七十六批）：一键追爆款移植 + 后台管理（账号/BGM）+ 测试服务器部署
 
 **需求**：附录 D 之后的两件新任务。

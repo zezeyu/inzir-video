@@ -9,7 +9,6 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    JSON as _JSON,
     CHAR as Char,
     BigInteger,
     DateTime,
@@ -18,6 +17,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,8 +25,32 @@ from admin_api.db import Base
 
 
 # 中文不转义由 engine 级 json_serializer 保证（见 db.py）
+# MySQL 5.6 不支持 JSON 类型，用 TEXT + 自动序列化兼容。
+import json as _json
+
+from sqlalchemy import Text
+from sqlalchemy.types import TypeDecorator
+
+
+class _JSONText(TypeDecorator):
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        return _json.dumps(value, ensure_ascii=False)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if isinstance(value, (dict, list)):
+            return value
+        return _json.loads(value)
+
+
 def JSONType():
-    return _JSON()
+    return _JSONText()
 
 
 def new_id() -> str:
