@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import re
 import wave
 from pathlib import Path
@@ -12,15 +13,68 @@ from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse, Response
 from loguru import logger
 
+from app.config import config
 from app.services import voice
 from app.utils import utils
 
 from ..errors import BAD_PARAM, NOT_FOUND, BizError, ok
 
-router = APIRouter(prefix="/voices", tags=["voices"])
+router = APIRouter(prefix="/voices", tags=["/voices"])
 
 _PREVIEW_TEXT = "你好，我是引知智影的声音试听。"
 _PREVIEW_VOICE = "zh-CN-XiaoxiaoNeural-Female"  # 试音/引擎测试用默认中文女声
+
+
+def _credential_signature(value: str) -> str:
+    """凭证单向摘要，只用于缓存失效判断，不进日志。"""
+    s = str(value or "").strip()
+    if not s:
+        return ""
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
+
+
+def _provider_signature(tts_server: str) -> dict:
+    """影响试听结果的非敏感 Provider 配置（照抄 webui/Main.py）。
+
+    服务地址/区域/凭证变了，指纹就变，旧缓存自动作废。
+    """
+    if tts_server == "azure-tts-v1":
+        return {
+            "speech_region": config.azure.get("speech_region", ""),
+            "credential": _credential_signature(config.azure.get("speech_key", "")),
+        }
+    if tts_server == "azure-tts-v2":
+        return {
+            "speech_region": config.azure.get("speech_region", ""),
+            "credential": _credential_signature(config.azure.get("speech_key", "")),
+        }
+    return {}
+
+
+def _preview_fingerprint(
+    *,
+    preview_type: str,
+    content: str,
+    tts_server: str,
+    voice_name: str,
+    voice_rate: float,
+    voice_volume: float,
+) -> str:
+    """试听缓存指纹（照抄 webui/Main.py::_voice_preview_fingerprint）。
+
+    内容/通道/音色/语速/音量/Provider 签名任一变化，旧缓存自动失效。
+    """
+    payload = {
+        "preview_type": preview_type,
+        "content": content,
+        "tts_server": tts_server,
+        "voice_name": voice_name,
+        "voice_rate": voice_rate,
+        "voice_volume": voice_volume,
+        "provider_signature": _provider_signature(tts_server),
+    }
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _voice_view(raw: str) -> dict:
@@ -73,30 +127,52 @@ def list_voices() -> dict:
     return ok([_voice_view(r) for r in deduped])
 
 
-def _preview_path(voice_id: str, text: str) -> Path:
-    key = hashlib.sha1(f"{voice_id}\n{text}".encode()).hexdigest()[:16]
-    return Path(utils.storage_dir("previews", create=True)) / f"{key}.mp3"
+def _preview_path(fingerprint: str) -> Path:
+    """指纹即文件名：内容/通道/音色/语速/音量/凭证任一变化，指纹就变，旧缓存自动作废。"""
+    return Path(utils.storage_dir("previews", create=True)) / f"{fingerprint[:16]}.mp3"
 
 
-def _synthesize_preview(voice_id: str, text: str) -> Path:
-    """调引擎 TTS 生成试听音频（3~5 秒短句），命中缓存直接返回。
+def _synthesize_preview(
+    voice_id: str,
+    text: str,
+    *,
+    preview_type: str = "sample",
+    voice_rate: float = 1.0,
+    voice_volume: float = 1.0,
+) -> Path:
+    """调引擎 TTS 生成试听音频，命中指纹缓存直接返回（照抄 webui/Main.py 逻辑）。
 
     与老项目一致：主线程直接调 voice.tts()（内部用 asyncio，
     放子线程里事件循环会错）。与配音流程一致：先 parse_voice_name 去性别后缀。
     """
-    path = _preview_path(voice_id, text)
+    tts_server = str(config.ui.get("tts_server", "azure-tts-v1") or "azure-tts-v1")
+    # 与配音流程一致：voice_id 先 parse_voice_name 去性别后缀
+    #（前端传 zh-CN-XiaoxiaoNeural-Female，tts 要 zh-CN-XiaoxiaoNeural）
+    vid = voice.parse_voice_name(voice_id)
+    fingerprint = _preview_fingerprint(
+        preview_type=preview_type,
+        content=text,
+        tts_server=tts_server,
+        voice_name=vid,
+        voice_rate=voice_rate,
+        voice_volume=voice_volume,
+    )
+    path = _preview_path(fingerprint)
     if path.is_file() and path.stat().st_size > 0:
         return path
     try:
-        # 与配音流程一致：voice_id 先 parse_voice_name 去性别后缀
-        #（前端传 zh-CN-XiaoxiaoNeural-Female，tts 要 zh-CN-XiaoxiaoNeural）
-        vid = voice.parse_voice_name(voice_id)
-        sub_maker = voice.tts(text, vid, 1.0, str(path))
-    except Exception as exc:  # noqa: BLE001 — TTS 异常转人话
+        sub_maker = voice.tts(text, vid, voice_rate, str(path), voice_volume=voice_volume)
+    except Exception as exc:  # noqa: BLE001 — TTS 异常转人话，记栈
         logger.exception(f"client_api voice preview failed: {exc}")
-        raise BizError(50001, "试听失败，换个声音或稍后重试", 500)
-    if sub_maker is None or not path.is_file():
-        raise BizError(50001, "试听失败，换个声音或稍后重试", 500)
+        raise BizError(50001, f"试听失败：{exc}", 500)
+    if sub_maker is None:
+        # 三态之一：引擎返回空（老项目同逻辑）
+        logger.error(f"client_api voice preview no sub_maker: {vid}")
+        raise BizError(50002, "试听失败：引擎没有返回音频", 500)
+    if not path.is_file() or path.stat().st_size == 0:
+        # 三态之一：无音频文件
+        logger.error(f"client_api voice preview no audio file: {path}")
+        raise BizError(50003, "试听失败：没有生成音频文件", 500)
     return path
 
 
@@ -108,18 +184,53 @@ def preview_engine(body: dict) -> dict:
 
 @router.get("/{voice_id}/sample", summary="音色试听：预录样本（秒开）")
 def voice_sample(voice_id: str):
-    """缓存里有即时合成过的样本就直接给音频；没有则 404，前端降级走即时合成。"""
-    path = _preview_path(voice_id, _PREVIEW_TEXT)
+    """指纹缓存里有短句试听就直接给音频；没有则 404，前端降级走即时合成。"""
+    tts_server = str(config.ui.get("tts_server", "azure-tts-v1") or "azure-tts-v1")
+    vid = voice.parse_voice_name(voice_id)
+    fp = _preview_fingerprint(
+        preview_type="sample",
+        content=_PREVIEW_TEXT,
+        tts_server=tts_server,
+        voice_name=vid,
+        voice_rate=1.0,
+        voice_volume=1.0,
+    )
+    path = _preview_path(fp)
     if path.is_file() and path.stat().st_size > 0:
         return FileResponse(path, media_type="audio/mpeg", filename=f"{voice_id}-sample.mp3")
     raise NOT_FOUND("试听样本")
 
 
-@router.post("/{voice_id}/preview", summary="音色试听：即时合成")
+@router.post("/{voice_id}/preview", summary="音色试听：两档（短句/完整）")
 def voice_preview(voice_id: str, body: dict) -> dict:
-    text = str((body or {}).get("text") or _PREVIEW_TEXT).strip()[:80] or _PREVIEW_TEXT
-    path = _synthesize_preview(voice_id, text)
-    return ok({"audio_url": f"/media/previews/{path.name}"})
+    """照抄老项目 _render_voice_preview 两档：
+    - mode=sample：固定短句，不用用户文案（低成本）
+    - mode=full：用户真实文案，带成本提示（前端展示）
+    """
+    body = body or {}
+    mode = str(body.get("mode") or "sample").strip().lower()
+    if mode == "full":
+        # 完整试听：用真实文案，长度限制防刷成本
+        text = str(body.get("text") or "").strip()[:500]
+        if not text:
+            raise BAD_PARAM("完整试听需要提供文案")
+        preview_type = "full"
+        cost_hint = "完整试听按实际文案长度计费"
+    else:
+        # 短句试听：固定本地化短句，不用用户文案
+        text = _PREVIEW_TEXT
+        preview_type = "sample"
+        cost_hint = ""
+    voice_rate = float(body.get("voice_rate") or 1.0)
+    voice_volume = float(body.get("voice_volume") or 1.0)
+    path = _synthesize_preview(
+        voice_id,
+        text,
+        preview_type=preview_type,
+        voice_rate=voice_rate,
+        voice_volume=voice_volume,
+    )
+    return ok({"audio_url": f"/media/previews/{path.name}", "cost_hint": cost_hint})
 
 
 # ---------------- 克隆音色「我的声音」（云端链路，附录 B-3） ----------------

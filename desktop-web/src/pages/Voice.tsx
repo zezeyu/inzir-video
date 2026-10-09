@@ -35,28 +35,28 @@ interface CloneVoice {
 }
 
 const DEFAULT_VOICE_KEY = "inzir.defaultVoice";
-const PREVIEW_TEXT = "你好，我是引知智影的声音试听。";
 
-/** 试听：三层——①本地打包预生成（秒开）②服务端缓存样本 ③即时合成。 */
-async function fetchPreviewUrl(voiceId: string): Promise<string> {
-  // ① 本地打包：scripts/generate_voice_previews.py 生成的 8 音色预置音频
-  // 文件名用归一化技术名（去性别后缀），与后端 parse_voice_name 一致
-  const norm = voiceId.replace(/-Female$/, "").replace(/-Male$/, "");
-  try {
-    const local = await fetch(`voice-previews/${encodeURIComponent(norm)}.mp3`, { method: "HEAD" });
-    if (local.ok) return `voice-previews/${encodeURIComponent(norm)}.mp3`;
-  } catch {
-    /* 本地没有，走服务端 */
+/** 试听：六层——①本地打包预生成 ②服务端指纹缓存 ③短句合成 ④完整合成。 */
+async function fetchPreviewUrl(voiceId: string, mode: "sample" | "full" = "sample", text?: string): Promise<{ url: string; costHint: string }> {
+  // ① 本地打包：scripts/generate_voice_previews.py 生成的 8 音色预置音频（仅短句档）
+  if (mode === "sample") {
+    const norm = voiceId.replace(/-Female$/, "").replace(/-Male$/, "");
+    try {
+      const local = await fetch(`voice-previews/${encodeURIComponent(norm)}.mp3`, { method: "HEAD" });
+      if (local.ok) return { url: `voice-previews/${encodeURIComponent(norm)}.mp3`, costHint: "" };
+    } catch {
+      /* 本地没有，走服务端 */
+    }
+    // ② 服务端指纹缓存样本
+    const sample = await fetch(`${API_BASE}/api/voices/${encodeURIComponent(voiceId)}/sample`);
+    if (sample.ok) return { url: sample.url, costHint: "" };
   }
-  // ② 服务端缓存样本
-  const sample = await fetch(`${API_BASE}/api/voices/${encodeURIComponent(voiceId)}/sample`);
-  if (sample.ok) return sample.url;
-  // ③ 即时合成
-  const data = await post<{ audio_url: string }>(
+  // ③④ 即时合成（短句/完整）
+  const data = await post<{ audio_url: string; cost_hint: string }>(
     `/api/voices/${encodeURIComponent(voiceId)}/preview`,
-    { text: PREVIEW_TEXT },
+    mode === "full" ? { mode: "full", text } : { mode: "sample" },
   );
-  return `${API_BASE}${data.audio_url}`;
+  return { url: `${API_BASE}${data.audio_url}`, costHint: data.cost_hint || "" };
 }
 
 function usePreviewPlayer() {
@@ -79,7 +79,7 @@ function usePreviewPlayer() {
     };
   }, []);
 
-  const toggle = async (id: string, urlFor: (id: string) => Promise<string> | string) => {
+  const toggle = async (id: string, urlFor: (id: string) => Promise<{ url: string; costHint: string } | string>) => {
     const audio = audioRef.current;
     if (!audio) return;
     if (playingId === id) {
@@ -90,7 +90,8 @@ function usePreviewPlayer() {
     setErrorId(null);
     setErrorMsg("");
     try {
-      const url = await urlFor(id);
+      const result = await urlFor(id);
+      const url = typeof result === "string" ? result : result.url;
       audio.src = url;
       await audio.play();
       setPlayingId(id);

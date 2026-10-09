@@ -59,6 +59,29 @@ Linux 容器环境问题，本次零改动路径）。
 
 ---
 
+## 2026-10-09（第八十一批）：试听照抄老项目（指纹缓存+两档+三态）
+
+**用户要求**：老项目 `webui/Main.py::_render_voice_preview` 全文照抄。
+
+**实现**（`client_api/routers/voice.py`）：
+①两档：`POST /{voice_id}/preview` 支持 `mode=sample`（固定短句，不用用户文案）
+   与 `mode=full`（真实文案 500 字截断，返回 cost_hint"按实际文案长度计费"）；
+②指纹缓存：SHA256（内容+通道+音色+语速+音量+Provider签名），服务地址/区域/
+   凭证变了自动作废旧缓存——之前只有 voice_id+text 简易哈希，已替换；
+   新增 `_credential_signature`（凭证单向摘要，不进日志）与
+   `_provider_signature`（Azure 取 speech_region+speech_key 摘要）；
+③同一通道：试听与配音都调 `voice.tts()`，`tts_server` 配置自动一致；
+④三态：异常→logger.exception 记栈+50001 带原因；sub_maker 为空→50002；
+   无音频文件→50003；
+⑤8 音色预生成打包保留为第六层（本地秒开+离线），不替代上面。
+
+**前端**（`Voice.tsx`）：`fetchPreviewUrl` 六层——本地打包＞服务端指纹缓存＞
+即时合成；`toggle` 兼容新返回格式。
+
+**验证**：voice 75 passed；desktop-web build 通过。
+
+---
+
 ## 2026-10-09（第八十批）：试听改回主线程直调（daemon 线程是坑）
 
 **用户**：老项目试听完全正常且很快，新接口不行。
