@@ -121,7 +121,8 @@ def _llm_view() -> dict:
 
 
 _TTS_ENGINE_OPTIONS = (
-    ("azure-tts-v1", "Edge 朗读（免费）", True),
+    ("azure-tts-v1", "Edge 朗读（免费，依赖网络）", True),
+    ("mimo-tts", "MiMo 配音", True),
     ("azure-tts-v2", "Azure 配音", False),
     ("siliconflow", "SiliconFlow 配音", False),
     ("minimax-tts", "MiniMax 配音", False),

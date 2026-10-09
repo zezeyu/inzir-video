@@ -469,8 +469,11 @@ async def test_voice_preview_and_clone_list(app_client, tmp_path, monkeypatch):
     # clone_voices 直接 from-import 了 storage_dir，要 patch 它自己的绑定
     monkeypatch.setattr(clone_voices, "storage_dir", fake_storage)
     async with app_client as client:
-        # 无缓存样本 → 404，前端降级走即时合成
+        # 出厂样本：有 → 200（resource/voice_samples 本地秒开）；
+        # 无 → 404，前端降级走即时合成
         r = await client.get("/api/voices/zh-CN-XiaoxiaoNeural-Female/sample")
+        assert r.status_code == 200
+        r = await client.get("/api/voices/ja-JP-NanamiNeural-Female/sample")
         assert r.status_code == 404
 
         # 克隆列表（空）+ VoxCPM 配置状态
