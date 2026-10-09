@@ -16,19 +16,14 @@ if command -v lsof >/dev/null 2>&1 && lsof -i :8765 >/dev/null 2>&1; then
 fi
 
 echo "== 2/5 拉代码 =="
-git fetch origin || true
-LOCAL=$(git rev-parse HEAD 2>/dev/null || echo "unknown")
-REMOTE=$(git rev-parse origin/main 2>/dev/null || echo "unknown")
-if [ "$LOCAL" = "$REMOTE" ]; then
-  echo "已是最新 ($LOCAL)"
-elif [ "$REMOTE" = "unknown" ]; then
-  echo "远端版本获取失败，直接 pull"
-  git pull --ff-only || true
-else
-  echo "本地 $LOCAL → 远端 $REMOTE，正在更新…"
-  git pull --ff-only
-  echo "更新后：$(git rev-parse --short HEAD) $(git log --oneline -1 | head -c 60)"
+SCRIPT_HASH_BEFORE=$(md5sum "$0" | cut -d' ' -f1)
+git pull --ff-only || true
+SCRIPT_HASH_AFTER=$(md5sum "$0" | cut -d' ' -f1)
+if [ "$SCRIPT_HASH_BEFORE" != "$SCRIPT_HASH_AFTER" ]; then
+  echo "脚本已更新，重载新版继续…"
+  exec bash "$0"
 fi
+echo "代码已是最新"
 
 echo "== 3/5 构建前端 =="
 (cd desktop-web && npm run build)
