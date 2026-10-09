@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from loguru import logger
+
+# client_api 文件日志：storage/logs/client_api.log（Electron 不存 stderr，排障用）
+try:
+    _log_dir = Path(__file__).resolve().parent.parent / "storage" / "logs"
+    _log_dir.mkdir(parents=True, exist_ok=True)
+    logger.add(
+        str(_log_dir / "client_api.log"),
+        rotation="5 MB",
+        retention=3,
+        encoding="utf-8",
+        format="{time:YYYY-MM-DD HH:mm:ss} | {level} | {message}",
+    )
+except Exception:
+    pass
 
 from . import config as api_config
 from .errors import BizError, envelope

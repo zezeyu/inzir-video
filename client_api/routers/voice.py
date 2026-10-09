@@ -210,9 +210,10 @@ def _synthesize_preview(
         logger.exception(f"client_api voice preview failed: {payload}")
         raise BizError(50001, f"试听失败：{payload}", 500)
     if not payload:
-        # 三态之一：引擎返回空（老项目同逻辑）
-        logger.error(f"client_api voice preview no sub_maker: {vid}")
-        raise BizError(50002, "试听失败：引擎没有返回音频", 500)
+        # 三态之一：引擎返回空（老项目同逻辑）。
+        # 实证根因多为本机到 TTS 端点网络不通（重试 3 次均失败），给网络指向。
+        logger.error(f"client_api voice preview no sub_maker: {vid} (likely network)")
+        raise BizError(50002, "试听失败：引擎没有返回音频（可能是网络不通，检查后重试）", 500)
     if not path.is_file() or path.stat().st_size == 0:
         # 三态之一：无音频文件
         logger.error(f"client_api voice preview no audio file: {path}")
