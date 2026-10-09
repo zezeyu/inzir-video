@@ -78,16 +78,13 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
     ),
     "furniture_title": TextTemplate(
         # 家居大标题：顶部（2026-10-10 用户规范 v1）
-        # - 字体：叙黑体 Bold，新闻风格，干净
-        # - 位置：顶部 15-22%，水平居中
-        # - 字号：58（字幕 36 的 1.6 倍）
-        # - 颜色：白色，加粗，黑色柔和阴影（非厚重描边）
-        # - 动画：轻微呼吸（由渲染层实现，此处标记）
-        # - 禁止荧光色
+        # - banner="plain" 走 _plain_title_overlay_clip 独立渲染：
+        #   顶部 15-22%，白字加粗+75%黑柔和阴影，字号=字幕1.6倍，轻微呼吸/淡入
+        # - 字体：叙黑体 Bold
         id="furniture_title",
         name_key="Text Template Furniture Title",
         font="NotoSansCJK-Bold.ttc",
-        banner="none",
+        banner="plain",
         bg_start="#00000000",
         bg_end="#00000000",
         text_color="#FFFFFF",

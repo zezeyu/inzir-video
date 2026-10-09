@@ -172,7 +172,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         params={
             "subtitle_enabled": True,
             "font_name": "NotoSansCJK-Regular.ttc",
-            "subtitle_position": "bottom",
+            "subtitle_position": "safe_bottom",
             "subtitle_display_mode": "sentence",
             "subtitle_animation": "fade",
             "text_fore_color": "#FFFFFF",
