@@ -59,6 +59,22 @@ Linux 容器环境问题，本次零改动路径）。
 
 ---
 
+## 2026-10-09（第八十二批）：试听收尾三件（Hermes 实证根因后）
+
+**根因实证**：本机到 Edge 端点网络超时 + 引擎无限重试
+（`edge_tts stream timed out after 30s, try 1/2…`），不是路由 bug。
+
+① **/sample 回落双试**：`resource/voice_samples/` 先剥 `-Female/-Male/-V2`
+后缀试，再用完整名试，命中即 FileResponse；
+② **25 秒硬上限**：引擎 3×30 秒重试太久，不碰冻结区，用子进程隔离跑 TTS，
+25 秒不到就 terminate，保证必给答复（含失败文案），禁无限转圈；
+③ **V2 无样本提示**：音色列表加 `has_sample` 字段，前端对无样本音色显示
+"需联网生成，首次较慢"（中文 V2 仅 1 个：XiaoxiaoMultilingualNeural-V2）。
+
+**验证**：py_compile 通过；desktop-web build 通过。
+
+---
+
 ## 2026-10-09（第八十一批）：试听照抄老项目（指纹缓存+两档+三态）
 
 **用户要求**：老项目 `webui/Main.py::_render_voice_preview` 全文照抄。

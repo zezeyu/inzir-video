@@ -77,6 +77,16 @@ def _preview_fingerprint(
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _has_factory_sample(raw: str) -> bool:
+    """是否有出厂预生成样本（双试：剥后缀名 + 完整名）。"""
+    factory_dir = Path(utils.root_dir()) / "resource" / "voice_samples"
+    for name in (voice.parse_voice_name(raw), raw):
+        p = factory_dir / f"{name}.mp3"
+        if p.is_file() and p.stat().st_size > 0:
+            return True
+    return False
+
+
 def _voice_view(raw: str) -> dict:
     gender = ""
     if raw.endswith("-Female"):
@@ -90,7 +100,7 @@ def _voice_view(raw: str) -> dict:
     note = "中文" if locale.startswith("zh") else locale
     if gender:
         note = f"{note}{gender}" if note else gender
-    return {"id": raw, "name": name or short, "note": note, "is_v2": "V2" in raw}
+    return {"id": raw, "name": name or short, "note": note, "is_v2": "V2" in raw, "has_sample": _has_factory_sample(raw)}
 
 
 def _nickname_key(raw: str) -> str:
@@ -132,6 +142,17 @@ def _preview_path(fingerprint: str) -> Path:
     return Path(utils.storage_dir("previews", create=True)) / f"{fingerprint[:16]}.mp3"
 
 
+def _tts_worker(queue, text: str, voice_name: str, voice_rate: float, voice_file: str, voice_volume: float):
+    """子进程跑 TTS（multiprocessing 要求顶层函数）。"""
+    try:
+        from app.services import voice as _voice
+
+        sub_maker = _voice.tts(text, voice_name, voice_rate, voice_file, voice_volume=voice_volume)
+        queue.put(("ok", sub_maker is not None))
+    except Exception as exc:  # noqa: BLE001
+        queue.put(("err", str(exc)))
+
+
 def _synthesize_preview(
     voice_id: str,
     text: str,
@@ -142,9 +163,12 @@ def _synthesize_preview(
 ) -> Path:
     """调引擎 TTS 生成试听音频，命中指纹缓存直接返回（照抄 webui/Main.py 逻辑）。
 
-    与老项目一致：主线程直接调 voice.tts()（内部用 asyncio，
-    放子线程里事件循环会错）。与配音流程一致：先 parse_voice_name 去性别后缀。
+    硬上限 25 秒：引擎内部 3 次重试 × 30 秒超时太久，用子进程隔离跑，
+    25 秒不到就 kill，保证必给答复（不碰引擎冻结区）。
+    与配音流程一致：先 parse_voice_name 去性别后缀。
     """
+    import multiprocessing
+
     tts_server = str(config.ui.get("tts_server", "azure-tts-v1") or "azure-tts-v1")
     # 与配音流程一致：voice_id 先 parse_voice_name 去性别后缀
     #（前端传 zh-CN-XiaoxiaoNeural-Female，tts 要 zh-CN-XiaoxiaoNeural）
@@ -160,12 +184,31 @@ def _synthesize_preview(
     path = _preview_path(fingerprint)
     if path.is_file() and path.stat().st_size > 0:
         return path
+
+    # 子进程跑 TTS，25 秒硬上限（asyncio 在子进程里正常，线程里不行）
+    ctx = multiprocessing.get_context("fork")
+    queue = ctx.Queue()
+    proc = ctx.Process(
+        target=_tts_worker,
+        args=(queue, text, vid, voice_rate, str(path), voice_volume),
+        daemon=True,
+    )
+    proc.start()
+    proc.join(timeout=25)
+    if proc.is_alive():
+        proc.terminate()
+        proc.join(timeout=3)
+        logger.warning(f"client_api voice preview timeout(25s): {vid}")
+        raise BizError(50001, "试听超时（25秒），检查网络后重试", 500)
     try:
-        sub_maker = voice.tts(text, vid, voice_rate, str(path), voice_volume=voice_volume)
-    except Exception as exc:  # noqa: BLE001 — TTS 异常转人话，记栈
-        logger.exception(f"client_api voice preview failed: {exc}")
-        raise BizError(50001, f"试听失败：{exc}", 500)
-    if sub_maker is None:
+        kind, payload = queue.get_nowait()
+    except Exception:  # noqa: BLE001 — 队列空，子进程异常退出
+        logger.error(f"client_api voice preview worker crashed: {vid}")
+        raise BizError(50001, "试听失败：合成进程异常退出", 500)
+    if kind == "err":
+        logger.exception(f"client_api voice preview failed: {payload}")
+        raise BizError(50001, f"试听失败：{payload}", 500)
+    if not payload:
         # 三态之一：引擎返回空（老项目同逻辑）
         logger.error(f"client_api voice preview no sub_maker: {vid}")
         raise BizError(50002, "试听失败：引擎没有返回音频", 500)
@@ -185,11 +228,17 @@ def preview_engine(body: dict) -> dict:
 @router.get("/{voice_id}/sample", summary="音色试听：预录样本（秒开）")
 def voice_sample(voice_id: str):
     """出厂预生成 > 指纹缓存：先找 resource/voice_samples/ 出厂样本，
-    没有再找指纹缓存；都没有则 404，前端降级走即时合成。"""
-    # ① 出厂层：resource/voice_samples/{voice_id}.mp3（带性别后缀的完整技术名）
-    factory = Path(utils.root_dir()) / "resource" / "voice_samples" / f"{voice_id}.mp3"
-    if factory.is_file() and factory.stat().st_size > 0:
-        return FileResponse(factory, media_type="audio/mpeg", filename=f"{voice_id}-sample.mp3")
+    没有再找指纹缓存；都没有则 404，前端降级走即时合成。
+
+    出厂文件名双试：先剥 -Female/-Male/-V2 后缀试，再用完整名试。
+    """
+    factory_dir = Path(utils.root_dir()) / "resource" / "voice_samples"
+    # 先剥后缀试（如 zh-CN-XiaoxiaoNeural），再用完整名试（如 zh-CN-XiaoxiaoNeural-Female）
+    candidates = [voice.parse_voice_name(voice_id), voice_id]
+    for name in candidates:
+        factory = factory_dir / f"{name}.mp3"
+        if factory.is_file() and factory.stat().st_size > 0:
+            return FileResponse(factory, media_type="audio/mpeg", filename=f"{voice_id}-sample.mp3")
     # ② 指纹缓存层
     tts_server = str(config.ui.get("tts_server", "azure-tts-v1") or "azure-tts-v1")
     vid = voice.parse_voice_name(voice_id)

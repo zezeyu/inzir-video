@@ -26,6 +26,7 @@ interface Voice {
   name: string;
   note: string;
   is_v2: boolean;
+  has_sample: boolean;
 }
 
 interface CloneVoice {
@@ -534,6 +535,9 @@ export function VoicePage() {
                     </div>
                     <div className="text-ink-mute text-[13px] mt-1 truncate">
                       {v.note}
+                      {!v.has_sample && (
+                        <span className="ml-1.5 text-amber-600">· 需联网生成，首次较慢</span>
+                      )}
                     </div>
                   </div>
                   {sel && (
