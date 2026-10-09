@@ -16,7 +16,16 @@ if command -v lsof >/dev/null 2>&1 && lsof -i :8765 >/dev/null 2>&1; then
 fi
 
 echo "== 2/5 拉代码 =="
-git pull --ff-only
+git fetch origin
+LOCAL=$(git rev-parse HEAD)
+REMOTE=$(git rev-parse origin/main)
+if [ "$LOCAL" = "$REMOTE" ]; then
+  echo "已是最新 ($LOCAL)"
+else
+  echo "本地 $LOCAL → 远端 $REMOTE，正在更新…"
+  git pull --ff-only
+  echo "更新后：$(git rev-parse --short HEAD) $(git log --oneline -1 | head -c 60)"
+fi
 
 echo "== 3/5 构建前端 =="
 (cd desktop-web && npm run build)

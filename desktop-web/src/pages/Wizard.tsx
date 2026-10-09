@@ -85,15 +85,20 @@ function Step1() {
     setUploading(true);
     setUploadError("");
     setUploadSuccess("");
-    const names = Array.from(files).map((f) => f.name).join("、");
     try {
+      const newIds: string[] = [];
       for (const f of Array.from(files)) {
         const form = new FormData();
         form.append("file", f);
-        await postForm("/api/materials/upload", form);
+        const data = await postForm<{ id: string }>("/api/materials/upload", form);
+        if (data?.id) newIds.push(data.id);
       }
       await qc.invalidateQueries({ queryKey: ["materials"] });
-      setUploadSuccess(`已上传 ${files.length} 个文件：${names}`);
+      // 自动选中刚上传的，新素材直接进片，不用再手动点
+      if (newIds.length > 0) {
+        wiz.set({ materialIds: [...wiz.materialIds, ...newIds] });
+      }
+      setUploadSuccess(`已上传 ${files.length} 个文件，已自动选中`);
     } catch (e) {
       setUploadError(e instanceof ApiError ? e.message : "上传失败，请稍后重试");
     } finally {
