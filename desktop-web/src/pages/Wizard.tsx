@@ -58,6 +58,10 @@ interface Voice {
 function Step1() {
   const wiz = useWizard();
   const [modalOpen, setModalOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const qc = useQueryClient();
   const sourcesQ = useQuery({
     queryKey: ["video-sources"],
     queryFn: () => get<VideoSource[]>("/api/options/video-sources"),
@@ -74,6 +78,25 @@ function Step1() {
   const selectedOnes = wiz.materialIds
     .map((id) => allMaterials.find((m) => m.id === id))
     .filter((m): m is Material => Boolean(m));
+
+  const upload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    setUploadError("");
+    try {
+      for (const f of Array.from(files)) {
+        const form = new FormData();
+        form.append("file", f);
+        await postForm("/api/materials/upload", form);
+      }
+      qc.invalidateQueries({ queryKey: ["materials"] });
+    } catch (e) {
+      setUploadError(e instanceof ApiError ? e.message : "上传失败，请稍后重试");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
 
   return (
     <Card>
@@ -147,12 +170,28 @@ function Step1() {
                   <ImagePlus size={15} />
                   添加素材
                 </Button>
-                <Button size="sm" variant="outline">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="video/*,image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => upload(e.target.files)}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploading}
+                >
                   <Upload size={15} />
-                  从电脑上传
+                  {uploading ? "上传中…" : "从电脑上传"}
                 </Button>
               </div>
             </div>
+            {uploadError && (
+              <div className="text-red-600 text-sm mt-2">{uploadError}</div>
+            )}
             {materialsQ.isLoading ? (
               <div className="flex items-center gap-2 text-ink-mute text-sm py-6">
                 <Loader2 className="animate-spin" size={16} />
