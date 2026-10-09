@@ -264,6 +264,31 @@ function LlmCard() {
             {testing ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
             测试连接
           </Button>
+          {/* Mimo 全家桶一键配置 */}
+          {spec?.id === "mimo" && (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                if (!apiKey && !spec.has_api_key) {
+                  alert("请先填写 MiMo 服务口令");
+                  return;
+                }
+                if (!confirm("用当前口令一键配置 MiMo 全家桶（AI 写文案 + 配音 + 声音克隆）？")) return;
+                try {
+                  await put("/api/settings/suite", {
+                    provider: "mimo",
+                    api_key: apiKey || undefined,
+                  });
+                  qc.invalidateQueries({ queryKey: ["settings"] });
+                  alert("已一键配置：AI 服务、配音引擎、声音克隆都切到小米 MiMo");
+                } catch (e: any) {
+                  alert(e?.message || "配置失败");
+                }
+              }}
+            >
+              一键配全家桶
+            </Button>
+          )}
           {testMsg && (
             <span
               className={`text-sm flex items-center gap-1.5 ${

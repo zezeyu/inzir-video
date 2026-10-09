@@ -290,6 +290,33 @@ def put_llm(body: dict) -> dict:
     return ok(_llm_view())
 
 
+@router.put("/suite", summary="一键全配置：全家桶 AI（LLM+TTS+克隆）")
+def put_suite(body: dict) -> dict:
+    """全家桶一键配置：如小米 MiMo，一个 key 配好 LLM、配音、克隆。
+
+    body: {provider: "mimo", api_key: "sk-..."}
+    """
+    provider = str(body.get("provider", "") or "").lower()
+    api_key = str(body.get("api_key", "") or "").strip()
+    if not api_key:
+        raise BAD_PARAM("请先填写服务口令")
+    # 目前只支持 mimo 全家桶
+    if provider != "mimo":
+        raise BAD_PARAM("暂只支持小米 MiMo 全家桶一键配置")
+    # 1. LLM
+    config.app["llm_provider"] = "mimo"
+    config.app["mimo_api_key"] = api_key
+    # 2. TTS
+    config.ui["tts_server"] = "mimo-tts"
+    # 3. 克隆
+    config.app["clone_provider"] = "mimo"
+    config.save_config()
+    return ok({
+        "llm": _llm_view(),
+        "voice_engine": _voice_engine_view(),
+    })
+
+
 @router.put("/voice_engine", summary="保存声音引擎配置")
 def put_voice_engine(body: dict) -> dict:
     engine_id = str(body.get("engine", "") or "")
