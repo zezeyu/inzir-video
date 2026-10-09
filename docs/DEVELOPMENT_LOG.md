@@ -59,6 +59,32 @@ Linux 容器环境问题，本次零改动路径）。
 
 ---
 
+## 2026-10-09（第七十五批）：音色页三修——试听失败提示/去重/头像映射
+
+**问题来源**：用户 Mac 真机验收截图反馈——①试听没声音 ②卡通头像重复
+③名字重复（晓晓出现两次）。
+
+**根因**：
+1. 试听失败前端 catch 为空（静默），用户只听到"没声音"，不知道失败了。
+2. `zh-CN-XiaoxiaoNeural` 与 `zh-CN-XiaoxiaoMultilingualNeural-V2` 归一化后
+   都是"晓晓"，后端未去重。
+3. `voiceAvatar` 用 id 哈希 mod 8，331 个音色必撞车。
+
+**修改**：
+1. `Voice.tsx`：`usePreviewPlayer` 加 `errorId`，试听失败显示
+   「试听失败，检查网络或稍后重试」（4 秒后消失），不再静默。
+2. `client_api/routers/voice.py`：`list_voices` 按归一化昵称去重
+   （`_nickname_key`，带 locale 避免误杀 iu-Cans/Latn），331→318。
+3. `voiceMeta.ts`：8 张卡通头像固定对应 8 个常用音色
+   （晓晓/晓伊/云健/云希/云夏/云扬/晓北/晓双），其余返回 null，
+   `Voice.tsx`/`Wizard.tsx` 用话筒图标占位。
+
+**验证**：15 passed；`ruff` 通过；前端构建通过。
+
+**文档同步**：本条目。
+
+---
+
 ## 2026-10-09（第七十四批）：附录 D 冲刺——D-1/D-3/D-4/D-5
 
 **需求依据**：docs/REFACTOR_ELECTRON_REACT.md 附录 D「今晚冲刺清单」
