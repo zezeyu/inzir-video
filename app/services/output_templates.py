@@ -171,7 +171,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         name_key="Subtitle Template Furniture Bottom",
         params={
             "subtitle_enabled": True,
-            "font_name": "NotoSansCJK-Regular.ttc",
+            "font_name": "SourceHanSansCN-Medium.otf",
             "subtitle_position": "safe_bottom",
             "subtitle_display_mode": "sentence",
             "subtitle_animation": "fade",
