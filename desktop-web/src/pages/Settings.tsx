@@ -58,6 +58,7 @@ interface SettingsData {
   voice_engine: {
     engine: string;
     engines: Array<{ id: string; label: string; free: boolean; enabled: boolean; ready: boolean }>;
+    api_key_masked: string;
     clone: {
       provider: string;
       providers: Array<{ id: string; label: string; enabled: boolean }>;
@@ -378,7 +379,14 @@ function VoiceEngineCard() {
           if (!sel || sel.free) return null;
           return (
             <div className="mt-3">
-              <FieldLabel>服务口令（{sel.label}）</FieldLabel>
+              <FieldLabel>
+                服务口令（{sel.label}）
+                {sel.ready && !apiKey && ve.api_key_masked && (
+                  <span className="ml-2 text-xs font-normal text-green-600">
+                    已填 {ve.api_key_masked}
+                  </span>
+                )}
+              </FieldLabel>
               <input
                 type="password"
                 value={apiKey}
@@ -386,7 +394,7 @@ function VoiceEngineCard() {
                   setApiKey(e.target.value);
                   setDirty(true);
                 }}
-                placeholder={sel.ready ? "已配置，留空不改" : "去官网申请，粘贴到这里"}
+                placeholder={sel.ready ? (ve.api_key_masked || "已配置，留空不改") : "去官网申请，粘贴到这里"}
                 className="w-full rounded-xl border-[1.5px] border-line bg-white px-3.5 py-2.5 text-sm outline-none focus:border-primary"
               />
               <div className="hint mt-1">

@@ -146,6 +146,7 @@ def _voice_engine_view() -> dict:
     return {
         "engine": current,
         "engines": engines,
+        "api_key_masked": _get_tts_api_key_masked(current),
         # 声音克隆（附录 B-3）：云端链路，起步档 VoxCPM 云 API，
         # 备份档 Fish Audio / MiniMax 预留
         "clone": {
@@ -321,6 +322,26 @@ def _save_tts_api_key(engine_id: str, api_key: str) -> None:
     elif engine_id == "fish_audio":
         config.fish_audio["api_key"] = api_key
     # chatterbox/kokoro 用 base_url 不用 key；azure-v1 免费不用 key
+
+
+def _get_tts_api_key_masked(engine_id: str) -> str:
+    """按引擎 id 取口令掩码（sk-******3ee3 格式）。"""
+    key = ""
+    if engine_id == "mimo-tts":
+        key = str(config.app.get("mimo_api_key", "") or "")
+    elif engine_id == "siliconflow":
+        key = str(config.siliconflow.get("api_key", "") or "")
+    elif engine_id == "azure-tts-v2":
+        key = str(config.azure.get("speech_key", "") or "")
+    elif engine_id == "gemini-tts":
+        key = str(config.app.get("gemini_api_key", "") or "")
+    elif engine_id == "minimax-tts":
+        key = str(config.minimax_tts.get("api_key", "") or "")
+    elif engine_id == "elevenlabs":
+        key = str(config.elevenlabs.get("api_key", "") or "")
+    elif engine_id == "fish_audio":
+        key = str(config.fish_audio.get("api_key", "") or "")
+    return _masked(key)
 
 
 @router.put("/clone", summary="保存声音克隆服务配置")
