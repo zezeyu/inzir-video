@@ -100,7 +100,17 @@ def _voice_view(raw: str) -> dict:
     note = "中文" if locale.startswith("zh") else locale
     if gender:
         note = f"{note}{gender}" if note else gender
-    return {"id": raw, "name": name or short, "note": note, "is_v2": "V2" in raw, "has_sample": _has_factory_sample(raw)}
+    return {
+        "id": raw,
+        "name": name or short,
+        "note": note,
+        "is_v2": "V2" in raw,
+        "has_sample": _has_factory_sample(raw),
+        # V2 无样本又无 Azure 口令：前端提示去配置，不让用户空等网络超时
+        "needs_azure_key": bool(voice.is_azure_v2_voice(short))
+        and not _has_factory_sample(raw)
+        and not voice.is_tts_server_ready("azure-tts-v2"),
+    }
 
 
 def _nickname_key(raw: str) -> str:
@@ -184,6 +194,13 @@ def _synthesize_preview(
     path = _preview_path(fingerprint)
     if path.is_file() and path.stat().st_size > 0:
         return path
+
+    # V2 音色走 azure_tts_v2（按音色名路由，与 tts_server 设置无关），需 Azure 口令
+    # 日志实证：未配口令时引擎直接 "Azure speech key or region is not set" 返回 None
+    if voice.is_azure_v2_voice(vid):
+        if not voice.is_tts_server_ready("azure-tts-v2"):
+            logger.warning(f"client_api voice preview v2 no azure creds: {vid}")
+            raise BizError(50001, "该音色需要 Azure 口令，请在设置页配置后重试", 400)
 
     # 子进程跑 TTS，25 秒硬上限（spawn 模式：fork+asyncio 在 macOS 上会崩）
     # 注意：spawn 需要重新 import，worker 函数必须在模块顶层
