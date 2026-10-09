@@ -218,30 +218,30 @@ LLM_PROVIDER_REGISTRY = (
         international_service_endpoint_id="global",
     ),
     # 主流模型原厂与云厂商
-    LLMProviderSpec(
-        "openai",
-        "OpenAI",
-        api_key_url="https://platform.openai.com/api-keys",
-        default_model="gpt-5.5",
-        default_base_url="https://api.openai.com/v1",
-    ),
-    LLMProviderSpec(
-        "anthropic",
-        "Anthropic Claude",
-        api_key_url="https://platform.claude.com/settings/keys",
-        default_model="claude-sonnet-5",
-        default_base_url="https://api.anthropic.com/v1/",
-    ),
-    LLMProviderSpec(
-        "gemini",
-        "Google Gemini",
-        adapter="gemini",
-        api_key_url="https://aistudio.google.com/app/apikey",
-        default_model="gemini-3.1-pro-preview",
-        requires_base_url=False,
-        show_base_url=False,
-        deprecated_models=("gemini-pro", "gemini-1.0-pro"),
-    ),
+    # LLMProviderSpec(  # 国外服务，暂注释（2026-10-10）
+    #     "openai",
+    #     "OpenAI",
+    #     api_key_url="https://platform.openai.com/api-keys",
+    #     default_model="gpt-5.5",
+    #     default_base_url="https://api.openai.com/v1",
+    # ),
+    # LLMProviderSpec(  # 国外服务，暂注释（2026-10-10）
+    #     "anthropic",
+    #     "Anthropic Claude",
+    #     api_key_url="https://platform.claude.com/settings/keys",
+    #     default_model="claude-sonnet-5",
+    #     default_base_url="https://api.anthropic.com/v1/",
+    # ),
+    # LLMProviderSpec(  # 国外服务，暂注释（2026-10-10）
+    #     "gemini",
+    #     "Google Gemini",
+    #     adapter="gemini",
+    #     api_key_url="https://aistudio.google.com/app/apikey",
+    #     default_model="gemini-3.1-pro-preview",
+    #     requires_base_url=False,
+    #     show_base_url=False,
+    #     deprecated_models=("gemini-pro", "gemini-1.0-pro"),
+    # ),
     LLMProviderSpec(
         "deepseek",
         "DeepSeek",
@@ -258,16 +258,16 @@ LLM_PROVIDER_REGISTRY = (
         requires_base_url=False,
         show_base_url=False,
     ),
-    LLMProviderSpec(
-        "azure",
-        "Microsoft Azure OpenAI",
-        adapter="azure",
-        api_key_url=(
-            "https://portal.azure.com/#view/"
-            "Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI"
-        ),
-        default_model="gpt-35-turbo",
-    ),
+    # LLMProviderSpec(  # 国外服务，暂注释（2026-10-10）
+    #     "azure",
+    #     "Microsoft Azure OpenAI",
+    #     adapter="azure",
+    #     api_key_url=(
+    #         "https://portal.azure.com/#view/"
+    #         "Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI"
+    #     ),
+    #     default_model="gpt-35-turbo",
+    # ),
     LLMProviderSpec(
         "volcengine",
         "ByteDance VolcEngine Ark",
@@ -277,13 +277,13 @@ LLM_PROVIDER_REGISTRY = (
         default_model="doubao-seed-2-1-turbo-260628",
         default_base_url="https://ark.cn-beijing.volces.com/api/v3",
     ),
-    LLMProviderSpec(
-        "grok",
-        "xAI Grok",
-        api_key_url="https://console.x.ai/",
-        default_model="grok-4.3",
-        default_base_url="https://api.x.ai/v1",
-    ),
+    # LLMProviderSpec(  # 国外服务，暂注释（2026-10-10）
+    #     "grok",
+    #     "xAI Grok",
+    #     api_key_url="https://console.x.ai/",
+    #     default_model="grok-4.3",
+    #     default_base_url="https://api.x.ai/v1",
+    # ),
     LLMProviderSpec(
         "minimax",
         "MiniMax",
@@ -311,31 +311,33 @@ LLM_PROVIDER_REGISTRY = (
     # APIMart 同时提供 `/api/v1` 业务接口和 `/v1` OpenAI 兼容接口。
     # 当前 LLM 服务层依赖 OpenAI SDK 直接读取 choices，因此必须使用不带
     # code/data 外层包装的 `/v1` 入口，不能照搬异步业务接口的地址。
-    LLMProviderSpec(
-        "apimart",
-        "APIMart",
-        api_key_url="https://apimart.ai/",
-        default_model="gpt-5.6-terra",
-        default_base_url="https://api.apimart.ai/v1",
-    ),
-    LLMProviderSpec(
-        "cloudflare",
-        "Cloudflare AI Gateway",
-        adapter="cloudflare_ai_gateway",
-        api_key_url="https://dash.cloudflare.com/",
-        default_model="openai/gpt-4.1-mini",
-        requires_base_url=False,
-        show_base_url=False,
-        deprecated_models=("@cf/meta/llama-3.1-8b-instruct",),
-        extra_fields=(
-            LLMProviderField("account_id", "Account ID", required=True),
-            LLMProviderField(
-                "gateway_id",
-                "Gateway ID",
-                default_value="default",
-            ),
-        ),
-    ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "apimart",
+#         "APIMart",
+#         api_key_url="https://apimart.ai/",
+#         default_model="gpt-5.6-terra",
+#         default_base_url="https://api.apimart.ai/v1",
+#     ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "cloudflare",
+#         "Cloudflare AI Gateway",
+#         adapter="cloudflare_ai_gateway",
+#         api_key_url="https://dash.cloudflare.com/",
+#         default_model="openai/gpt-4.1-mini",
+#         requires_base_url=False,
+#         show_base_url=False,
+#         deprecated_models=("@cf/meta/llama-3.1-8b-instruct",),
+#         extra_fields=(
+#             LLMProviderField("account_id", "Account ID", required=True),
+#             LLMProviderField(
+#                 "gateway_id",
+#                 "Gateway ID",
+#                 default_value="default",
+#             ),
+#         ),
+#     ),
     LLMProviderSpec(
         "modelscope",
         "Alibaba ModelScope",
@@ -344,53 +346,59 @@ LLM_PROVIDER_REGISTRY = (
         default_model="ZhipuAI/GLM-5.2",
         default_base_url="https://api-inference.modelscope.cn/v1/",
     ),
-    LLMProviderSpec(
-        "aihubmix",
-        "AIHubMix",
-        api_key_url="https://aihubmix.com/",
-        default_model="gpt-5.4-mini",
-        default_base_url="https://aihubmix.com/v1",
-    ),
-    LLMProviderSpec(
-        "aimlapi",
-        "AIML API",
-        api_key_url="https://aimlapi.com/app/keys",
-        default_model="openai/gpt-5-5",
-        default_base_url="https://api.aimlapi.com/v1",
-    ),
-    LLMProviderSpec(
-        "evolink",
-        "EvoLink",
-        api_key_url="https://evolink.ai/dashboard/keys",
-        default_model="gpt-5.5",
-        default_base_url="https://direct.evolink.ai/v1",
-    ),
-    LLMProviderSpec(
-        "openrouter",
-        "OpenRouter",
-        api_key_url="https://openrouter.ai/settings/keys",
-        default_model="minimax/minimax-m3:free",
-        default_base_url="https://openrouter.ai/api/v1",
-    ),
-    LLMProviderSpec(
-        "api_route",
-        "API Route",
-        api_key_url="https://www.api-route.com",
-        default_model="gpt-5.4-mini",
-        default_base_url="https://www.api-route.com/v1",
-        model_docs_url="https://www.api-route.com/pricing",
-    ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "aihubmix",
+#         "AIHubMix",
+#         api_key_url="https://aihubmix.com/",
+#         default_model="gpt-5.4-mini",
+#         default_base_url="https://aihubmix.com/v1",
+#     ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "aimlapi",
+#         "AIML API",
+#         api_key_url="https://aimlapi.com/app/keys",
+#         default_model="openai/gpt-5-5",
+#         default_base_url="https://api.aimlapi.com/v1",
+#     ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "evolink",
+#         "EvoLink",
+#         api_key_url="https://evolink.ai/dashboard/keys",
+#         default_model="gpt-5.5",
+#         default_base_url="https://direct.evolink.ai/v1",
+#     ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "openrouter",
+#         "OpenRouter",
+#         api_key_url="https://openrouter.ai/settings/keys",
+#         default_model="minimax/minimax-m3:free",
+#         default_base_url="https://openrouter.ai/api/v1",
+#     ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "api_route",
+#         "API Route",
+#         api_key_url="https://www.api-route.com",
+#         default_model="gpt-5.4-mini",
+#         default_base_url="https://www.api-route.com/v1",
+#         model_docs_url="https://www.api-route.com/pricing",
+#     ),
     # Fluxion 的 OpenAI 分组使用 /v1 接口，复用现有 Chat Completions 适配器。
     # 分组决定可用模型和地址，因此这里只提供默认值，保留用户覆盖配置的能力；
     # Anthropic/Gemini 原生分组不能直接使用这个入口，避免协议不匹配。
-    LLMProviderSpec(
-        "fluxionai",
-        "Fluxion AI",
-        api_key_url="https://fluxionai.space/register",
-        default_model="gpt-5.5",
-        default_base_url="https://fluxionai.space/v1",
-        model_docs_url="https://fluxionai.space/model-plaza",
-    ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "fluxionai",
+#         "Fluxion AI",
+#         api_key_url="https://fluxionai.space/register",
+#         default_model="gpt-5.5",
+#         default_base_url="https://fluxionai.space/v1",
+#         model_docs_url="https://fluxionai.space/model-plaza",
+#     ),
     # 本地部署与通用网关
     LLMProviderSpec(
         "ollama",
@@ -401,43 +409,47 @@ LLM_PROVIDER_REGISTRY = (
     # Claude 订阅（Pro / Max / Team）不签发 API Key，凭证只能由 Claude Code
     # 官方客户端使用，因此这个 Provider 不走 HTTP 接口，而是调用本机已登录
     # 的 claude CLI。模型名留空即沿用 CLI 当前的默认模型。
-    LLMProviderSpec(
-        "claude_code",
-        "Claude Code (Claude subscription)",
-        adapter="claude_code",
-        requires_api_key=False,
-        show_api_key=False,
-        requires_base_url=False,
-        show_base_url=False,
-        requires_model_name=False,
-        extra_fields=(
-            LLMProviderField("cli_path", "Claude CLI Path"),
-            LLMProviderField("timeout", "Timeout (seconds)", default_value="300"),
-        ),
-    ),
-    LLMProviderSpec(
-        "oneapi",
-        "OneAPI",
-        api_key_url="https://github.com/songquanpeng/one-api",
-    ),
-    LLMProviderSpec(
-        "litellm",
-        "LiteLLM",
-        adapter="litellm",
-        default_model="openai/gpt-4o-mini",
-        requires_api_key=False,
-        requires_base_url=False,
-        show_api_key=False,
-        show_base_url=False,
-    ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "claude_code",
+#         "Claude Code (Claude subscription)",
+#         adapter="claude_code",
+#         requires_api_key=False,
+#         show_api_key=False,
+#         requires_base_url=False,
+#         show_base_url=False,
+#         requires_model_name=False,
+#         extra_fields=(
+#             LLMProviderField("cli_path", "Claude CLI Path"),
+#             LLMProviderField("timeout", "Timeout (seconds)", default_value="300"),
+#         ),
+#     ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "oneapi",
+#         "OneAPI",
+#         api_key_url="https://github.com/songquanpeng/one-api",
+#     ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "litellm",
+#         "LiteLLM",
+#         adapter="litellm",
+#         default_model="openai/gpt-4o-mini",
+#         requires_api_key=False,
+#         requires_base_url=False,
+#         show_api_key=False,
+#         show_base_url=False,
+#     ),
     # 其它推理与公共服务
-    LLMProviderSpec(
-        "groq",
-        "Groq",
-        api_key_url="https://console.groq.com/keys",
-        default_model="llama-3.3-70b-versatile",
-        default_base_url="https://api.groq.com/openai/v1",
-    ),
+# 国外服务，暂注释（2026-10-10）
+#     LLMProviderSpec(
+#         "groq",
+#         "Groq",
+#         api_key_url="https://console.groq.com/keys",
+#         default_model="llama-3.3-70b-versatile",
+#         default_base_url="https://api.groq.com/openai/v1",
+#     ),
     LLMProviderSpec(
         "pollinations",
         "Pollinations AI",
