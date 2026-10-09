@@ -129,13 +129,25 @@ def _nickname_key(raw: str) -> str:
 
 @router.get("", summary="音色列表")
 def list_voices() -> dict:
+    # 按当前 TTS 引擎返回对应音色（Mimo 选了就返回 Mimo 音色，不再是写死的 Azure）
+    from app.config import config
+
+    tts_engine = str(config.ui.get("tts_server", "azure-tts-v1") or "azure-tts-v1")
     try:
-        raws = voice.get_all_azure_voices() or []
+        if tts_engine == "mimo-tts":
+            raws = voice.get_mimo_voices() or []
+        elif tts_engine in ("siliconflow", "minimax-tts"):
+            # 硅基流动/MiniMax：用其官方音色列表（待接入，先用 Azure 兜底）
+            raws = voice.get_all_azure_voices() or []
+        else:
+            raws = voice.get_all_azure_voices() or []
     except Exception as exc:  # noqa: BLE001 — 接口边界转统一错误信封
         logger.exception(f"client_api list voices failed: {exc}")
         raws = []
     # 只留中文音色（zh-CN/zh-HK/zh-TW）：小语种用不上，去掉免得误点等超时
-    raws = [r for r in raws if r.startswith("zh-")]
+    # Mimo 音色（mimo: 开头）不走这个过滤，直接保留
+    if tts_engine != "mimo-tts":
+        raws = [r for r in raws if r.startswith("zh-")]
     # 去重前先排序：有出厂样本的排前面，V2（需 Azure 口令）排后面。
     # 根因：Multilingual 按字母排在 Neural 前，简单 sorted 后同名去重会误留
     # 无出厂样本的 V2 晓晓（试听 404、需配口令），踢掉有出厂样本的普通晓晓。
