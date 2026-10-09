@@ -677,11 +677,20 @@ function Step3() {
                       : "border-line bg-white hover:border-primary/40",
                   )}
                 >
-                  <img
-                    src={voiceAvatar(v.id)}
-                    alt=""
-                    className="w-10 h-10 rounded-full object-cover shrink-0"
-                  />
+                  {(() => {
+                    const av = voiceAvatar(v.id);
+                    return av ? (
+                      <img
+                        src={av}
+                        alt=""
+                        className="w-10 h-10 rounded-full object-cover shrink-0"
+                      />
+                    ) : (
+                      <span className="w-10 h-10 rounded-full bg-primary-tint flex items-center justify-center shrink-0">
+                        <Mic size={18} className="text-primary" />
+                      </span>
+                    );
+                  })()}
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-sm">{voiceNickname(v.name)}</div>
                     <div className="text-ink-mute text-xs truncate">{v.note}</div>

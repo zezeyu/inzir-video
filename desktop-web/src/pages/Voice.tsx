@@ -51,6 +51,7 @@ async function fetchPreviewUrl(voiceId: string): Promise<string> {
 function usePreviewPlayer() {
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [errorId, setErrorId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -74,19 +75,22 @@ function usePreviewPlayer() {
       return;
     }
     setLoadingId(id);
+    setErrorId(null);
     try {
       const url = await urlFor(id);
       audio.src = url;
       await audio.play();
       setPlayingId(id);
     } catch {
-      /* 失败静默：按钮只是辅助 */
+      // 试听失败给提示，不再静默（之前用户只听到"没声音"）
+      setErrorId(id);
+      window.setTimeout(() => setErrorId((cur) => (cur === id ? null : cur)), 4000);
     } finally {
       setLoadingId(null);
     }
   };
 
-  return { playingId, loadingId, toggle };
+  return { playingId, loadingId, errorId, toggle };
 }
 
 /* ---------------- 我的声音（克隆） ---------------- */
@@ -438,7 +442,7 @@ export function VoicePage() {
     queryFn: () => get<Voice[]>("/api/voices"),
   });
   const voices = q.data ?? [];
-  const { playingId, loadingId, toggle } = usePreviewPlayer();
+  const { playingId, loadingId, errorId, toggle } = usePreviewPlayer();
 
   const choose = (id: string) => {
     const next = defaultVoice === id ? "" : id;
@@ -485,6 +489,7 @@ export function VoicePage() {
             const sel = defaultVoice === v.id;
             const playing = playingId === v.id;
             const loading = loadingId === v.id;
+            const failed = errorId === v.id;
             return (
               <div
                 key={v.id}
@@ -497,11 +502,20 @@ export function VoicePage() {
                 )}
               >
                 <button onClick={() => choose(v.id)} className="flex items-center gap-4 flex-1 min-w-0 text-left">
-                  <img
-                    src={voiceAvatar(v.id)}
-                    alt=""
-                    className="w-12 h-12 rounded-full object-cover shrink-0"
-                  />
+                  {(() => {
+                    const av = voiceAvatar(v.id);
+                    return av ? (
+                      <img
+                        src={av}
+                        alt=""
+                        className="w-12 h-12 rounded-full object-cover shrink-0"
+                      />
+                    ) : (
+                      <span className="w-12 h-12 rounded-full bg-primary-tint flex items-center justify-center shrink-0">
+                        <Mic size={20} className="text-primary" />
+                      </span>
+                    );
+                  })()}
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-[15px] flex items-center gap-2">
                       {voiceNickname(v.name)}
@@ -537,6 +551,11 @@ export function VoicePage() {
                     <Play size={16} className="text-primary" />
                   )}
                 </button>
+                {failed && (
+                  <span className="absolute -bottom-1 left-5 text-[11px] text-red-500 bg-white px-2 rounded-full shadow">
+                    试听失败，检查网络或稍后重试
+                  </span>
+                )}
               </div>
             );
           })}

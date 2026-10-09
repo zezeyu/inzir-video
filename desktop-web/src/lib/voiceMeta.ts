@@ -7,17 +7,6 @@ import avatar6 from "../assets/avatars/avatar-6.png";
 import avatar7 from "../assets/avatars/avatar-7.png";
 import avatar8 from "../assets/avatars/avatar-8.png";
 
-const AVATARS = [
-  avatar1,
-  avatar2,
-  avatar3,
-  avatar4,
-  avatar5,
-  avatar6,
-  avatar7,
-  avatar8,
-];
-
 /** 技术名前缀 → 中文昵称 */
 const NICKNAMES: Record<string, string> = {
   Xiaoxiao: "晓晓",
@@ -55,12 +44,33 @@ export function voiceNickname(name: string): string {
 }
 
 /**
- * 按音色 id 稳定取 1..8 号卡通头像（import 打包进构建产物，file:// 下可用）。
+ * 8 张卡通头像固定对应 8 个常用音色（按归一化技术名匹配）。
+ * 其余音色返回 null，调用方用话筒图标占位。
  */
-export function voiceAvatar(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) {
-    h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  }
-  return AVATARS[h % AVATARS.length];
+const AVATAR_BY_VOICE: Record<string, string> = {
+  Xiaoxiao: avatar1,
+  Xiaoyi: avatar2,
+  Yunjian: avatar3,
+  Yunxi: avatar4,
+  Yunxia: avatar5,
+  Yunyang: avatar6,
+  Xiaobei: avatar7,
+  Xiaoshuang: avatar8,
+};
+
+function baseName(id: string): string {
+  return id
+    .replace(/Multilingual/gi, "")
+    .replace(/Neural/gi, "")
+    .replace(/[-_]?V\d+$/i, "")
+    .replace(/-(Female|Male)$/i, "")
+    .replace(/[-_]+$/, "")
+    .trim();
+}
+
+export function voiceAvatar(id: string): string | null {
+  const base = baseName(id);
+  // id 可能是 "zh-CN-XiaoxiaoNeural-Female" 或 "Xiaoxiao" 等多种格式，取最后一段匹配
+  const tail = base.split("-").pop() ?? base;
+  return AVATAR_BY_VOICE[tail] ?? AVATAR_BY_VOICE[base] ?? null;
 }

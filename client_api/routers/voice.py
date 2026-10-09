@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import wave
 from pathlib import Path
 
@@ -38,6 +39,20 @@ def _voice_view(raw: str) -> dict:
     return {"id": raw, "name": name or short, "note": note, "is_v2": "V2" in raw}
 
 
+def _nickname_key(raw: str) -> str:
+    """归一化昵称键（与前端 voiceNickname 同逻辑）：去 Neural/Multilingual/版本号。
+    用于去重：zh-CN-XiaoxiaoNeural 与 XiaoxiaoMultilingualNeural-V2 显示都是"晓晓"。
+    键里带 locale，避免 iu-Cans-CA / iu-Latn-CA 这种同名不同语种被误杀。
+    """
+    short = voice.parse_voice_name(raw)
+    parts = short.split("-")
+    locale = "-".join(parts[:2]) if len(parts) >= 3 else ""
+    base = re.sub(r"Multilingual", "", short, flags=re.IGNORECASE)
+    base = re.sub(r"Neural", "", base, flags=re.IGNORECASE)
+    base = re.sub(r"[-_]?V\d+$", "", base, flags=re.IGNORECASE)
+    return f"{locale}|{base.strip().lower()}"
+
+
 @router.get("", summary="音色列表")
 def list_voices() -> dict:
     try:
@@ -47,7 +62,15 @@ def list_voices() -> dict:
         raws = []
     # 中文优先，其余按原顺序
     raws = sorted(raws, key=lambda r: (0 if r.startswith("zh-") else 1, r))
-    return ok([_voice_view(r) for r in raws])
+    # 按显示昵称去重（保留第一个，即中文优先排序后的首选版本）
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for r in raws:
+        key = _nickname_key(r)
+        if key not in seen:
+            seen.add(key)
+            deduped.append(r)
+    return ok([_voice_view(r) for r in deduped])
 
 
 def _preview_path(voice_id: str, text: str) -> Path:
