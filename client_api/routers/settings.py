@@ -272,8 +272,31 @@ def put_voice_engine(body: dict) -> dict:
     if engine_id not in valid:
         raise BAD_PARAM("这个配音引擎即将开放，敬请期待")
     config.ui["tts_server"] = engine_id
+    # 同时保存口令（如果传了）
+    api_key = str(body.get("api_key", "") or "").strip()
+    if api_key:
+        _save_tts_api_key(engine_id, api_key)
     config.save_config()
     return ok(_voice_engine_view())
+
+
+def _save_tts_api_key(engine_id: str, api_key: str) -> None:
+    """按引擎 id 把口令存到对应配置分区。"""
+    if engine_id == "mimo-tts":
+        config.app["mimo_api_key"] = api_key
+    elif engine_id == "siliconflow":
+        config.siliconflow["api_key"] = api_key
+    elif engine_id == "azure-tts-v2":
+        config.azure["speech_key"] = api_key
+    elif engine_id == "gemini-tts":
+        config.app["gemini_api_key"] = api_key
+    elif engine_id == "minimax-tts":
+        config.minimax_tts["api_key"] = api_key
+    elif engine_id == "elevenlabs":
+        config.elevenlabs["api_key"] = api_key
+    elif engine_id == "fish_audio":
+        config.fish_audio["api_key"] = api_key
+    # chatterbox/kokoro 用 base_url 不用 key；azure-v1 免费不用 key
 
 
 @router.put("/clone", summary="保存声音克隆服务配置")

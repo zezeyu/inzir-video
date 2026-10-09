@@ -284,6 +284,7 @@ function VoiceEngineCard() {
   const ve = data?.voice_engine;
   const [engine, setEngine] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [apiKey, setApiKey] = useState("");
   const [previewing, setPreviewing] = useState(false);
   const [previewErr, setPreviewErr] = useState("");
   const [cloneKey, setCloneKey] = useState("");
@@ -293,10 +294,15 @@ function VoiceEngineCard() {
   const audioRef = useRef<HTMLAudioElement>(null);
 
   const saveM = useMutation({
-    mutationFn: () => put("/api/settings/voice_engine", { engine: dirty ? engine : ve?.engine }),
+    mutationFn: () =>
+      put("/api/settings/voice_engine", {
+        engine: dirty ? engine : ve?.engine,
+        ...(apiKey ? { api_key: apiKey } : {}),
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["settings"] });
       setDirty(false);
+      setApiKey("");
     },
   });
 
@@ -364,6 +370,29 @@ function VoiceEngineCard() {
             </span>
           )}
         </div>
+        {/* 非免费引擎需要填口令 */}
+        {(() => {
+          const sel = ve.engines.find((e) => e.id === cur);
+          if (!sel || sel.free) return null;
+          return (
+            <div className="mt-3">
+              <FieldLabel>服务口令（{sel.label}）</FieldLabel>
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  setDirty(true);
+                }}
+                placeholder={sel.ready ? "已配置，留空不改" : "去官网申请，粘贴到这里"}
+                className="w-full rounded-xl border-[1.5px] border-line bg-white px-3.5 py-2.5 text-sm outline-none focus:border-primary"
+              />
+              <div className="hint mt-1">
+                {sel.ready ? "已配置口令，保存后生效。" : "还没配置口令，填上后点保存。"}
+              </div>
+            </div>
+          );
+        })()}
         <div className="flex items-center gap-2.5 mt-4">
           <Button onClick={() => saveM.mutate()} disabled={saveM.isPending || !dirty}>
             {saveM.isPending && <Loader2 size={15} className="animate-spin" />}
