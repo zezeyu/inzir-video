@@ -1510,6 +1510,29 @@ def _run_pipeline(
         video_subject=params.video_subject or params.video_script or task_id,
     )
 
+    # 导演方案后置生成：前端提交时不再阻塞等方案，这里在后台线程用终稿生成
+    # （用户可能手改过文案，方案必须基于最终版）
+    if not getattr(params, "director_plan", None) and (params.video_script or "").strip():
+        try:
+            from app.services import director as director_svc
+            from app.services import llm as llm_svc
+
+            plan = director_svc.generate_director_plan(
+                params.video_subject or params.video_script,
+                merchant_text="",
+                tone="",
+                packaging_id=getattr(params, "packaging_template", "") or "",
+                has_local_materials=False,
+            )
+            if plan is not None:
+                # 用终稿文案替换方案里的文案
+                plan_dict = plan.to_dict()
+                plan_dict["script"] = params.video_script.strip()
+                params.director_plan = plan_dict
+                logger.info(f"task {task_id}: 导演方案后台生成完成")
+        except Exception as e:
+            logger.warning(f"task {task_id}: 导演方案后台生成失败，走降级: {e}")
+
     if (
         stop_at in {"materials", "video"}
         and params.video_source == "volcengine_seedance"

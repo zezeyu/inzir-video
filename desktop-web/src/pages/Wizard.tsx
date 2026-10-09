@@ -937,23 +937,7 @@ function Step4() {
     setSubmitting(true);
     setError("");
     try {
-      // 用终稿文案生成导演方案（用户可能手改过，方案必须基于最终版）
-      let directorPlan = wiz.directorPlan;
-      try {
-        const planData = await post<{ script: string; plan: Record<string, unknown> | null }>(
-          "/api/script/plan",
-          {
-            subject: wiz.subject,
-            script: wiz.script,
-            tone_preset: wiz.tonePreset,
-            merchant_profile_id: wiz.merchantProfileId,
-            has_local_materials: wiz.materialIds.length > 0,
-          },
-        );
-        if (planData.plan) directorPlan = planData.plan;
-      } catch {
-        // 导演方案失败不阻塞，引擎有降级逻辑
-      }
+      // 直接提交，导演方案由后端在任务线程里用终稿生成（不阻塞前端）
       const isCloneVoice = wiz.voiceName.startsWith("clone:");
       const data = await post<{ task_id: string }>("/api/tasks", {
         subject: wiz.subject,
@@ -967,7 +951,7 @@ function Step4() {
         video_count: wiz.videoCount,
         tone_preset: wiz.tonePreset,
         merchant_profile_id: wiz.merchantProfileId,
-        director_plan: directorPlan,
+        director_plan: null,
         bgm_mode: wiz.bgmMode,
         bgm_file: wiz.bgmFile,
         bgm_volume: wiz.bgmVolume / 100,
