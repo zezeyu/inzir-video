@@ -136,8 +136,19 @@ def list_voices() -> dict:
         raws = []
     # 只留中文音色（zh-CN/zh-HK/zh-TW）：小语种用不上，去掉免得误点等超时
     raws = [r for r in raws if r.startswith("zh-")]
-    raws = sorted(raws)
-    # 按显示昵称去重（保留第一个，即中文优先排序后的首选版本）
+    # 去重前先排序：有出厂样本的排前面，V2（需 Azure 口令）排后面。
+    # 根因：Multilingual 按字母排在 Neural 前，简单 sorted 后同名去重会误留
+    # 无出厂样本的 V2 晓晓（试听 404、需配口令），踢掉有出厂样本的普通晓晓。
+    # 同名冲突必须保留"点一下就能试听"的版本。
+    raws = sorted(
+        raws,
+        key=lambda r: (
+            not _has_factory_sample(r),
+            bool(voice.is_azure_v2_voice(voice.parse_voice_name(r))),
+            r,
+        ),
+    )
+    # 按显示昵称去重（保留第一个，即上面排序后的首选版本）
     seen: set[str] = set()
     deduped: list[str] = []
     for r in raws:
