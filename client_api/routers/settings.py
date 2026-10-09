@@ -150,6 +150,7 @@ def _voice_engine_view() -> dict:
             ],
             "has_api_key": _has(config.voxcpm.get("api_key", "")),
             "api_key_tail": _tail(config.voxcpm.get("api_key", "")),
+            "api_key_masked": _masked(config.voxcpm.get("api_key", "")),
             "model_id": str(config.voxcpm.get("model_id", "") or ""),
             "base_url": str(config.voxcpm.get("base_url", "") or ""),
         },
@@ -159,9 +160,24 @@ def _voice_engine_view() -> dict:
 def _material_view() -> dict:
     return {
         "sources": [
-            {"id": "pexels", "label": "Pexels 素材", "has_key": _has(config.app.get("pexels_api_keys", ""))},
-            {"id": "pixabay", "label": "Pixabay 素材", "has_key": _has(config.app.get("pixabay_api_keys", ""))},
-            {"id": "coverr", "label": "Coverr 素材", "has_key": _has(config.app.get("coverr_api_keys", ""))},
+            {
+                "id": "pexels",
+                "label": "Pexels 素材",
+                "has_key": _has(config.app.get("pexels_api_keys", "")),
+                "api_key_masked": _masked(config.app.get("pexels_api_keys", "")),
+            },
+            {
+                "id": "pixabay",
+                "label": "Pixabay 素材",
+                "has_key": _has(config.app.get("pixabay_api_keys", "")),
+                "api_key_masked": _masked(config.app.get("pixabay_api_keys", "")),
+            },
+            {
+                "id": "coverr",
+                "label": "Coverr 素材",
+                "has_key": _has(config.app.get("coverr_api_keys", "")),
+                "api_key_masked": _masked(config.app.get("coverr_api_keys", "")),
+            },
         ]
     }
 

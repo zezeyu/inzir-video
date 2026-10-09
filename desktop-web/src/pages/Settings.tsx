@@ -50,6 +50,7 @@ interface SettingsData {
     providers: LlmProvider[];
     has_api_key: boolean;
     api_key_tail: string;
+    api_key_masked: string;
     model_name: string;
     base_url: string;
     api_key_url: string;
@@ -62,12 +63,13 @@ interface SettingsData {
       providers: Array<{ id: string; label: string; enabled: boolean }>;
       has_api_key: boolean;
       api_key_tail: string;
+      api_key_masked: string;
       model_id: string;
       base_url: string;
     };
   };
   material: {
-    sources: Array<{ id: string; label: string; has_key: boolean }>;
+    sources: Array<{ id: string; label: string; has_key: boolean; api_key_masked: string }>;
   };
   interface: { language: string; hide_log: boolean };
   key_backup: { key_count: number };
@@ -428,7 +430,7 @@ function VoiceEngineCard() {
                 服务口令
                 {ve.clone.has_api_key && !cloneKey && (
                   <span className="ml-2 text-xs font-normal text-green-600">
-                    已保存{ve.clone.api_key_tail ? `（尾号 ${ve.clone.api_key_tail}）` : ""}，不改请留空
+                    已填 {ve.clone.api_key_masked || `尾号 ${ve.clone.api_key_tail}`}，不改请留空
                   </span>
                 )}
               </FieldLabel>
@@ -439,7 +441,7 @@ function VoiceEngineCard() {
                   setCloneKey(e.target.value);
                   setCloneDirty(true);
                 }}
-                placeholder={ve.clone.has_api_key ? "已保存，留空不修改" : "粘贴 VoxCPM 服务口令"}
+                placeholder={ve.clone.has_api_key ? (ve.clone.api_key_masked || "已保存，留空不修改") : "粘贴 VoxCPM 服务口令"}
               />
             </div>
             <div>
@@ -510,7 +512,9 @@ function MaterialCard() {
               <FieldLabel>
                 {s.label}
                 {s.has_key && !keys[s.id] && (
-                  <span className="ml-2 text-xs font-normal text-green-600">已填写（不改请留空）</span>
+                  <span className="ml-2 text-xs font-normal text-green-600">
+                    {s.api_key_masked ? `已填 ${s.api_key_masked}` : "已填写（不改请留空）"}
+                  </span>
                 )}
               </FieldLabel>
               <Input
@@ -520,7 +524,7 @@ function MaterialCard() {
                   setKeys((k) => ({ ...k, [s.id]: e.target.value }));
                   setDirty(true);
                 }}
-                placeholder={s.has_key ? "已保存，留空不修改" : "粘贴服务口令"}
+                placeholder={s.has_key ? (s.api_key_masked || "已保存，留空不修改") : "粘贴服务口令"}
               />
             </div>
           ))}
