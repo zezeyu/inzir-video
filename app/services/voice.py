@@ -388,6 +388,37 @@ def is_siliconflow_voice(voice_name: str):
     return voice_name.startswith("siliconflow:")
 
 
+# 配音引擎注册表：唯一可信来源。UI 选项、前后端校验一律从这里动态取，
+# 禁止在别处手写引擎清单。
+# (id, 中文标签, 是否免费)
+TTS_ENGINE_REGISTRY: tuple[tuple[str, str, bool], ...] = (
+    ("azure-tts-v1", "Edge 朗读", True),
+    ("azure-tts-v2", "Azure 配音", False),
+    ("siliconflow", "SiliconFlow 配音", False),
+    ("minimax-tts", "MiniMax 配音", False),
+    ("mimo-tts", "Mimo 配音", False),
+    ("gemini-tts", "Gemini 配音", False),
+    ("fish_audio", "Fish Audio 配音", False),
+    ("elevenlabs", "ElevenLabs 配音", False),
+    ("voxcpm", "VoxCPM 配音", False),
+    ("chatterbox", "Chatterbox 本地配音", True),
+    ("kokoro", "Kokoro 本地配音", True),
+)
+
+
+def get_tts_engine_options() -> list[dict]:
+    """给设置页用的引擎选项：id/label/free/ready，全部从注册表推导。"""
+    return [
+        {
+            "id": eid,
+            "label": f"{label}（免费）" if free else label,
+            "free": free,
+            "ready": is_tts_server_ready(eid),
+        }
+        for eid, label, free in TTS_ENGINE_REGISTRY
+    ]
+
+
 def is_tts_server_ready(tts_server: str) -> bool:
     """检查 TTS Provider 是否具备发起合成所必需的凭证。
 

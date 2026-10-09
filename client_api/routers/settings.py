@@ -120,32 +120,20 @@ def _llm_view() -> dict:
     }
 
 
-_TTS_ENGINE_OPTIONS = (
-    ("azure-tts-v1", "Edge 朗读（免费，依赖网络）", True),
-    ("mimo-tts", "MiMo 配音", True),
-    ("azure-tts-v2", "Azure 配音", False),
-    ("siliconflow", "SiliconFlow 配音", False),
-    ("minimax-tts", "MiniMax 配音", False),
-    ("fish_audio", "Fish Audio 配音", False),
-    ("elevenlabs", "ElevenLabs 配音", False),
-    ("voxcpm", "VoxCPM 配音", False),
-)
-
-
 def _voice_engine_view() -> dict:
     current = str(config.ui.get("tts_server", "azure-tts-v1") or "azure-tts-v1")
-    valid = [v for v, _, _ in _TTS_ENGINE_OPTIONS]
+    valid = [e["id"] for e in voice.get_tts_engine_options()]
     if current not in valid:
         current = "azure-tts-v1"
     engines = []
-    for value, label, free in _TTS_ENGINE_OPTIONS:
+    for opt in voice.get_tts_engine_options():
         engines.append(
             {
-                "id": value,
-                "label": label if free else f"{label}（即将开放）",
-                "free": free,
-                "enabled": free,
-                "ready": bool(voice.is_tts_server_ready(value)),
+                "id": opt["id"],
+                "label": opt["label"] if opt["ready"] or opt["free"] else f"{opt['label']}（即将开放）",
+                "free": opt["free"],
+                "enabled": opt["free"] or opt["ready"],
+                "ready": opt["ready"],
             }
         )
     return {
@@ -280,7 +268,7 @@ def put_llm(body: dict) -> dict:
 @router.put("/voice_engine", summary="保存声音引擎配置")
 def put_voice_engine(body: dict) -> dict:
     engine_id = str(body.get("engine", "") or "")
-    valid = [v for v, _, free in _TTS_ENGINE_OPTIONS if free]
+    valid = [e["id"] for e in voice.get_tts_engine_options() if e["free"] or e["ready"]]
     if engine_id not in valid:
         raise BAD_PARAM("这个配音引擎即将开放，敬请期待")
     config.ui["tts_server"] = engine_id
