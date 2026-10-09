@@ -778,7 +778,26 @@ def _single_tts(
             )
         logger.error(f"Invalid VoxCPM voice name format: {voice_name}")
         return None
-    return azure_tts_v1(text, voice_name, voice_rate, voice_file)
+    # 默认走 Edge 免费通道；失败时自动降级到硅基流动（需配 key）
+    result = azure_tts_v1(text, voice_name, voice_rate, voice_file)
+    if result is None:
+        # Edge 不通（国内网络常见），试硅基流动免费额度
+        sf_key = str(config.siliconflow.get("api_key", "") or "").strip()
+        if sf_key:
+            logger.warning("Edge TTS 失败，降级到硅基流动")
+            # 用默认中文女声，语速映射
+            try:
+                return siliconflow_tts(
+                    text,
+                    "FunAudioLLM/CosyVoice2-0.5B",
+                    "FunAudioLLM/CosyVoice2-0.5B:alex",
+                    voice_rate,
+                    voice_file,
+                    voice_volume,
+                )
+            except Exception as e:
+                logger.error(f"硅基流动降级也失败: {e}")
+    return result
 
 
 def _concat_audio_files(audio_files: list[str], output_file: str) -> bool:

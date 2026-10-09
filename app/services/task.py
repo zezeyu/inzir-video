@@ -868,7 +868,7 @@ def generate_audio(
             _mark_task_failed(
                 task_id,
                 "audio",
-                "failed to synthesize audio; verify the selected voice and TTS connectivity",
+                "配音失败，请检查所选音色和配音服务连接",
             )
             return None, None, None
         # Measure the real written audio_file, not sub_maker.cues[-1].end:
