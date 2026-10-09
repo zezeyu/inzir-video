@@ -23,6 +23,27 @@ MIN_SCRIPT_PARAGRAPH_NUMBER = 1
 MAX_SCRIPT_PARAGRAPH_NUMBER = 10
 MAX_SCRIPT_PROMPT_LENGTH = 2000
 MAX_SCRIPT_SYSTEM_PROMPT_LENGTH = 8000
+
+
+def _sanitize_no_proxy_env():
+    """修复 httpx 0.28.1 解析 no_proxy 里 IPv6 `[::1]` 的 bug。
+
+    根因：httpx 解析 `no_proxy=[::1]` 时把 `:1]` 当端口，报
+    `InvalidURL: Invalid port: ':1]'`。把方括号条目去掉（`::1` 已覆盖）。
+    """
+    for key in ("no_proxy", "NO_PROXY"):
+        val = os.environ.get(key, "")
+        if not val or "[" not in val:
+            continue
+        parts = [p.strip() for p in val.split(",")]
+        # 去掉带方括号的 IPv6（如 [::1]），保留 ::1 即可
+        cleaned = [p for p in parts if not (p.startswith("[") and p.endswith("]"))]
+        if len(cleaned) != len(parts):
+            os.environ[key] = ",".join(cleaned)
+
+
+# 模块加载时修一次，避免每次创建 OpenAI 客户端都触发
+_sanitize_no_proxy_env()
 _THINK_BLOCK_RE = re.compile(r"<think\b[^>]*>.*?</think>", re.IGNORECASE | re.DOTALL)
 _UNCLOSED_THINK_BLOCK_RE = re.compile(r"<think\b[^>]*>.*$", re.IGNORECASE | re.DOTALL)
 _URL_USERINFO_RE = re.compile(
