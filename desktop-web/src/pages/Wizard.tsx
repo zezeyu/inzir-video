@@ -16,6 +16,7 @@ import { useNavigate } from "react-router-dom";
 import { CoverCard } from "../components/CoverCard";
 import { MaterialModal } from "../components/MaterialModal";
 import { Stepper } from "../components/Stepper";
+import VoicePickerModal from "../components/VoicePickerModal";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
 import { Textarea } from "../components/ui/input";
@@ -528,7 +529,6 @@ function CloneVoiceCard() {
 /* ---------------- 第③步：套什么包装 ---------------- */
 function Step3() {
   const wiz = useWizard();
-  const nav = useNavigate();
   // 音色页设的默认声音，在这里自动带上
   useEffect(() => {
     if (!wiz.voiceName) {
@@ -538,6 +538,7 @@ function Step3() {
     // 只在进入时带一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const packagingQ = useQuery({
     queryKey: ["packaging"],
     queryFn: () => get<OptionItem[]>("/api/options/packaging"),
@@ -557,6 +558,7 @@ function Step3() {
   const voices = (voicesQ.data ?? []).slice(0, 6);
 
   return (
+    <>
     <Card>
       <CardBody>
         <div className="text-[19px] font-extrabold">想套个现成的包装吗？（可选）</div>
@@ -702,7 +704,7 @@ function Step3() {
               );
             })}
             <button
-              onClick={() => nav("/voice")}
+              onClick={() => setVoiceModalOpen(true)}
               className="rounded-2xl border-[1.5px] border-dashed border-line p-4 flex items-center gap-3 text-left transition-all bg-white hover:border-primary/50"
             >
               <div className="w-10 h-10 rounded-full bg-primary-tint flex items-center justify-center shrink-0">
@@ -720,6 +722,21 @@ function Step3() {
         <BgmPicker />
       </CardBody>
     </Card>
+    {voiceModalOpen && (
+      <VoicePickerModal
+        voices={(voicesQ.data ?? []).map((v: any) => ({
+          id: v.id,
+          name: v.name,
+          note: v.note,
+          has_sample: v.has_sample,
+          needs_azure_key: v.needs_azure_key,
+        }))}
+        selectedId={wiz.voiceName}
+        onSelect={(id) => wiz.set({ voiceName: id })}
+        onClose={() => setVoiceModalOpen(false)}
+      />
+    )}
+    </>
   );
 }
 
