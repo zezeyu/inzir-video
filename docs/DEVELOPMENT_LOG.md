@@ -59,6 +59,28 @@ Linux 容器环境问题，本次零改动路径）。
 
 ---
 
+## 2026-10-09（第七十九批）：试听三层架构（用户纠正后重做）
+
+**用户纠正两个事实**：
+①通道是 Azure（tts_server="azure-tts-v1"），不是 EdgeTTS，"EdgeTTS 抽风"诊断不成立；
+②试听本来就有磁盘缓存（storage/previews/），不是每次实时合成。
+
+**根因**：试听调 `voice.tts()` 时直接传前端 raw voice_id
+（如 `zh-CN-XiaoxiaoNeural-Female`），而配音流程会先
+`voice.parse_voice_name()` 去性别后缀——试听少了这一步，是同类映射坑。
+
+**三层方案**：
+a. 8 常用音色出厂预生成打包：新增 `scripts/generate_voice_previews.py`
+   （用户 Mac 上跑，Azure 通道正常处生成），输出到
+   `desktop-web/public/voice-previews/`，前端优先放本地文件；
+b. 其他/克隆音色按需合成+缓存：已有 `_synthesize_preview` 磁盘缓存，保留；
+c. 试听与配音同一通道：`_synthesize_preview` 内加 `parse_voice_name`，
+   与 `task.py` 配音流程一致；`voice.tts` 本来就是同一函数，通道配置自动一致。
+
+**验证**：py_compile 通过；desktop-web build 通过。
+
+---
+
 ## 2026-10-09（第七十八批）：设置页/音色页用户反馈修复
 
 **用户反馈 7 项**（截图+文字）：

@@ -95,7 +95,10 @@ def _synthesize_preview(voice_id: str, text: str) -> Path:
 
     def _run():
         try:
-            result.put(("ok", voice.tts(text, voice_id, 1.0, str(path))))
+            # 与配音流程一致：voice_id 先 parse_voice_name 去性别后缀
+            #（前端传 zh-CN-XiaoxiaoNeural-Female，tts 要 zh-CN-XiaoxiaoNeural）
+            vid = voice.parse_voice_name(voice_id)
+            result.put(("ok", voice.tts(text, vid, 1.0, str(path))))
         except Exception as exc:  # noqa: BLE001
             result.put(("err", exc))
 
