@@ -10,6 +10,7 @@ from fastapi import APIRouter
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from app.config import config
 from app.services import trending as trending_service
 
 from ..errors import BAD_PARAM, BizError, ok
@@ -33,6 +34,19 @@ def fetch_posts(body: FetchRequest) -> dict:
     keyword = (body.keyword or "").strip()
     if not keyword:
         raise BAD_PARAM("先输入一个关键词，比如你卖什么")
+    # 预检：没配 LLM 口令直接拦
+    from app.models.llm_provider import get_llm_provider
+
+    provider_id = str(config.app.get("llm_provider", "") or "moonshot").strip()
+    try:
+        provider = get_llm_provider(provider_id)
+        api_key = str(config.app.get(provider.config_key("api_key"), "") or "").strip()
+        if provider.requires_api_key and not api_key:
+            raise BizError(50001, "还没配置 AI 服务口令，去设置页配好再试", 400)
+    except BizError:
+        raise
+    except Exception:
+        pass
     try:
         posts = trending_service.fetch_trending_posts(
             keyword=keyword,
@@ -55,6 +69,19 @@ def rewrite_posts(body: RewriteRequest) -> dict:
         raise BAD_PARAM("先输入一个关键词")
     if not posts:
         raise BAD_PARAM("先挑至少一条爆款再改写")
+    # 预检：没配 LLM 口令直接拦
+    from app.models.llm_provider import get_llm_provider
+
+    provider_id = str(config.app.get("llm_provider", "") or "moonshot").strip()
+    try:
+        provider = get_llm_provider(provider_id)
+        api_key = str(config.app.get(provider.config_key("api_key"), "") or "").strip()
+        if provider.requires_api_key and not api_key:
+            raise BizError(50001, "还没配置 AI 服务口令，去设置页配好再试", 400)
+    except BizError:
+        raise
+    except Exception:
+        pass
     try:
         script = trending_service.rewrite_trending_posts(
             posts=posts,
