@@ -81,38 +81,20 @@ def _preview_path(voice_id: str, text: str) -> Path:
 def _synthesize_preview(voice_id: str, text: str) -> Path:
     """调引擎 TTS 生成试听音频（3~5 秒短句），命中缓存直接返回。
 
-    TTS 是同步阻塞网络调用，用 daemon 线程 + 20 秒超时防 hang（之前无超时，
-    网络不通时前端一直转圈）。
+    与老项目一致：主线程直接调 voice.tts()（内部用 asyncio，
+    放子线程里事件循环会错）。与配音流程一致：先 parse_voice_name 去性别后缀。
     """
-    import queue
-    import threading
-
     path = _preview_path(voice_id, text)
     if path.is_file() and path.stat().st_size > 0:
         return path
-
-    result: queue.Queue = queue.Queue(maxsize=1)
-
-    def _run():
-        try:
-            # 与配音流程一致：voice_id 先 parse_voice_name 去性别后缀
-            #（前端传 zh-CN-XiaoxiaoNeural-Female，tts 要 zh-CN-XiaoxiaoNeural）
-            vid = voice.parse_voice_name(voice_id)
-            result.put(("ok", voice.tts(text, vid, 1.0, str(path))))
-        except Exception as exc:  # noqa: BLE001
-            result.put(("err", exc))
-
-    t = threading.Thread(target=_run, daemon=True)
-    t.start()
     try:
-        kind, payload = result.get(timeout=20)
-    except queue.Empty:
-        logger.warning(f"client_api voice preview timeout: {voice_id}")
-        raise BizError(50001, "试听超时，检查网络后重试", 500)
-    if kind == "err":
-        logger.exception(f"client_api voice preview failed: {payload}")
+        # 与配音流程一致：voice_id 先 parse_voice_name 去性别后缀
+        #（前端传 zh-CN-XiaoxiaoNeural-Female，tts 要 zh-CN-XiaoxiaoNeural）
+        vid = voice.parse_voice_name(voice_id)
+        sub_maker = voice.tts(text, vid, 1.0, str(path))
+    except Exception as exc:  # noqa: BLE001 — TTS 异常转人话
+        logger.exception(f"client_api voice preview failed: {exc}")
         raise BizError(50001, "试听失败，换个声音或稍后重试", 500)
-    sub_maker = payload
     if sub_maker is None or not path.is_file():
         raise BizError(50001, "试听失败，换个声音或稍后重试", 500)
     return path
