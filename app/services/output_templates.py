@@ -160,6 +160,25 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "rounded_subtitle_background": False,
         },
     ),
+    "furniture_bottom": SubtitleTemplate(
+        # 家居口播：底部白字黑描边（对照 2026-10-10 视频2反推）
+        # 视频2字幕在底部，非居中；字号适中，不抢标题风头
+        id="furniture_bottom",
+        name_key="Subtitle Template Furniture Bottom",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiBold.ttc",
+            "subtitle_position": "bottom",
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "none",
+            "text_fore_color": "#FFFFFF",
+            "font_size": 36,
+            "stroke_color": "#000000",
+            "stroke_width": 1.2,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+        },
+    ),
     "hot_quote": SubtitleTemplate(
         # 爆款报价：整句白字粗黑描边 + 关键词亮黄（对照 2026-09-29 参考片提取）
         id="hot_quote",

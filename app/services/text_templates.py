@@ -76,6 +76,22 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         decorations=(),
         animation="wipe_in",
     ),
+    "furniture_title": TextTemplate(
+        # 家居大标题：顶部白字黑描边（对照 2026-10-10 视频2反推）
+        # 如 "▶▶ 定制和成品"，无底框，靠描边保证可读性
+        id="furniture_title",
+        name_key="Text Template Furniture Title",
+        font="DouyinSansBold.otf",
+        banner="none",
+        bg_start="#00000000",
+        bg_end="#00000000",
+        text_color="#FFFFFF",
+        stroke_color="#000000",
+        stroke_width=2.5,
+        accent="#FFD246",
+        decorations=(),
+        animation="none",
+    ),
     "cream_sweet": TextTemplate(
         # 奶油甜：生活方式/暖内容
         id="cream_sweet",

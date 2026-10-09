@@ -71,14 +71,14 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         desc_key="Packaging Furniture Talk Desc",
         icon="🏠",
         accent="#B45309",
-        subtitle_template="emotional",
+        subtitle_template="furniture_bottom",  # 2026-10-10 反推：底部白字（was emotional 居中）
         voice_template="calm_boss",
-        transition="",
-        clip_duration=6,
+        transition="",  # 硬切（视频2无花哨转场）
+        clip_duration=4,  # 2026-10-10 反推：节奏稍快（was 6）
         clip_speed=1.0,
         bgm_type="random",
         bgm_volume=0.12,
-        title_style="",
+        title_style="furniture_title",  # 2026-10-10 反推：顶部大标题花字
         cover_file="",
     ),
     "marketing": PackagingTemplate(
