@@ -76,10 +76,11 @@ export function Result() {
                 </Button>
               </a>
             )}
-            <Button variant="outline">
+            {/* 发出去：后端发布通道未开放，暂时隐藏 */}
+            {/* <Button variant="outline">
               <Share2 size={16} />
               发出去
-            </Button>
+            </Button> */}
           </div>
         </div>
 

@@ -549,3 +549,23 @@ Provider 使用**客户自带的 API Key**，产品销售后不消耗引知的 t
 4. 手机的正确分工是拍/传素材、改文案、看任务、取成片、分享。素材上传前
    如需压缩，使用系统硬件转码 API（AVFoundation/MediaCodec）做轻处理。
    确有手机渲染需求时优先评估云渲染，而不是手机本地渲染。
+
+---
+
+## 附录 F：全家桶 AI 一键配置（2026-10-10 新增）
+
+**背景**：小米 MiMo 等国产 AI 平台提供 LLM + TTS + 声音克隆全家桶能力，一个 key 可打通三处。用户要求"一个 key 全搞定"，避免三处分别配置。
+
+**需求**：
+1. 切换配音引擎时，音色列表自动刷新为该引擎对应音色（如选 Mimo 配音 → 显示 Mimo 9 个预置音色）
+2. 声音克隆支持选择 MiMo（与配音用同一 key，无需单独填写）
+3. AI 服务配置入口提供"一键配全家桶"按钮：填一次 key，自动设置 LLM + 配音引擎 + 克隆服务商
+
+**非目标**：
+- Mimo `voiceclone` API 具体实现（本期仅配置层打通，待后续接入）
+- 硅基流动/MiniMax 官方音色列表（暂用 Azure 兜底）
+
+**国外服务下架**（2026-10-10 产品负责人指令）：
+- TTS：下架 Azure/Gemini/Fish Audio/ElevenLabs（代码注释保留）
+- LLM：下架 OpenAI/Anthropic/Gemini/Azure/Grok/OpenRouter 等 17 个（代码注释保留）
+- 保留：国产（Moonshot/DeepSeek/Qwen/火山/MiniMax/MiMo 等）+ 免费（Edge/Ollama/Pollinations/Chatterbox/Kokoro）

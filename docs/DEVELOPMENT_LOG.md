@@ -3,6 +3,64 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-10（第七十六批）：Mimo 全家桶链路打通 + 国外服务下架
+
+**需求依据**：产品负责人 2026-10-09 深夜指令——
+1. "Mimo 也支持声音克隆和 AI 大模型"，要求 "AI 服务+声音克隆接 MiMo，一个 key 全搞定"
+2. "切换了小米的配音，音色是不是也应该刷新成小米对应的音色"
+3. "在配置 AI 大模型的入口搞一个按钮，全家桶 AI 可一键全配置"
+4. "把国外服务都去掉，除了免费的"（TTS 引擎 + LLM 模型）
+5. 通宵任务：主动推理检查软件逻辑链路，修不合理处，同步文档（需求+开发+日志）
+
+**实现范围**：
+
+### 1. Mimo TTS 链路
+- `client_api/routers/voice.py::list_voices()` 按当前 TTS 引擎返回对应音色：
+  - `mimo-tts` → `voice.get_mimo_voices()`（9 个预置音色：冰糖/茉莉/苏打/白桦/Mia/Chloe/Milo/Dean + 默认）
+  - Mimo 音色跳过 `zh-` 前缀过滤（`mimo:` 开头）
+  - 硅基流动/MiniMax 暂用 Azure 兜底（待接入官方音色列表）
+
+### 2. Mimo LLM（已在注册表，无需改）
+- `app/models/llm_provider.py` 已有 `mimo`（Xiaomi MiMo，model `mimo-v2.6-pro`，base `https://api.xiaomimimo.com/v1`）
+- 申请入口：https://platform.xiaomimimo.com/
+
+### 3. Mimo 声音克隆
+- `client_api/routers/settings.py`：克隆服务商新增 `mimo` 选项（"小米 MiMo（与配音同一 key）"）
+- `put_clone` 接受 `mimo`，provider 存 `config.app["clone_provider"]`
+- 选 Mimo 时前端隐藏 VoxCPM 专属字段（口令/模型/地址），提示"使用声音引擎里配置的小米 MiMo 口令"
+- 注：Mimo `voiceclone` API 具体实现待接（当前仅配置层打通）
+
+### 4. 一键全配置
+- 新增 `PUT /api/settings/suite`：`{provider: "mimo", api_key}` 一次配好三处
+  - `config.app["llm_provider"] = "mimo"` + `config.app["mimo_api_key"]`
+  - `config.ui["tts_server"] = "mimo-tts"`
+  - `config.app["clone_provider"] = "mimo"`
+- 前端：AI 服务卡选 Mimo 时显示"一键配全家桶"按钮
+
+### 5. 国外服务下架（代码注释保留，可恢复）
+- TTS（`app/services/voice.py::TTS_ENGINE_REGISTRY`）：
+  - 注释：azure-tts-v2、gemini-tts、fish_audio、elevenlabs
+  - 保留：Edge（免费）、SiliconFlow/MiniMax/Mimo（国产）、VoxCPM（克隆）、Chatterbox/Kokoro（免费本地）
+- LLM（`app/models/llm_provider.py::LLM_PROVIDER_REGISTRY`）：
+  - 注释：OpenAI、Anthropic、Gemini、Azure、Grok、OpenRouter、Groq 等 17 个
+  - 保留：Moonshot、DeepSeek、Qwen、Volcengine、MiniMax、MiMo、ModelScope、盛算云 + Ollama/Pollinations（免费）
+
+### 6. 其他链路修复
+- 结果页"发出去"死按钮：后端无发布通道，暂时隐藏（注释保留）
+- 设置页 TTS 口令框：显示掩码 `sk-******3ee3`，不再"留空不改"
+- `put_voice_engine`：允许选注册表内任何引擎（选完再配口令），只拦非法 id
+- 引擎标签：未就绪显示"需配置口令/服务地址"，不再是误导的"即将开放"
+
+**验证**：
+- `py_compile` 通过（settings.py、voice.py、llm_provider.py）
+- `npm run build` 通过
+- `pytest test/services/test_voice.py`：75 passed
+
+**遗留**：
+- Mimo `voiceclone` API 具体实现待接（需查官方文档）
+- 硅基流动/MiniMax 官方音色列表待接入
+- 一键配置后需用户手动到向导页验证音色列表已刷新为 Mimo 音色
+
 ## 轻改动清单（轻路径专用，攒批同步 App）
 
 > 规则见 `docs/AGENT_HANDOFF.md` 第 7 节「分级交付」：纯展示层微调只跑受影响面
