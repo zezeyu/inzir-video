@@ -364,13 +364,13 @@ function VoiceEngineCard() {
           ))}
         </select>
         <div className="hint mt-2">
-          免费档（Edge 朗读）无需任何配置，直接可用。
-          {ve.engines.some((e) => !e.enabled) && (
-            <span className="text-ink-mute">
-              {" "}
-              付费档（MiniMax 等）正在对接中，开放后这里可切换，到时需要去官网申请口令。
-            </span>
-          )}
+          {(() => {
+            const sel = ve.engines.find((e) => e.id === cur);
+            if (!sel) return null;
+            if (sel.ready) return "已就绪，直接可用。";
+            if (sel.free) return "需配置本地服务地址（Chatterbox/Kokoro 要先起服务）。";
+            return "需去官网申请口令，填在下方，保存后可用。";
+          })()}
         </div>
         {/* 非免费引擎需要填口令 */}
         {(() => {

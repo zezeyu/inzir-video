@@ -127,12 +127,19 @@ def _voice_engine_view() -> dict:
         current = "azure-tts-v1"
     engines = []
     for opt in voice.get_tts_engine_options():
+        # 标签：就绪的直接显示；未就绪的提示需配置（不是"即将开放"，都已实现）
+        if opt["ready"]:
+            label = opt["label"]
+        elif opt["free"]:
+            label = f"{opt['label']}（需配置服务地址）"
+        else:
+            label = f"{opt['label']}（需配置口令）"
         engines.append(
             {
                 "id": opt["id"],
-                "label": opt["label"] if opt["ready"] or opt["free"] else f"{opt['label']}（即将开放）",
+                "label": label,
                 "free": opt["free"],
-                "enabled": opt["free"] or opt["ready"],
+                "enabled": True,  # 注册表里的都能选，选完再配
                 "ready": opt["ready"],
             }
         )
@@ -284,9 +291,10 @@ def put_llm(body: dict) -> dict:
 @router.put("/voice_engine", summary="保存声音引擎配置")
 def put_voice_engine(body: dict) -> dict:
     engine_id = str(body.get("engine", "") or "")
-    valid = [e["id"] for e in voice.get_tts_engine_options() if e["free"] or e["ready"]]
+    # 允许选注册表里的任何引擎（选完再配口令）；只拦注册表外的非法 id
+    valid = [e["id"] for e in voice.get_tts_engine_options()]
     if engine_id not in valid:
-        raise BAD_PARAM("这个配音引擎即将开放，敬请期待")
+        raise BAD_PARAM("未知的配音引擎")
     config.ui["tts_server"] = engine_id
     # 同时保存口令（如果传了）
     api_key = str(body.get("api_key", "") or "").strip()
