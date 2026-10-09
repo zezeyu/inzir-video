@@ -393,13 +393,13 @@ def is_siliconflow_voice(voice_name: str):
 # (id, 中文标签, 是否免费)
 TTS_ENGINE_REGISTRY: tuple[tuple[str, str, bool], ...] = (
     ("azure-tts-v1", "Edge 朗读", True),
-    ("azure-tts-v2", "Azure 配音", False),
+    # ("azure-tts-v2", "Azure 配音", False),  # 国外服务，暂注释（2026-10-10）
     ("siliconflow", "SiliconFlow 配音", False),
     ("minimax-tts", "MiniMax 配音", False),
     ("mimo-tts", "Mimo 配音", False),
-    ("gemini-tts", "Gemini 配音", False),
-    ("fish_audio", "Fish Audio 配音", False),
-    ("elevenlabs", "ElevenLabs 配音", False),
+    # ("gemini-tts", "Gemini 配音", False),  # 国外服务，暂注释（2026-10-10）
+    # ("fish_audio", "Fish Audio 配音", False),  # 国外服务，暂注释（2026-10-10）
+    # ("elevenlabs", "ElevenLabs 配音", False),  # 国外服务，暂注释（2026-10-10）
     ("voxcpm", "VoxCPM 配音", False),
     ("chatterbox", "Chatterbox 本地配音", True),
     ("kokoro", "Kokoro 本地配音", True),
