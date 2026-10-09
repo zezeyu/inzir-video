@@ -136,6 +136,9 @@ def make_plan(body: PlanRequest) -> dict:
         plan = None
     if plan is None:
         # 降级：只出文案（照抄 webui _quick_generate_plan_draft 的降级语义）
+        # 如果用户传了终稿，直接用，不再生成
+        if (body.script or "").strip():
+            return ok({"script": body.script.strip(), "plan": None, "fallback": True})
         try:
             script = llm.generate_script(
                 video_subject=full_subject,
@@ -146,10 +149,16 @@ def make_plan(body: PlanRequest) -> dict:
             logger.exception(f"client_api plan fallback failed: {exc}")
             raise BizError(50002, "文案没写出来，请检查网络后重试", 500)
         return ok({"script": script, "plan": None, "fallback": True})
+    plan_dict = plan.to_dict()
+    # 用户传了终稿：用终稿替换方案里的文案，剪辑指导基于终稿
+    final_script = (body.script or "").strip()
+    if final_script:
+        plan_dict["script"] = final_script
+        return ok({"script": final_script, "plan": plan_dict, "fallback": False})
     return ok(
         {
             "script": director.plan_to_script(plan),
-            "plan": plan.to_dict(),
+            "plan": plan_dict,
             "fallback": False,
         }
     )

@@ -5,8 +5,10 @@ import {
   Loader2,
   Mic,
   Music,
+  Play,
   Plus,
   Sparkles,
+  Square,
   Upload,
   Volume2,
   Wand2,
@@ -20,7 +22,7 @@ import VoicePickerModal from "../components/VoicePickerModal";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
 import { Textarea } from "../components/ui/input";
-import { ApiError, get, mediaUrl, post, postForm } from "../lib/api";
+import { API_BASE, ApiError, get, mediaUrl, post, postForm } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useWizard } from "../lib/wizard";
 import { voiceAvatar, voiceNickname } from "../lib/voiceMeta";
@@ -289,16 +291,13 @@ function Step2() {
     setWriting(true);
     setError("");
     try {
-      const data = await post<{ script: string; plan: Record<string, unknown> | null }>(
-        "/api/script/plan",
-        {
-          subject: wiz.subject,
-          tone_preset: wiz.tonePreset,
-          merchant_profile_id: wiz.merchantProfileId,
-          has_local_materials: wiz.materialIds.length > 0,
-        },
-      );
-      wiz.set({ script: data.script, directorPlan: data.plan });
+      // 只写文案（1 次 LLM 调用）；导演方案等终稿确认后再生成，避免手改文案后方案过时
+      const data = await post<{ script: string }>("/api/script/write", {
+        subject: wiz.subject,
+        tone_preset: wiz.tonePreset,
+        merchant_profile_id: wiz.merchantProfileId,
+      });
+      wiz.set({ script: data.script, directorPlan: null });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "文案没写出来，请稍后重试");
     } finally {
@@ -590,6 +589,9 @@ function Step3() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const packagingQ = useQuery({
     queryKey: ["packaging"],
     queryFn: () => get<OptionItem[]>("/api/options/packaging"),
@@ -607,6 +609,42 @@ function Step3() {
   const packaging = packagingQ.data ?? [];
   const styles = styleQ.data ?? [];
   const voices = (voicesQ.data ?? []).slice(0, 6);
+
+  const stopPreview = () => {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setPlayingId(null);
+  };
+
+  const togglePreview = async (id: string) => {
+    if (playingId === id) {
+      stopPreview();
+      return;
+    }
+    stopPreview();
+    setLoadingId(id);
+    try {
+      const r = await fetch(`${API_BASE}/api/voices/${encodeURIComponent(id)}/sample`);
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.message || "试听失败");
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = new Audio(url);
+      a.onended = () => {
+        setPlayingId(null);
+        URL.revokeObjectURL(url);
+      };
+      audioRef.current = a;
+      setPlayingId(id);
+      await a.play();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "试听失败");
+    } finally {
+      setLoadingId(null);
+    }
+  };
 
   return (
     <>
@@ -748,6 +786,30 @@ function Step3() {
                     <div className="font-bold text-sm">{voiceNickname(v.name)}</div>
                     <div className="text-ink-mute text-xs truncate">{v.note}</div>
                   </div>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      togglePreview(v.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.stopPropagation();
+                        togglePreview(v.id);
+                      }
+                    }}
+                    className="w-8 h-8 rounded-full bg-primary-tint flex items-center justify-center shrink-0 hover:bg-primary/20"
+                    title="试听"
+                  >
+                    {loadingId === v.id ? (
+                      <Loader2 size={15} className="animate-spin text-primary" />
+                    ) : playingId === v.id ? (
+                      <Square size={14} className="text-primary" />
+                    ) : (
+                      <Play size={14} className="text-primary ml-0.5" />
+                    )}
+                  </span>
                   {sel && (
                     <Check size={16} strokeWidth={3} className="text-primary shrink-0" />
                   )}
@@ -875,6 +937,23 @@ function Step4() {
     setSubmitting(true);
     setError("");
     try {
+      // 用终稿文案生成导演方案（用户可能手改过，方案必须基于最终版）
+      let directorPlan = wiz.directorPlan;
+      try {
+        const planData = await post<{ script: string; plan: Record<string, unknown> | null }>(
+          "/api/script/plan",
+          {
+            subject: wiz.subject,
+            script: wiz.script,
+            tone_preset: wiz.tonePreset,
+            merchant_profile_id: wiz.merchantProfileId,
+            has_local_materials: wiz.materialIds.length > 0,
+          },
+        );
+        if (planData.plan) directorPlan = planData.plan;
+      } catch {
+        // 导演方案失败不阻塞，引擎有降级逻辑
+      }
       const isCloneVoice = wiz.voiceName.startsWith("clone:");
       const data = await post<{ task_id: string }>("/api/tasks", {
         subject: wiz.subject,
@@ -888,7 +967,7 @@ function Step4() {
         video_count: wiz.videoCount,
         tone_preset: wiz.tonePreset,
         merchant_profile_id: wiz.merchantProfileId,
-        director_plan: wiz.directorPlan,
+        director_plan: directorPlan,
         bgm_mode: wiz.bgmMode,
         bgm_file: wiz.bgmFile,
         bgm_volume: wiz.bgmVolume / 100,

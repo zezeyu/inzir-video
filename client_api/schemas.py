@@ -100,6 +100,8 @@ class PlanRequest(BaseModel):
     packaging_id: str = ""
     has_local_materials: bool = False
     merchant_profile_id: str | None = None
+    # 终稿文案（第 4 步提交时传）：有则跳过文案生成，直接基于此生成导演方案
+    script: str = ""
 
 
 class ScriptPolishRequest(BaseModel):
