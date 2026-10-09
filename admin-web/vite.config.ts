@@ -13,6 +13,9 @@ export default defineConfig({
     },
   },
   build: {
+    // 静态资源目录改名 static：默认 assets/ 会与 SPA 路由 /assets（素材管理）冲突，
+    // nginx 优先匹配真实目录导致 403
+    assetsDir: "static",
     // 首屏 chunk gzip ≤ 300KB（DEV 6.1）：路由级懒加载让 antd 组件按页拆分
     rollupOptions: {
       output: {
