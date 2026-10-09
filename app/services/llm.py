@@ -295,6 +295,9 @@ def _extract_chat_completion_text(response, llm_provider: str) -> str:
         raise ValueError(f"[{llm_provider}] returned empty message")
 
     content = getattr(message, "content", None)
+    # 推理模型（如 mimo-v2.6-pro）可能把正文放在 reasoning_content
+    if not content:
+        content = getattr(message, "reasoning_content", None)
     return _normalize_text_response(content, llm_provider)
 
 
