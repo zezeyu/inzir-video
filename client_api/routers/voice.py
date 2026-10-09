@@ -134,8 +134,9 @@ def list_voices() -> dict:
     except Exception as exc:  # noqa: BLE001 — 接口边界转统一错误信封
         logger.exception(f"client_api list voices failed: {exc}")
         raws = []
-    # 中文优先，其余按原顺序
-    raws = sorted(raws, key=lambda r: (0 if r.startswith("zh-") else 1, r))
+    # 只留中文音色（zh-CN/zh-HK/zh-TW）：小语种用不上，去掉免得误点等超时
+    raws = [r for r in raws if r.startswith("zh-")]
+    raws = sorted(raws)
     # 按显示昵称去重（保留第一个，即中文优先排序后的首选版本）
     seen: set[str] = set()
     deduped: list[str] = []
