@@ -55,6 +55,14 @@
 - `py_compile` 通过（settings.py、voice.py、llm_provider.py）
 - `npm run build` 通过
 - `pytest test/services/test_voice.py`：75 passed
+- **云端真测（2026-10-10 00:40）**：Mimo 全链路打通
+  - 任务 995b9c1d-f8c1-4fbd-bb6d-08cfa86288d6 完整跑通（写文案→配音→字幕→剪辑）
+  - LLM：mimo-v2.6-pro 正常返回
+  - TTS：mimo:冰糖-Female 配音成功
+  - 成片：3.3s / 907K，`storage/tasks/995b9c1d.../final-1.mp4`
+  - 修了两个 bug 才跑通：
+    1. httpx 0.28.1 解析 `no_proxy` 里 `[::1]` 报 `Invalid port: ':1]'` → 模块加载时清理
+    2. 推理模型正文在 `reasoning_content` 不在 `content` → `_extract_chat_completion_text` 加 fallback
 
 **遗留**：
 - Mimo `voiceclone` API 具体实现待接（需查官方文档）
