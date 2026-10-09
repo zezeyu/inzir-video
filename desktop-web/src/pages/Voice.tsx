@@ -36,18 +36,10 @@ interface CloneVoice {
 
 const DEFAULT_VOICE_KEY = "inzir.defaultVoice";
 
-/** 试听：六层——①本地打包预生成 ②服务端指纹缓存 ③短句合成 ④完整合成。 */
+/** 试听：服务端三层——①出厂预生成（resource/voice_samples）②指纹缓存 ③即时合成。 */
 async function fetchPreviewUrl(voiceId: string, mode: "sample" | "full" = "sample", text?: string): Promise<{ url: string; costHint: string }> {
-  // ① 本地打包：scripts/generate_voice_previews.py 生成的 8 音色预置音频（仅短句档）
   if (mode === "sample") {
-    const norm = voiceId.replace(/-Female$/, "").replace(/-Male$/, "");
-    try {
-      const local = await fetch(`voice-previews/${encodeURIComponent(norm)}.mp3`, { method: "HEAD" });
-      if (local.ok) return { url: `voice-previews/${encodeURIComponent(norm)}.mp3`, costHint: "" };
-    } catch {
-      /* 本地没有，走服务端 */
-    }
-    // ② 服务端指纹缓存样本
+    // ①② 出厂预生成 + 指纹缓存（后端 /sample 接口内按序查找）
     const sample = await fetch(`${API_BASE}/api/voices/${encodeURIComponent(voiceId)}/sample`);
     if (sample.ok) return { url: sample.url, costHint: "" };
   }

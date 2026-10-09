@@ -184,7 +184,13 @@ def preview_engine(body: dict) -> dict:
 
 @router.get("/{voice_id}/sample", summary="音色试听：预录样本（秒开）")
 def voice_sample(voice_id: str):
-    """指纹缓存里有短句试听就直接给音频；没有则 404，前端降级走即时合成。"""
+    """出厂预生成 > 指纹缓存：先找 resource/voice_samples/ 出厂样本，
+    没有再找指纹缓存；都没有则 404，前端降级走即时合成。"""
+    # ① 出厂层：resource/voice_samples/{voice_id}.mp3（带性别后缀的完整技术名）
+    factory = Path(utils.root_dir()) / "resource" / "voice_samples" / f"{voice_id}.mp3"
+    if factory.is_file() and factory.stat().st_size > 0:
+        return FileResponse(factory, media_type="audio/mpeg", filename=f"{voice_id}-sample.mp3")
+    # ② 指纹缓存层
     tts_server = str(config.ui.get("tts_server", "azure-tts-v1") or "azure-tts-v1")
     vid = voice.parse_voice_name(voice_id)
     fp = _preview_fingerprint(
