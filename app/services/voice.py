@@ -441,7 +441,7 @@ def is_tts_server_ready(tts_server: str) -> bool:
     if tts_server == "gemini-tts":
         return bool(str(config.app.get("gemini_api_key", "") or "").strip())
     if tts_server == "mimo-tts":
-        return bool(str(config.app.get("mimo_api_key", "") or "").strip())
+        return bool(get_mimo_api_key())
     if tts_server == "minimax-tts":
         return bool(get_minimax_tts_api_key())
     if tts_server == "elevenlabs":
@@ -529,6 +529,19 @@ def is_voxcpm_configured() -> bool:
 def get_fish_audio_api_key() -> str:
     configured_key = str(config.fish_audio.get("api_key", "") if hasattr(config, "fish_audio") and isinstance(config.fish_audio, dict) else "").strip()
     return configured_key or os.getenv("FISH_API_KEY", "").strip()
+
+
+def get_mimo_api_key() -> str:
+    """返回 MiMo 的有效密钥：配置优先，其次读用户手动保存的文件。"""
+    api_key = str(config.app.get("mimo_api_key", "") or "").strip()
+    if not api_key:
+        try:
+            key_file = Path.home() / ".config" / "inzir-video" / "mimo_key"
+            if key_file.is_file():
+                api_key = key_file.read_text(encoding="utf-8").strip()
+        except Exception:
+            pass
+    return api_key
 
 
 def is_no_voice(voice_name: str | None) -> bool:
@@ -1847,15 +1860,7 @@ def mimo_tts(
         logger.error("MiMo TTS text is empty")
         return None
 
-    api_key = config.app.get("mimo_api_key", "")
-    # 兜底：从 ~/.config/inzir-video/mimo_key 文件加载（用户手动保存的）
-    if not api_key:
-        try:
-            key_file = Path.home() / ".config" / "inzir-video" / "mimo_key"
-            if key_file.is_file():
-                api_key = key_file.read_text(encoding="utf-8").strip()
-        except Exception:
-            pass
+    api_key = get_mimo_api_key()
     if not api_key:
         logger.error("MiMo API key is not set")
         return None
