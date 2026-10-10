@@ -29,7 +29,7 @@ class TestFetchTrendingPosts:
     def test_parses_json_array_and_assigns_ids(self, monkeypatch):
         captured = {}
 
-        def fake_generate(prompt, app_config=None):
+        def fake_generate(prompt, app_config=None, **kwargs):
             captured["prompt"] = prompt
             return _sample_posts_payload(3)
 
@@ -108,7 +108,7 @@ class TestRewriteTrendingPosts:
     def test_prompt_carries_reference_and_business_context(self, monkeypatch):
         captured = {}
 
-        def fake_generate(prompt, app_config=None):
+        def fake_generate(prompt, app_config=None, **kwargs):
             captured["prompt"] = prompt
             return "改写后的口播文案。"
 
