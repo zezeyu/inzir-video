@@ -162,7 +162,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
     ),
     "furniture_bottom": SubtitleTemplate(
         # 家居口播：底部白字（2026-10-10 对齐 训练视频模板/装修行业.mp4 实测）
-        # - 字体：SourceHanSerifCN-Medium，衬线体（参考片字幕是宋体式非黑体）
+        # - 字体：SourceHanSerifCN-Bold，粗衬线体（参考片字幕字重较粗）
         # - 位置：custom 83%（参考片实测，贴近底部）
         # - 颜色：白色 #FFFFFF，黑色细描边
         # - 字号：40（720p实测）
@@ -172,7 +172,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         name_key="Subtitle Template Furniture Bottom",
         params={
             "subtitle_enabled": True,
-            "font_name": "SourceHanSerifCN-Medium.otf",
+            "font_name": "SourceHanSerifCN-Bold.otf",
             "subtitle_position": "custom",
             "custom_position": 83,
             "subtitle_display_mode": "sentence",

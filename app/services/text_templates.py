@@ -114,7 +114,7 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         decorations=("yellow_arrow",),
         animation="fade",
         display_seconds=2.0,
-        relative_size=0.05,
+        relative_size=0.125,
         y_ratio=0.12,
     ),
     "cream_sweet": TextTemplate(
