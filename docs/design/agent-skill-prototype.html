@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>引知智影 × AI Agent —— 一句话出片（原型）</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:#F4F7FE; color:#1C2540; padding:36px 20px 60px;
+  }
+  .wrap { max-width:980px; margin:0 auto; }
+  .hero {
+    background:linear-gradient(135deg,#1e40af,#2563EB 55%,#3B82F6);
+    border-radius:24px; padding:44px 44px 40px; color:#fff;
+    box-shadow:0 18px 44px rgba(37,99,235,.28);
+  }
+  .hero .tag {
+    display:inline-block; background:rgba(255,255,255,.16); font-size:12.5px;
+    padding:5px 14px; border-radius:999px; margin-bottom:16px; letter-spacing:1px;
+  }
+  .hero h1 { font-size:32px; font-weight:800; line-height:1.35; }
+  .hero p { margin-top:12px; font-size:15.5px; opacity:.92; line-height:1.8; }
+  h2 { font-size:21px; font-weight:800; margin:44px 4px 18px; }
+  h2 small { font-size:13px; color:#7A86A8; font-weight:500; margin-left:10px; }
+  .card {
+    background:#fff; border-radius:20px; padding:24px 26px;
+    box-shadow:0 8px 24px rgba(35,55,110,.08);
+  }
+  /* 聊天流 */
+  .chat { display:flex; flex-direction:column; gap:14px; }
+  .bubble {
+    max-width:78%; padding:14px 18px; border-radius:18px; font-size:14.5px; line-height:1.8;
+  }
+  .me { align-self:flex-end; background:#2563EB; color:#fff; border-bottom-right-radius:6px; }
+  .agent { align-self:flex-start; background:#fff; border:1px solid #E3EAFB; border-bottom-left-radius:6px; }
+  .who { font-size:11.5px; color:#93A0C2; margin:0 6px; }
+  .draft {
+    background:#F7FAFF; border:1px dashed #B9CCF6; border-radius:14px;
+    padding:14px 16px; margin-top:10px; font-size:13.5px; color:#33406B; line-height:1.9;
+  }
+  .draft b { color:#2563EB; }
+  .actions { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  .btn {
+    padding:8px 18px; border-radius:999px; font-size:13px; font-weight:600; cursor:pointer;
+    border:1px solid #D6E1F7; background:#fff; color:#33406B;
+  }
+  .btn.primary { background:#2563EB; color:#fff; border-color:#2563EB; }
+  .steps { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  .step {
+    font-size:12px; padding:6px 13px; border-radius:999px;
+    background:#ECF2FE; color:#2563EB; font-weight:600;
+  }
+  .step.done { background:#2563EB; color:#fff; }
+  .step.now { background:#FFF4E5; color:#C26A00; }
+  /* 交付卡 */
+  .deliver { display:flex; gap:18px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  .thumb {
+    width:150px; height:200px; border-radius:14px; flex-shrink:0;
+    background:linear-gradient(160deg,#1e40af,#60A5FA); position:relative; overflow:hidden;
+  }
+  .thumb span {
+    position:absolute; left:0; right:0; bottom:0; padding:10px;
+    background:rgba(0,0,0,.32); color:#fff; font-size:12px;
+  }
+  .play {
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    width:46px; height:46px; border-radius:50%; background:rgba(255,255,255,.92);
+  }
+  .play::after {
+    content:""; position:absolute; top:50%; left:54%; transform:translate(-50%,-50%);
+    border-left:14px solid #2563EB; border-top:9px solid transparent; border-bottom:9px solid transparent;
+  }
+  .meta { font-size:13.5px; color:#44507A; line-height:2.1; }
+  .meta b { color:#1C2540; }
+  .quota {
+    margin-top:12px; background:#FFF8EC; border:1px solid #F3DFB8; color:#8A5A00;
+    border-radius:12px; padding:10px 16px; font-size:12.5px;
+  }
+  /* 规则四卡 */
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:16px; }
+  .rule { background:#fff; border-radius:18px; padding:22px; box-shadow:0 8px 24px rgba(35,55,110,.07); }
+  .rule .no {
+    width:34px; height:34px; border-radius:11px; background:#ECF2FE; color:#2563EB;
+    font-weight:800; display:flex; align-items:center; justify-content:center; font-size:15px;
+  }
+  .rule h3 { font-size:15px; margin:12px 0 8px; }
+  .rule p { font-size:12.8px; color:#66739B; line-height:1.85; }
+  /* 双模式 */
+  .modes { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:720px){ .modes{grid-template-columns:1fr;} }
+  .mode { border-radius:18px; padding:24px; color:#fff; }
+  .mode.a { background:linear-gradient(140deg,#1e40af,#2563EB); }
+  .mode.b { background:linear-gradient(140deg,#0F766E,#14B8A6); }
+  .mode h3 { font-size:16.5px; margin-bottom:10px; }
+  .mode p { font-size:13px; line-height:2; opacity:.94; }
+  .mode .pill {
+    display:inline-block; background:rgba(255,255,255,.2); font-size:11.5px;
+    padding:4px 12px; border-radius:999px; margin-bottom:12px;
+  }
+  /* 结构 */
+  .arch { font-size:13.5px; line-height:2.2; color:#44507A; }
+  .arch code {
+    background:#ECF2FE; color:#1e40af; padding:2px 9px; border-radius:7px; font-size:12.5px;
+  }
+  .foot { text-align:center; color:#93A0C2; font-size:12px; margin-top:44px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hero">
+    <div class="tag">产品原型 · 2026-10-09</div>
+    <h1>引知智影 × AI Agent<br>一句话出片</h1>
+    <p>用户在任何 AI Agent 里说一句话 → 文案先过目 → 全自动出片 → 交付成片。<br>
+    不下载、不配置、不看说明书——把产品变成 Agent 的能力。</p>
+  </div>
+
+  <h2>体验流 <small>用户视角 · 五步走完一条片</small></h2>
+  <div class="card chat">
+    <div class="who">用户</div>
+    <div class="bubble me">帮我生成一条「人工智能如何改变普通人日常生活」的短视频，用我店铺的口吻</div>
+    <div class="who">AI Agent（引知智影出片）</div>
+    <div class="bubble agent">
+      好的，先给你文案过目（可以直接说 OK）：
+      <div class="draft">
+        <b>标题：</b>AI 不是来抢工作的，是来帮你的<br>
+        <b>文案：</b>很多人担心 AI 会让自己失业。其实真正用上 AI 的人，一天能干完过去三天的活……<br>
+        <b>包装：</b>商业质感 · 中文男声（你的声音） · 节奏配乐
+      </div>
+      <div class="actions">
+        <button class="btn primary">OK，直接出片</button>
+        <button class="btn">改两句</button>
+        <button class="btn">换个风格</button>
+      </div>
+    </div>
+    <div class="who">用户</div>
+    <div class="bubble me">OK，直接出片</div>
+    <div class="who">AI Agent</div>
+    <div class="bubble agent">
+      开工了（预计 3 分钟，扣 1 分钟配音额度）：
+      <div class="steps">
+        <div class="step done">✓ 写文案</div>
+        <div class="step done">✓ 精修</div>
+        <div class="step now">配音中…</div>
+        <div class="step">对字幕</div>
+        <div class="step">挑画面</div>
+        <div class="step">剪辑合成</div>
+      </div>
+    </div>
+    <div class="who">AI Agent</div>
+    <div class="bubble agent">
+      成片好了 🎬
+      <div class="deliver">
+        <div class="thumb"><div class="play"></div><span>AI 不是来抢工作的…</span></div>
+        <div class="meta">
+          <b>成片：</b>~/引知智影/output/AI不是来抢工作的.mp4<br>
+          <b>标题：</b>AI 不是来抢工作的，是来帮你的<br>
+          <b>封面：</b>已生成 · <b>文案：</b>已附在成片旁的 txt<br>
+          <b>发布建议：</b>小红书 / 抖音 · 推荐发布时段 12:00-13:00
+        </div>
+      </div>
+      <div class="quota">免费体验还剩 2 条 · 需要批量做 10 条？点这里看套餐 →</div>
+    </div>
+  </div>
+
+  <h2>行为红线 <small>写进 SKILL.md 的四条铁律</small></h2>
+  <div class="grid">
+    <div class="rule"><div class="no">1</div><h3>只问缺的</h3>
+      <p>凭据缺失/失效才问一次。本地模式复用 App 配置——全程零打扰。</p></div>
+    <div class="rule"><div class="no">2</div><h3>文案先过目</h3>
+      <p>AI 一键生成也必须让用户看到、能改。文案是人机合同，不搞黑盒。</p></div>
+    <div class="rule"><div class="no">3</div><h3>付费先报价</h3>
+      <p>生成前给预估（时长/费用/剩余条数），确认才开工。永不自动扣费。</p></div>
+    <div class="rule"><div class="no">4</div><h3>失败说人话</h3>
+      <p>报错=发生了什么+下一步做什么。零技术词汇，且能按建议重试成功。</p></div>
+  </div>
+
+  <h2>双模式 <small>不装 App 也能用，装了更省</small></h2>
+  <div class="modes">
+    <div class="mode a">
+      <div class="pill">模式 A · 本地（P0）</div>
+      <h3>装了引知智影 App</h3>
+      <p>Skill 自动发现本地服务 → 复用你配好的口令和素材库 → 出片。
+      素材不出你的电脑、克隆音色可直接用、本地素材自动对位。零安装零配置。</p>
+    </div>
+    <div class="mode b">
+      <div class="pill">模式 B · 云端（P1）</div>
+      <h3>没装 App</h3>
+      <p>走云端账号 + 配音时长扣费。任何 Agent、任何电脑都能出片，
+      商家在别人电脑上也能用「我的声音」。首条免费体验。</p>
+    </div>
+  </div>
+
+  <h2>能力结构 <small>90% 地基已有</small></h2>
+  <div class="card arch">
+    <b>SKILL.md</b>（Agent 说明书：触发语 + 四条铁律） →
+    <b>inzir_agent.py</b>（helper：探测服务 → 提交 → 进度回报 → 交付） →
+    <code>client_api</code>（已有：提交任务 / SSE 进度 / 写文案 / 用量报价 / 成片路径） →
+    <b>视频引擎</b>（已有：导演方案 · 包装模板 · 克隆音色 · 商家档案）<br>
+    新增只有两件：SKILL.md + helper 脚本。出片质量与 App 完全一致。
+  </div>
+
+  <div class="foot">引知智影 Inzir · AI Agent 出片原型 · docs/design/agent-skill-prototype.html</div>
+</div>
+</body>
+</html>
