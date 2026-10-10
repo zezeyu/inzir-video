@@ -161,12 +161,13 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         },
     ),
     "furniture_bottom": SubtitleTemplate(
-        # 家居口播：底部白字（2026-10-10 用户规范 v1）
-        # - 字体：叙黑体（Noto Sans CJK），干净无衬线
-        # - 位置：底部安全区，距底边 8-12%，水平居中
-        # - 颜色：白色 #FFFFFF，黑色细描边（低透明度感）
+        # 家居口播：底部白字（2026-10-10 用户规范 v1，2026-10-10 对齐参考片微调）
+        # - 字体：叙黑体（SourceHanSansCN-Medium），干净无衬线
+        # - 位置：safe_bottom（距底边 10%）；参考片实际约 22%，但规范定 8-12%
+        # - 颜色：白色 #FFFFFF，黑色细描边
         # - 动画：淡入 0.3-0.5s，淡出 0.3s（无弹跳/抖动）
-        # - 字号：36（720p 下约 15pt 视觉）
+        # - 字号：28（参考片更精致，36 太大）
+        # - 描边：0.5（参考片几乎无描边，0.8 太重）
         id="furniture_bottom",
         name_key="Subtitle Template Furniture Bottom",
         params={
@@ -176,9 +177,9 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_display_mode": "sentence",
             "subtitle_animation": "fade",
             "text_fore_color": "#FFFFFF",
-            "font_size": 36,
+            "font_size": 28,
             "stroke_color": "#000000",
-            "stroke_width": 0.8,
+            "stroke_width": 0.5,
             "text_background_color": False,
             "rounded_subtitle_background": False,
         },
