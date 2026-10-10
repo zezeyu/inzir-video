@@ -33,12 +33,13 @@ STICKER_TEMPLATES: dict[str, StickerTemplate] = {
     "welcome_home": StickerTemplate(
         id="welcome_home",
         name_key="Sticker Welcome Home",
-        text="WELCOME TO MY HOME",
+        text="W E L C O M E  T O  M Y  H O M E",  # 加空格模拟字间距
         font="BeVietnamPro-Medium.ttf",
         position="center",
-        opacity=0.25,  # 很淡，若隐若现
-        font_size=24,
+        opacity=0.4,  # 适度可见，不抢戏
+        font_size=32,
         text_color="#FFFFFF",
+        stroke_width=0.3,
     ),
     "hello_life": StickerTemplate(
         id="hello_life",

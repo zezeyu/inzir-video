@@ -98,6 +98,7 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         # - 字体：阿里妈妈东方大楷（书法艺术体，参考片用艺术字非黑体）
         # - 位置：顶部 15%，白字半透明
         # - 出现时机：仅开场 2s（display_seconds=2，参考片标题只在开头出现）
+        # - 字号：relative_size=0.09（720p下约65px，参考片约70px）
         # - 动画：淡入淡出
         id="furniture_title",
         name_key="Text Template Furniture Title",
@@ -112,6 +113,8 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         decorations=(),
         animation="fade",
         display_seconds=2.0,
+        relative_size=0.09,
+        y_ratio=0.15,
     ),
     "cream_sweet": TextTemplate(
         # 奶油甜：生活方式/暖内容
