@@ -646,24 +646,48 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
             y += text_h + line_gap
             continue
 
-        # 黄色闪电双色渲染：⚡ 用 accent 黄色，后面文字用蓝色
+        # 黄色闪电双色渲染：实心黄闪电（多边形）+ 蓝色文字。
+        # 不用 ⚡ 文本字形：抖音体等标题字体缺该字形会渲染为空。
         if line.startswith("⚡ "):
-            lightning_part = "⚡ "
             text_part = line[2:]
-            lightning_bbox = draw.textbbox((0, 0), lightning_part, font=font)
             text_bbox = draw.textbbox((0, 0), text_part, font=font)
-            lightning_w = lightning_bbox[2] - lightning_bbox[0]
             text_w = text_bbox[2] - text_bbox[0]
-            total_w = lightning_w + text_w
+            text_h = text_bbox[3] - text_bbox[1]
+            # 闪电尺寸：高取字号 0.85，宽取字号 0.48
+            bolt_h = int(font_size * 0.85)
+            bolt_w = int(font_size * 0.48)
+            text_gap = int(font_size * 0.28)
+            total_w = bolt_w + text_gap + text_w
             x_start = int((video_width - total_w) / 2)
+            # 与文字垂直居中对齐
+            text_cy = y - text_bbox[1] + text_h / 2
+            bolt_top = int(text_cy - bolt_h / 2)
             accent_color = _parse_color(getattr(tpl, "accent", "#FFD400"), 255)
-            draw.text((x_start - lightning_bbox[0], y - lightning_bbox[1]), lightning_part, font=font, fill=accent_color, stroke_width=stroke_width, stroke_fill=stroke_color)
-            draw.text((x_start + lightning_w - text_bbox[0], y - text_bbox[1]), text_part, font=font, fill=text_color, stroke_width=stroke_width, stroke_fill=stroke_color)
+            # 闪电折线多边形（上宽下尖的经典闪电形）
+            bx, by, bw, bh = x_start, bolt_top, bolt_w, bolt_h
+            draw.polygon(
+                [
+                    (bx + 0.58 * bw, by),
+                    (bx + 0.12 * bw, by + 0.58 * bh),
+                    (bx + 0.42 * bw, by + 0.58 * bh),
+                    (bx + 0.30 * bw, by + bh),
+                    (bx + 0.82 * bw, by + 0.40 * bh),
+                    (bx + 0.52 * bw, by + 0.40 * bh),
+                ],
+                fill=accent_color,
+            )
+            tx = x_start + bolt_w + text_gap - text_bbox[0]
+            ty = y - text_bbox[1]
+            if stroke_width > 0:
+                draw.text((tx, ty), text_part, font=font, fill=text_color,
+                          stroke_width=stroke_width, stroke_fill=stroke_color)
+            else:
+                draw.text((tx, ty), text_part, font=font, fill=text_color)
             bounds[0] = min(bounds[0], x_start)
             bounds[2] = max(bounds[2], x_start + total_w)
-            bounds[1] = min(bounds[1], y)
-            bounds[3] = max(bounds[3], y + max(lightning_bbox[3]-lightning_bbox[1], text_bbox[3]-text_bbox[1]))
-            y += max(lightning_bbox[3]-lightning_bbox[1], text_bbox[3]-text_bbox[1]) + line_gap
+            bounds[1] = min(bounds[1], min(bolt_top, y))
+            bounds[3] = max(bounds[3], y + text_h)
+            y += text_h + line_gap
             continue
 
         bbox = draw.textbbox((0, 0), line, font=font)
