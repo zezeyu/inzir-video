@@ -134,7 +134,7 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         animation="pop_in",
         display_seconds=2.0,
         relative_size=0.125,
-        y_ratio=0.12,
+        y_ratio=0.20,
     ),
     "cream_sweet": TextTemplate(
         # 奶油甜：生活方式/暖内容
