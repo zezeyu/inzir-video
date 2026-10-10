@@ -178,6 +178,26 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         y_ratio=0.17,
         display_seconds=5.5,
     ),
+    "home_vlog": TextTemplate(
+        # 家居口播风宋体标题（2026-10-10 引入，对标剪映样板视频2）：
+        # 宋体白字细描边、居中、距顶 18%、字号≈正文 1.5 倍（比 open_headline
+        # 略小一号），开头 4 秒显示后让位给底部字幕——克制版的开场标题。
+        id="home_vlog",
+        name_key="Text Template Home Vlog",
+        font="SourceHanSerifCN-Bold.otf",
+        banner="plain",
+        bg_start="#000000",
+        bg_end="#000000",
+        text_color="#FFFFFF",
+        stroke_color="#000000",
+        stroke_width=1.5,
+        accent="#000000",
+        decorations=(),
+        animation="fade_in",
+        relative_size=0.094,
+        y_ratio=0.18,
+        display_seconds=4.0,
+    ),
 }
 
 DEFAULT_TEXT_TEMPLATE_ID = "hot_red"

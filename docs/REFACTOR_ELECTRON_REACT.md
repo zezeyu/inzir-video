@@ -557,6 +557,28 @@ B-1 里的「AI 服务」和「声音引擎」两张卡提前做，其余页签�
 #### F.4 LLM 快档接线（db87323）
 - **规范**：量产型 `_generate_response` 调用一律带 `model_override=fast_model_override()`，不留"半途通道"
 - 9 处调用点 + director 默认 llm_fn + trending 两处
+
+#### F.5 标题质量收敛（第八十三批 2026-10-10）
+**根因**（用户用反推视频 2 模板剪了一条视频，发现两个具体问题）：
+1. 标题被一字不差切成「北美黑胡桃木的讲解不要超过20秒」→ 包装链路**只走启发式、不调 AI**，启发式还不剥指令文字
+2. 大字报样式（hot_red 等）整片挂满 25.8 秒 → 该路径根本没 display_seconds 概念
+
+**修复**：
+- **`template_matcher.refine_title_lines_with_llm()`**（新）：包装链路过标题时优先调 LLM
+  提 1-2 行 8 字内标题，失败回落启发式。LLM Key 缺失时零拖累。
+- **`template_matcher.strip_command_phrases()`**（新，被 `match_template` 和
+  `packaging_templates._heuristic_title_lines` 共享）：三轮迭代剥
+  - 尾部：`不要超过 X 秒/控制在 X 秒/30 秒以内/简短一些`
+  - 前缀：`请帮我写/麻烦给我/帮我做一个`
+  - 残留中文标点兜底
+- **`_title_overlay_clip` 显示窗口**：参数优先 → 模板兜底 → 默认 5s（之前是无上限）
+- **新模板 `home_vlog`**：宋体标题+4s 显示窗口+`beat_plain` 字幕+`friendly_owner` 配音，
+  进 `PACKAGING_ORDER` 末尾。对标用户反推的剪映参考片。
+
+**回归**：
+- 新增 4 项单测（`test_packaging_templates.py`）：指令剥离/启发式无残片/home_vlog 注册/规格
+- 顺手补 Muse `a060a01` 漏改的 `test_output_templates.py` 稳定 ID 期望列表
+- 定向回归 9 文件 **250 passed / 1 skipped / 73 subtests**
 - 配置：`llm_fast_model_name=deepseek-flash`（config.toml 不入库，本地写）
 
 ### 2026-10-09（执行代理，Linux 云端无人值守，约 18h）

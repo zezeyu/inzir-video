@@ -3,6 +3,58 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-10（第八十三批）：标题质量收敛——AI 提炼 + 指令剥离 + 显示窗口
+
+**需求依据**：用户反馈用新模板剪视频出现两个具体问题：
+1. 标题栏出现「北美黑胡桃木的讲解不要超过20秒」——AI 生成的文案被一字不差切成标题，污染结论；
+2. 整片挂满全片 25.8 秒的大标题（剪映参考片只挂开头 ~3 秒）。
+
+**根因（实锤）**：
+- 一键模式走 `packaging_templates._heuristic_title_lines`，**纯启发式、不调 AI**；
+- 启发式只按字符切，不剥离「请帮我写 / 不要超过 X 秒 / 控制在 X 字」这类指令性文字；
+- 大字报路径（hot_red 等老样式）没有 display_seconds 概念，整片常驻。
+
+**实现**：
+
+1. **包装链路接 AI 提炼**：新增 `template_matcher.refine_title_lines_with_llm(subject, script)`，
+   复用现有 LLM JSON 解析，失败回落启发式。`apply_packaging_template` 在模板没设
+   title_lines 时优先走 AI，AI 失败才有启发式，永不空手。
+2. **启发式 + AI 共享一个指令剥离器**：`template_matcher.strip_command_phrases()`
+   ——尾部 `不要超过 X 秒 / 控制在 X 秒以内 / 30 秒以内` 等；前缀 `请帮我 / 请帮我写 / 麻烦给我`；
+   三轮迭代+中英文标点清尾，自动把留下的「讲解」「设计」用作文案。
+3. **大字报补显示窗口**：`_title_overlay_clip` 里增加 `display_seconds` 读取：
+   参数优先 → 模板兜底 → 默认 5s，之后交给底部字幕。
+4. **新增 home_vlog 模板**（宋体标题+4s 显示窗口+`beat_plain` 字幕+`friendly_owner` 配音），
+   进入 `PACKAGING_ORDER` 末尾供用户选用，对标视频 2 风格。
+
+**附带修正**：
+- 顺手补 Muse 早晨 `a060a01` 漏改的 `test_output_templates.py` 稳定 ID 期望列表（`furniture_bottom`）。
+
+**验证**：
+
+- **新增 4 项单测**（`test_packaging_templates.py`）：strip 边界 / 启发式不出指令残片 /
+  home_vlog 注册存在 / home_vlog 模板规格符合视频 2。
+- **定向回归 9 个文件**：
+  `test_packaging_templates` + `test_output_templates` + `test_fancy_text` +
+  `test_creation_flow_ux` + `test_quick_create_intelligence` + `test_trending_page` +
+  `test_webui_creation_flow` + `test_video` + `test_task` + `test_subtitle`。
+  **250 passed / 1 skipped / 73 subtests**（绕代理；负载 1.96）。
+
+**改动的文件**：
+```
+app/services/template_matcher.py          | 新增 refine_title_lines_with_llm / strip_command_phrases
+app/services/packaging_templates.py      | 包装链路接 AI 提炼 + home_vlog 注册
+app/services/text_templates.py            | home_vlog text_template
+app/services/video.py                     | _title_overlay_clip 显示窗口
+test/services/test_packaging_templates.py | 4 项新增覆盖
+test/services/test_output_templates.py    | 补 Muse 漏改的稳定 ID
+```
+
+**遗留**：
+- 字体精细度（特指宋体描边、▶▶装饰条）要等**真实素材套上去**才能直观判断；
+  当前 home_vlog 模板规格是「视频 2 反推版」，实际出片需用户在 Mac 上剪一条首片验收。
+- 标题 AI 调用是按需触发（只有模板没设 title_lines 才调），LLM Key 缺失时不会拖累生成。
+
 ## 2026-10-10（第七十九批）：模板/追爆款/向导/路由/试听/字体批量修复
 
 **需求依据**：产品负责人 2026-10-10 凌晨 ~ 早上连续验收反馈：

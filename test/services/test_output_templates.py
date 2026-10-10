@@ -40,6 +40,8 @@ def test_template_ids_are_stable_business_ids():
         # 干净风格包装模板（2026-10-06：干净大方 / 快剪同款）
         "clean_safe",
         "beat_plain",
+        # 2026-10-10 a060a01：家居口播模板（反推视频2）
+        "furniture_bottom",
     }
     assert set(output_templates.VOICE_TEMPLATES) == {
         "friendly_owner",
