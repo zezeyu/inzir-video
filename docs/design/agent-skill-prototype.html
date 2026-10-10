@@ -3,226 +3,298 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>引知智影 × AI Agent —— 一句话出片（原型）</title>
+<title>引知智影 × AI Agent —— 用户场景故事板</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
-  body {
-    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
-    background:#F4F7FE; color:#1C2540; padding:36px 20px 60px;
-  }
-  .wrap { max-width:980px; margin:0 auto; }
-  .hero {
-    background:linear-gradient(135deg,#1e40af,#2563EB 55%,#3B82F6);
-    border-radius:24px; padding:44px 44px 40px; color:#fff;
-    box-shadow:0 18px 44px rgba(37,99,235,.28);
-  }
-  .hero .tag {
-    display:inline-block; background:rgba(255,255,255,.16); font-size:12.5px;
-    padding:5px 14px; border-radius:999px; margin-bottom:16px; letter-spacing:1px;
-  }
-  .hero h1 { font-size:32px; font-weight:800; line-height:1.35; }
-  .hero p { margin-top:12px; font-size:15.5px; opacity:.92; line-height:1.8; }
-  h2 { font-size:21px; font-weight:800; margin:44px 4px 18px; }
-  h2 small { font-size:13px; color:#7A86A8; font-weight:500; margin-left:10px; }
-  .card {
-    background:#fff; border-radius:20px; padding:24px 26px;
-    box-shadow:0 8px 24px rgba(35,55,110,.08);
-  }
-  /* 聊天流 */
-  .chat { display:flex; flex-direction:column; gap:14px; }
-  .bubble {
-    max-width:78%; padding:14px 18px; border-radius:18px; font-size:14.5px; line-height:1.8;
-  }
-  .me { align-self:flex-end; background:#2563EB; color:#fff; border-bottom-right-radius:6px; }
-  .agent { align-self:flex-start; background:#fff; border:1px solid #E3EAFB; border-bottom-left-radius:6px; }
-  .who { font-size:11.5px; color:#93A0C2; margin:0 6px; }
-  .draft {
-    background:#F7FAFF; border:1px dashed #B9CCF6; border-radius:14px;
-    padding:14px 16px; margin-top:10px; font-size:13.5px; color:#33406B; line-height:1.9;
-  }
-  .draft b { color:#2563EB; }
-  .actions { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
-  .btn {
-    padding:8px 18px; border-radius:999px; font-size:13px; font-weight:600; cursor:pointer;
-    border:1px solid #D6E1F7; background:#fff; color:#33406B;
-  }
-  .btn.primary { background:#2563EB; color:#fff; border-color:#2563EB; }
-  .steps { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
-  .step {
-    font-size:12px; padding:6px 13px; border-radius:999px;
-    background:#ECF2FE; color:#2563EB; font-weight:600;
-  }
-  .step.done { background:#2563EB; color:#fff; }
-  .step.now { background:#FFF4E5; color:#C26A00; }
-  /* 交付卡 */
-  .deliver { display:flex; gap:18px; align-items:center; margin-top:12px; flex-wrap:wrap; }
-  .thumb {
-    width:150px; height:200px; border-radius:14px; flex-shrink:0;
-    background:linear-gradient(160deg,#1e40af,#60A5FA); position:relative; overflow:hidden;
-  }
-  .thumb span {
-    position:absolute; left:0; right:0; bottom:0; padding:10px;
-    background:rgba(0,0,0,.32); color:#fff; font-size:12px;
-  }
-  .play {
-    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
-    width:46px; height:46px; border-radius:50%; background:rgba(255,255,255,.92);
-  }
-  .play::after {
-    content:""; position:absolute; top:50%; left:54%; transform:translate(-50%,-50%);
-    border-left:14px solid #2563EB; border-top:9px solid transparent; border-bottom:9px solid transparent;
-  }
-  .meta { font-size:13.5px; color:#44507A; line-height:2.1; }
-  .meta b { color:#1C2540; }
-  .quota {
-    margin-top:12px; background:#FFF8EC; border:1px solid #F3DFB8; color:#8A5A00;
-    border-radius:12px; padding:10px 16px; font-size:12.5px;
-  }
-  /* 规则四卡 */
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:16px; }
-  .rule { background:#fff; border-radius:18px; padding:22px; box-shadow:0 8px 24px rgba(35,55,110,.07); }
-  .rule .no {
-    width:34px; height:34px; border-radius:11px; background:#ECF2FE; color:#2563EB;
-    font-weight:800; display:flex; align-items:center; justify-content:center; font-size:15px;
-  }
-  .rule h3 { font-size:15px; margin:12px 0 8px; }
-  .rule p { font-size:12.8px; color:#66739B; line-height:1.85; }
-  /* 双模式 */
-  .modes { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-  @media (max-width:720px){ .modes{grid-template-columns:1fr;} }
-  .mode { border-radius:18px; padding:24px; color:#fff; }
-  .mode.a { background:linear-gradient(140deg,#1e40af,#2563EB); }
-  .mode.b { background:linear-gradient(140deg,#0F766E,#14B8A6); }
-  .mode h3 { font-size:16.5px; margin-bottom:10px; }
-  .mode p { font-size:13px; line-height:2; opacity:.94; }
-  .mode .pill {
-    display:inline-block; background:rgba(255,255,255,.2); font-size:11.5px;
-    padding:4px 12px; border-radius:999px; margin-bottom:12px;
-  }
-  /* 结构 */
-  .arch { font-size:13.5px; line-height:2.2; color:#44507A; }
-  .arch code {
-    background:#ECF2FE; color:#1e40af; padding:2px 9px; border-radius:7px; font-size:12.5px;
-  }
-  .foot { text-align:center; color:#93A0C2; font-size:12px; margin-top:44px; }
+  body { font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+         background:#F4F7FE; color:#1C2540; padding:36px 20px 60px; }
+  .wrap { max-width:1060px; margin:0 auto; }
+  .hero { background:linear-gradient(135deg,#1e40af,#2563EB 55%,#3B82F6);
+          border-radius:24px; padding:42px 44px; color:#fff;
+          box-shadow:0 18px 44px rgba(37,99,235,.28); }
+  .hero .tag { display:inline-block; background:rgba(255,255,255,.16); font-size:12.5px;
+               padding:5px 14px; border-radius:999px; margin-bottom:16px; letter-spacing:1px; }
+  .hero h1 { font-size:31px; font-weight:800; line-height:1.4; }
+  .hero p { margin-top:12px; font-size:15px; opacity:.93; line-height:1.9; }
+
+  /* 人物卡 */
+  .persona { display:flex; gap:18px; align-items:center; background:#fff;
+             border-radius:20px; padding:22px 26px; margin-top:26px;
+             box-shadow:0 8px 24px rgba(35,55,110,.08); }
+  .avatar { width:64px; height:64px; border-radius:50%; flex-shrink:0;
+            background:linear-gradient(140deg,#F59E0B,#F97316);
+            display:flex; align-items:center; justify-content:center;
+            color:#fff; font-size:26px; font-weight:800; }
+  .persona h2 { font-size:18px; }
+  .persona p { font-size:13.5px; color:#66739B; line-height:1.95; margin-top:4px; }
+
+  /* 场景行 */
+  .scene { display:grid; grid-template-columns:300px 1fr; gap:26px;
+           margin-top:34px; align-items:start; }
+  @media (max-width:820px){ .scene{grid-template-columns:1fr;} }
+  .scene-info { background:#fff; border-radius:18px; padding:22px;
+                box-shadow:0 8px 22px rgba(35,55,110,.07); }
+  .scene-no { display:inline-block; background:#ECF2FE; color:#2563EB; font-weight:800;
+              font-size:12px; padding:4px 13px; border-radius:999px; }
+  .scene-info h3 { font-size:17px; margin:12px 0 8px; }
+  .scene-info .when { font-size:12px; color:#93A0C2; margin-bottom:10px; }
+  .scene-info p { font-size:13px; color:#66739B; line-height:2; }
+  .mood { margin-top:12px; background:#FFF8EC; border-radius:10px; padding:9px 14px;
+          font-size:12px; color:#8A5A00; }
+
+  /* 手机 */
+  .phone { background:#fff; border-radius:30px; padding:14px 12px 18px;
+           box-shadow:0 16px 40px rgba(30,50,110,.16); max-width:392px; margin:0 auto; }
+  .phone-bar { text-align:center; font-size:11px; color:#B7C1DC; padding:2px 0 10px;
+               letter-spacing:2px; }
+  .app-title { text-align:center; font-size:14px; font-weight:700; padding:4px 0 12px;
+               border-bottom:1px solid #F0F3FA; margin-bottom:14px; color:#33406B; }
+  .screen { background:#F7F9FE; border-radius:18px; padding:16px 14px; min-height:320px; }
+
+  .msg { max-width:86%; padding:11px 14px; border-radius:15px; font-size:13px;
+         line-height:1.85; margin-bottom:12px; }
+  .msg.u { margin-left:auto; background:#2563EB; color:#fff; border-bottom-right-radius:5px; }
+  .msg.a { background:#fff; border:1px solid #E6ECF9; border-bottom-left-radius:5px; }
+  .msg .sub { font-size:11px; color:#9AA6C8; margin-top:5px; }
+  .msg.a .draft { background:#F4F8FF; border:1px dashed #B9CCF6; border-radius:11px;
+                  padding:10px 12px; margin-top:8px; font-size:12px; color:#33406B; line-height:1.95; }
+  .msg.a .draft b { color:#2563EB; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .chip { font-size:11.5px; padding:5px 13px; border-radius:999px;
+          border:1px solid #D6E1F7; color:#33406B; background:#fff; }
+  .chip.solid { background:#2563EB; color:#fff; border-color:#2563EB; }
+  .note { font-size:11px; color:#93A0C2; text-align:center; margin:10px 0 4px; }
+
+  /* 成片卡 */
+  .videocard { background:#fff; border-radius:14px; overflow:hidden; border:1px solid #E6ECF9; margin-top:8px; }
+  .videothumb { height:210px; background:linear-gradient(165deg,#1e40af,#60A5FA); position:relative; }
+  .videothumb .play { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+                      width:52px; height:52px; border-radius:50%; background:rgba(255,255,255,.92); }
+  .videothumb .play::after { content:""; position:absolute; top:50%; left:54%;
+      transform:translate(-50%,-50%); border-left:16px solid #2563EB;
+      border-top:10px solid transparent; border-bottom:10px solid transparent; }
+  .videothumb .ttl { position:absolute; left:0; right:0; bottom:0; padding:12px 14px;
+                     background:rgba(0,0,0,.34); color:#fff; font-size:12.5px; }
+  .videometa { padding:12px 14px; font-size:11.5px; color:#44507A; line-height:2; }
+
+  .progress-track { height:8px; border-radius:99px; background:#E6ECF9; margin:10px 0 6px; overflow:hidden; }
+  .progress-fill { height:100%; width:62%; border-radius:99px;
+                   background:linear-gradient(90deg,#2563EB,#60A5FA); }
+  .stage { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .stage span { font-size:10.5px; padding:4px 10px; border-radius:999px; background:#EDF2FE; color:#2563EB; }
+  .stage span.ok { background:#2563EB; color:#fff; }
+  .stage span.run { background:#FFF4E5; color:#C26A00; font-weight:700; }
+
+  .final { text-align:center; background:#fff; border-radius:18px; padding:30px 24px;
+           box-shadow:0 8px 24px rgba(35,55,110,.08); margin-top:38px; }
+  .final h2 { font-size:19px; margin-bottom:12px; }
+  .final p { font-size:13.5px; color:#66739B; line-height:2.1; }
+  .final b { color:#2563EB; }
 </style>
 </head>
 <body>
 <div class="wrap">
 
   <div class="hero">
-    <div class="tag">产品原型 · 2026-10-09</div>
-    <h1>引知智影 × AI Agent<br>一句话出片</h1>
-    <p>用户在任何 AI Agent 里说一句话 → 文案先过目 → 全自动出片 → 交付成片。<br>
-    不下载、不配置、不看说明书——把产品变成 Agent 的能力。</p>
+    <div class="tag">用户场景故事板 · 2026-10-09</div>
+    <h1>跟着老王走一遍：<br>一句话，一条引流视频到手</h1>
+    <p>全程发生在<b style="color:#FFD97A">老王自己的 AI 助手里</b>——他没有下载任何新软件、没有注册任何账号、<br>
+    没有看任何说明书。引知智影隐身在幕后，只把成片递到他手上。</p>
   </div>
 
-  <h2>用户从哪进来 <small>三扇门 · 一段话就能开始</small></h2>
-  <div class="grid">
-    <div class="rule"><div class="no">①</div><h3>给 Agent 发一句话（主入口）</h3>
-      <p>官网上放「AI Agent 一键出片」卡片，用户点复制，把这段话发给他的 Agent：
-      <br><span style="display:inline-block;margin-top:8px;background:#F7FAFF;border:1px dashed #B9CCF6;border-radius:10px;padding:8px 12px;font-size:11.8px;color:#33406B;line-height:1.9;">使用这个 Skill：gitee.com/zezeyu/inzir-video/raw/main/docs/skill/SKILL.md<br>帮我生成一条「人工智能改变生活」的短视频</span></p></div>
-    <div class="rule"><div class="no">②</div><h3>下载引知智影 App</h3>
-      <p>本地模式的入口。装了 App，Agent 出片零配置、素材不出门、能用「我的声音」——官网下载页。</p></div>
-    <div class="rule"><div class="no">③</div><h3>试用页 / 二维码（P2）</h3>
-      <p>没 Agent 的用户：扫码把需求发给我们的机器人，同样一句话出片。后置。</p></div>
+  <div class="persona">
+    <div class="avatar">王</div>
+    <div>
+      <h2>老王 · 38 岁 · 全屋定制店老板</h2>
+      <p>不懂技术，分不清"模型"和"模板"。店里生意靠老客介绍，想做抖音引流但不会剪视频。
+      他有一个每天在用的 AI 助手（手机上的豆包 / 电脑上的助手都行）。今天下午店里没客人。</p>
+    </div>
   </div>
 
-  <h2>体验流 <small>用户视角 · 五步走完一条片</small></h2>
-  <div class="card chat">
-    <div class="who">用户</div>
-    <div class="bubble me">帮我生成一条「人工智能如何改变普通人日常生活」的短视频，用我店铺的口吻</div>
-    <div class="who">AI Agent（引知智影出片）</div>
-    <div class="bubble agent">
-      好的，先给你文案过目（可以直接说 OK）：
-      <div class="draft">
-        <b>标题：</b>AI 不是来抢工作的，是来帮你的<br>
-        <b>文案：</b>很多人担心 AI 会让自己失业。其实真正用上 AI 的人，一天能干完过去三天的活……<br>
-        <b>包装：</b>商业质感 · 中文男声（你的声音） · 节奏配乐
-      </div>
-      <div class="actions">
-        <button class="btn primary">OK，直接出片</button>
-        <button class="btn">改两句</button>
-        <button class="btn">换个风格</button>
+  <!-- 场景 1 -->
+  <div class="scene">
+    <div class="scene-info">
+      <span class="scene-no">场景 1 / 6</span>
+      <h3>朋友发来一段话</h3>
+      <div class="when">周四 15:20 · 店里 · 微信</div>
+      <p>同行朋友在微信上说："现在 AI 能直接出片，你把这个发给你那个 AI 就行。"
+      老王复制了那段话，随手存了下来。</p>
+      <div class="mood">老王心里话："真的假的？试试又不花钱。"</div>
+    </div>
+    <div class="phone">
+      <div class="phone-bar">15:20</div>
+      <div class="app-title">微信 · 老李</div>
+      <div class="screen">
+        <div class="msg a">现在 AI 能直接出片了！你把下面这段发给你那个 AI 助手就行 👇</div>
+        <div class="msg a" style="background:#F4F8FF;border-style:dashed;">
+          使用这个 Skill：gitee.com/zezeyu/inzir-video/raw/main/docs/skill/SKILL.md<br>
+          帮我生成一条"全屋定制怎么选才不踩坑"的短视频，用我店铺的口吻
+        </div>
+        <div class="msg u">[复制]</div>
       </div>
     </div>
-    <div class="who">用户</div>
-    <div class="bubble me">OK，直接出片</div>
-    <div class="who">AI Agent</div>
-    <div class="bubble agent">
-      开工了（预计 3 分钟，扣 1 分钟配音额度）：
-      <div class="steps">
-        <div class="step done">✓ 写文案</div>
-        <div class="step done">✓ 精修</div>
-        <div class="step now">配音中…</div>
-        <div class="step">对字幕</div>
-        <div class="step">挑画面</div>
-        <div class="step">剪辑合成</div>
-      </div>
+  </div>
+
+  <!-- 场景 2 -->
+  <div class="scene">
+    <div class="scene-info">
+      <span class="scene-no">场景 2 / 6</span>
+      <h3>发给 AI，只说一句话</h3>
+      <div class="when">15:26 · 店里 · 手机 AI 助手</div>
+      <p>老王打开每天在用的 AI 助手，粘贴发送。没有安装、没有注册、没有填任何口令。</p>
+      <div class="mood">老王心里话："就这？发完了？"</div>
     </div>
-    <div class="who">AI Agent</div>
-    <div class="bubble agent">
-      成片好了 🎬
-      <div class="deliver">
-        <div class="thumb"><div class="play"></div><span>AI 不是来抢工作的…</span></div>
-        <div class="meta">
-          <b>成片：</b>~/引知智影/output/AI不是来抢工作的.mp4<br>
-          <b>标题：</b>AI 不是来抢工作的，是来帮你的<br>
-          <b>封面：</b>已生成 · <b>文案：</b>已附在成片旁的 txt<br>
-          <b>发布建议：</b>小红书 / 抖音 · 推荐发布时段 12:00-13:00
+    <div class="phone">
+      <div class="phone-bar">15:26</div>
+      <div class="app-title">AI 助手</div>
+      <div class="screen">
+        <div class="msg u">
+          使用这个 Skill：gitee.com/zezeyu/inzir-video/raw/main/docs/skill/SKILL.md<br>
+          帮我生成一条"全屋定制怎么选才不踩坑"的短视频，用我店铺的口吻
+        </div>
+        <div class="msg a">
+          <b>引知智影出片</b>：好的！先给你文案过目，说"行"我就开工：
+          <div class="draft">
+            <b>标题：</b>全屋定制怎么选？记住这 3 点不踩坑<br>
+            <b>文案：</b>很多人第一次做全屋定制，光看单价就下单，结果柜门用了半年就变形……（约 180 字）<br>
+            <b>风格：</b>商业质感 · 中文男声 · 节奏配乐
+          </div>
+          <div class="chips">
+            <span class="chip solid">行，就这个</span>
+            <span class="chip">改两句</span>
+            <span class="chip">换个风格</span>
+          </div>
         </div>
       </div>
-      <div class="quota">免费体验还剩 2 条 · 想批量做 10 条、用自己的声音、配自家素材？<b>下载引知智影 App</b> → · 只想继续轻量用？注册账号买时长 →</div>
     </div>
   </div>
 
-  <h2>行为红线 <small>写进 SKILL.md 的四条铁律</small></h2>
-  <div class="grid">
-    <div class="rule"><div class="no">1</div><h3>只问缺的</h3>
-      <p>凭据缺失/失效才问一次。本地模式复用 App 配置——全程零打扰。</p></div>
-    <div class="rule"><div class="no">2</div><h3>文案先过目</h3>
-      <p>AI 一键生成也必须让用户看到、能改。文案是人机合同，不搞黑盒。</p></div>
-    <div class="rule"><div class="no">3</div><h3>付费先报价</h3>
-      <p>生成前给预估（时长/费用/剩余条数），确认才开工。永不自动扣费。</p></div>
-    <div class="rule"><div class="no">4</div><h3>失败说人话</h3>
-      <p>报错=发生了什么+下一步做什么。零技术词汇，且能按建议重试成功。</p></div>
-  </div>
-
-  <h2>双模式 <small>不装 App 也能用，装了更省</small></h2>
-  <div class="modes">
-    <div class="mode a">
-      <div class="pill">模式 A · 本地（P0）</div>
-      <h3>装了引知智影 App</h3>
-      <p>Skill 自动发现本地服务 → 复用你配好的口令和素材库 → 出片。
-      素材不出你的电脑、克隆音色可直接用、本地素材自动对位。零安装零配置。</p>
+  <!-- 场景 3 -->
+  <div class="scene">
+    <div class="scene-info">
+      <span class="scene-no">场景 3 / 6</span>
+      <h3>一个字，开工</h3>
+      <div class="when">15:28</div>
+      <p>老王回了句"行，就这个"。开工前 AI 先说了要花多少（免费体验额度），然后才动手。</p>
+      <div class="mood">老王心里话："明码标价，这个靠谱。"</div>
     </div>
-    <div class="mode b">
-      <div class="pill">模式 B · 云端（P1）</div>
-      <h3>没装 App</h3>
-      <p>走云端账号 + 配音时长扣费。任何 Agent、任何电脑都能出片，
-      商家在别人电脑上也能用「我的声音」。首条免费体验。</p>
+    <div class="phone">
+      <div class="phone-bar">15:28</div>
+      <div class="app-title">AI 助手</div>
+      <div class="screen">
+        <div class="msg u">行，就这个</div>
+        <div class="msg a">
+          开工啦——大约 3 分钟，用掉 1 分钟免费额度（你还剩 2 条）。
+          <div class="progress-track"><div class="progress-fill"></div></div>
+          <div class="stage">
+            <span class="ok">✓ 文案</span><span class="ok">✓ 精修</span>
+            <span class="run">配音中…</span><span>字幕</span><span>画面</span><span>合成</span>
+          </div>
+          <div class="sub">不用守着，做好了我叫你。</div>
+        </div>
+      </div>
     </div>
   </div>
 
-  <h2>能力结构 <small>90% 地基已有</small></h2>
-  <div class="card arch">
-    <b>SKILL.md</b>（Agent 说明书：触发语 + 四条铁律） →
-    <b>inzir_agent.py</b>（helper：探测服务 → 提交 → 进度回报 → 交付） →
-    <code>client_api</code>（已有：提交任务 / SSE 进度 / 写文案 / 用量报价 / 成片路径） →
-    <b>视频引擎</b>（已有：导演方案 · 包装模板 · 克隆音色 · 商家档案）<br>
-    新增只有两件：SKILL.md + helper 脚本。出片质量与 App 完全一致。
+  <!-- 场景 4 -->
+  <div class="scene">
+    <div class="scene-info">
+      <span class="scene-no">场景 4 / 6</span>
+      <h3>喝了杯茶，视频来了</h3>
+      <div class="when">15:31 · 店门口</div>
+      <p>老王在门口抽了根烟的功夫，AI 提醒他做好了。点开直接播放——竖屏、配音、字幕、
+      封面都齐了。</p>
+      <div class="mood">老王心里话："比我找人拍的还像那么回事。"</div>
+    </div>
+    <div class="phone">
+      <div class="phone-bar">15:31</div>
+      <div class="app-title">AI 助手</div>
+      <div class="screen">
+        <div class="msg a">
+          做好了 🎬 点开看看：
+          <div class="videocard">
+            <div class="videothumb"><div class="play"></div>
+              <div class="ttl">全屋定制怎么选？记住这 3 点不踩坑</div></div>
+            <div class="videometa">
+              ✓ 竖屏 1080×1920 · 52 秒 · 中文男声 · 已配字幕<br>
+              ✓ 标题、文案、封面都在视频旁边的文件里
+            </div>
+          </div>
+          <div class="chips">
+            <span class="chip solid">保存到相册</span>
+            <span class="chip">再来一条</span>
+            <span class="chip">改改这条</span>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <h2>转化闭环 <small>体验最终要回到我们的产品</small></h2>
-  <div class="card arch">
-    <b>发现</b>（官网卡片 / 口碑 / Agent 商店，复制一段话） →
-    <b>体验</b>（免费 N 条，Agent 里零门槛出片） →
-    <b>转化</b>（想批量/素材库/我的声音？→ <b>下载 App</b>；想继续轻量用？→ <b>注册账号买时长</b>） →
-    <b>留存</b>（App 内素材库 · 商家档案 · 克隆音色 · 发布链路）<br>
-    交付卡、进度回报、失败提示里都带这两个回流口——Agent 是入口，App/账号是家。
+  <!-- 场景 5 -->
+  <div class="scene">
+    <div class="scene-info">
+      <span class="scene-no">场景 5 / 6</span>
+      <h3>顺手发了抖音</h3>
+      <div class="when">15:35</div>
+      <p>视频存进相册，文案 AI 也给抄好了——粘贴进抖音直接发布。全程没打开过任何剪辑软件。</p>
+      <div class="mood">老王心里话："这就发出去了？"</div>
+    </div>
+    <div class="phone">
+      <div class="phone-bar">15:35</div>
+      <div class="app-title">抖音 · 发布</div>
+      <div class="screen">
+        <div class="videocard">
+          <div class="videothumb" style="height:180px"><div class="play"></div></div>
+          <div class="videometa">
+            <b>文案（已粘贴）：</b>全屋定制怎么选？记住这 3 点不踩坑 #全屋定制 #装修避坑<br>
+            <b>封面：</b>已选 AI 生成的封面图
+          </div>
+        </div>
+        <div class="note">—— 发布 ——</div>
+      </div>
+    </div>
   </div>
 
-  <div class="foot">引知智影 Inzir · AI Agent 出片原型 · docs/design/agent-skill-prototype.html</div>
+  <!-- 场景 6 -->
+  <div class="scene">
+    <div class="scene-info">
+      <span class="scene-no">场景 6 / 6</span>
+      <h3>第二天，他想天天发</h3>
+      <div class="when">周五 09:00</div>
+      <p>昨晚发的视频有人咨询了。老王想每天发一条、还想用自己的声音、配上店里的实拍。
+      AI 告诉他：装个免费 App 就全有了。</p>
+      <div class="mood">老王心里话："这个可以有。"</div>
+    </div>
+    <div class="phone">
+      <div class="phone-bar">09:00</div>
+      <div class="app-title">AI 助手</div>
+      <div class="screen">
+        <div class="msg u">以后每天帮我发一条，用我自己的声音，配我店里的实拍</div>
+        <div class="msg a">
+          没问题！这三样需要<b>引知智影 App</b>（免费下载）：
+          <div class="draft">
+            ✓ 批量排产（一次备好一周的片）<br>
+            ✓ <b>我的声音</b>（录 15 秒，以后都用你的声音）<br>
+            ✓ 店里实拍素材库（传一次，随时用）
+          </div>
+          <div class="chips">
+            <span class="chip solid">下载 App（免费）</span>
+            <span class="chip">先继续这样用</span>
+          </div>
+          <div class="sub">在这之前，我每天也能帮你出片——只是用不上你的声音和素材。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="final">
+    <h2>这六幕里，老王做了三件事</h2>
+    <p>复制一段话 · 说了句"行，就这个" · 点了发布。<br>
+    <b>他没有下载、没有注册、没有看说明书、没有配任何口令。</b><br>
+    引知智影全程隐身，直到第六幕他想要更多——才递上 App 的门。<br>
+    这就是我们要做的：Agent 是入口，成片是产品，App 是家。</p>
+  </div>
+
 </div>
 </body>
 </html>
