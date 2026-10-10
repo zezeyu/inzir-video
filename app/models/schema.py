@@ -192,6 +192,9 @@ class VideoParams(BaseModel):
     title_lines: Optional[List[str]] = None  # 顶部标题条文字（1-2 行），空=不显示
     title_style: Optional[str] = ""  # 标题条样式：red_ribbon（红底白字斜条）等
     sticker_style: Optional[str] = ""  # 中央装饰贴纸：welcome_home 等；空=不加
+    # 贴纸分段时间：[{"start_sec": 12.0, "end_sec": 35.0}]
+    # 参考片：仅B-roll时显示。空=全程显示。
+    sticker_segments: Optional[List[dict]] = None
     # 分段标题卡：[{"start_sec": 12.0, "lines": ["宋山序158㎡", "法式复古案例"], "duration": 3.0}]
     # 用于参考片式的段落标题（每个案例段开头显示）。空=用 title_lines 单标题逻辑。
     title_segments: Optional[List[dict]] = None

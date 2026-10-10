@@ -2319,16 +2319,36 @@ def generate_video(
                 logger.info(f"title segments applied: {len(title_segments)} segments")
 
         # 贴纸：中央装饰（如 WELCOME TO MY HOME）
-        sticker_overlay = _sticker_overlay_clip(
-            params, (video_width, video_height), video_clip.duration
-        )
-        if sticker_overlay is not None:
-            video_clip = CompositeVideoClip([video_clip, sticker_overlay])
-            clip_stack.callback(video_clip.close)
-            logger.info(
-                f"sticker overlay applied (style={params.sticker_style}, "
-                f"size={video_width}x{video_height})"
+        # 支持分段时间：sticker_segments=[{"start_sec":12,"end_sec":35}]
+        sticker_segments = getattr(params, "sticker_segments", None) or []
+        if sticker_segments and params.sticker_style:
+            for seg in sticker_segments:
+                seg_start = float(seg.get("start_sec", 0))
+                seg_end = float(seg.get("end_sec", video_clip.duration))
+                if seg_start >= video_clip.duration:
+                    continue
+                seg_dur = min(seg_end - seg_start, video_clip.duration - seg_start)
+                if seg_dur <= 0:
+                    continue
+                seg_clip = _sticker_overlay_clip(
+                    params, (video_width, video_height), seg_dur
+                )
+                if seg_clip is not None:
+                    seg_clip = seg_clip.with_start(seg_start).with_duration(seg_dur)
+                    video_clip = CompositeVideoClip([video_clip, seg_clip])
+                    clip_stack.callback(seg_clip.close)
+            logger.info(f"sticker segments applied: {len(sticker_segments)} segments")
+        else:
+            sticker_overlay = _sticker_overlay_clip(
+                params, (video_width, video_height), video_clip.duration
             )
+            if sticker_overlay is not None:
+                video_clip = CompositeVideoClip([video_clip, sticker_overlay])
+                clip_stack.callback(video_clip.close)
+                logger.info(
+                    f"sticker overlay applied (style={params.sticker_style}, "
+                    f"size={video_width}x{video_height})"
+                )
 
         bgm_enabled = bgm_service.should_use_bgm(
             params.bgm_type, params.bgm_volume
