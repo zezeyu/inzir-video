@@ -207,6 +207,10 @@ def _synthesize_preview(
     # 与配音流程一致：voice_id 先 parse_voice_name 去性别后缀
     #（前端传 zh-CN-XiaoxiaoNeural-Female，tts 要 zh-CN-XiaoxiaoNeural）
     vid = voice.parse_voice_name(voice_id)
+    # 2026-10-10 fix：Mimo 音色强制用 mimo-tts，不依赖 config 里的 tts_server
+    #（用户可能在选音色页试听，但还没保存 TTS 服务器设置）
+    if voice.is_mimo_voice(vid):
+        tts_server = "mimo-tts"
     fingerprint = _preview_fingerprint(
         preview_type=preview_type,
         content=text,
