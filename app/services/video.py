@@ -543,6 +543,9 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
     decorations = getattr(tpl, "decorations", ()) or ()
     if "yellow_arrow" in decorations and lines:
         lines[0] = "▶▶ " + lines[0]
+    # 黄色闪电前缀：⚡ + 标题
+    if "lightning" in decorations and lines:
+        lines[0] = "⚡ " + lines[0]
     font_path = os.path.join(utils.font_dir(), tpl.font)
     if not os.path.exists(font_path):
         font_path = os.path.join(utils.font_dir(), "MicrosoftYaHeiBold.ttc")
@@ -625,6 +628,26 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
             bounds[1] = min(bounds[1], y)
             bounds[3] = max(bounds[3], y + max(arrow_bbox[3]-arrow_bbox[1], text_bbox[3]-text_bbox[1]))
             y += max(arrow_bbox[3]-arrow_bbox[1], text_bbox[3]-text_bbox[1]) + line_gap
+            continue
+
+        # 黄色闪电双色渲染：⚡ 用 accent 黄色，后面文字用蓝色
+        if line.startswith("⚡ "):
+            lightning_part = "⚡ "
+            text_part = line[2:]
+            lightning_bbox = draw.textbbox((0, 0), lightning_part, font=font)
+            text_bbox = draw.textbbox((0, 0), text_part, font=font)
+            lightning_w = lightning_bbox[2] - lightning_bbox[0]
+            text_w = text_bbox[2] - text_bbox[0]
+            total_w = lightning_w + text_w
+            x_start = int((video_width - total_w) / 2)
+            accent_color = _parse_color(getattr(tpl, "accent", "#FFD400"), 255)
+            draw.text((x_start - lightning_bbox[0], y - lightning_bbox[1]), lightning_part, font=font, fill=accent_color, stroke_width=stroke_width, stroke_fill=stroke_color)
+            draw.text((x_start + lightning_w - text_bbox[0], y - text_bbox[1]), text_part, font=font, fill=text_color, stroke_width=stroke_width, stroke_fill=stroke_color)
+            bounds[0] = min(bounds[0], x_start)
+            bounds[2] = max(bounds[2], x_start + total_w)
+            bounds[1] = min(bounds[1], y)
+            bounds[3] = max(bounds[3], y + max(lightning_bbox[3]-lightning_bbox[1], text_bbox[3]-text_bbox[1]))
+            y += max(lightning_bbox[3]-lightning_bbox[1], text_bbox[3]-text_bbox[1]) + line_gap
             continue
 
         bbox = draw.textbbox((0, 0), line, font=font)
