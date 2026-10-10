@@ -2289,6 +2289,35 @@ def generate_video(
                 f"size={video_width}x{video_height})"
             )
 
+        # 分段标题卡：title_segments = [{"start_sec": 12, "lines": [...], "duration": 3}]
+        # 参考片式：每个案例段开头显示不同标题
+        title_segments = getattr(params, "title_segments", None) or []
+        if title_segments and params.title_style:
+            from app.services import text_templates
+            tpl = text_templates.get_text_template(params.title_style)
+            if tpl:
+                for seg in title_segments:
+                    seg_start = float(seg.get("start_sec", 0))
+                    seg_lines = seg.get("lines", [])
+                    seg_duration = float(seg.get("duration", 0) or 0)
+                    if not seg_lines or seg_start >= video_clip.duration:
+                        continue
+                    # 临时替换 title_lines 渲染该段
+                    orig_lines = params.title_lines
+                    params.title_lines = seg_lines
+                    seg_clip = _plain_title_overlay_clip(
+                        params, tpl, (video_width, video_height), video_clip.duration
+                    )
+                    params.title_lines = orig_lines
+                    if seg_clip is not None:
+                        # 设置开始时间和时长
+                        max_dur = video_clip.duration - seg_start
+                        dur = min(seg_duration or 3.0, max_dur)
+                        seg_clip = seg_clip.with_start(seg_start).with_duration(dur)
+                        video_clip = CompositeVideoClip([video_clip, seg_clip])
+                        clip_stack.callback(seg_clip.close)
+                logger.info(f"title segments applied: {len(title_segments)} segments")
+
         # 贴纸：中央装饰（如 WELCOME TO MY HOME）
         sticker_overlay = _sticker_overlay_clip(
             params, (video_width, video_height), video_clip.duration
