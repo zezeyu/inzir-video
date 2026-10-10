@@ -161,23 +161,24 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         },
     ),
     "furniture_bottom": SubtitleTemplate(
-        # 家居口播：底部白字（2026-10-10 用户规范 v1，2026-10-10 对齐参考片微调）
-        # - 字体：叙黑体（SourceHanSansCN-Medium），干净无衬线
-        # - 位置：safe_bottom（距底边 10%）；参考片实际约 22%，但规范定 8-12%
+        # 家居口播：底部白字（2026-10-10 对齐 训练视频模板/装修行业.mp4 实测）
+        # - 字体：SourceHanSansCN-Medium，干净无衬线
+        # - 位置：custom 76%（参考片实测，距顶 76%）
         # - 颜色：白色 #FFFFFF，黑色细描边
-        # - 动画：淡入 0.3-0.5s，淡出 0.3s（无弹跳/抖动）
-        # - 字号：28（参考片更精致，36 太大）
-        # - 描边：0.5（参考片几乎无描边，0.8 太重）
+        # - 字号：22（参考片精致小字，36/28 都太大）
+        # - 描边：0.5（参考片几乎无描边）
+        # - 动画：淡入 0.3-0.5s，淡出 0.3s
         id="furniture_bottom",
         name_key="Subtitle Template Furniture Bottom",
         params={
             "subtitle_enabled": True,
             "font_name": "SourceHanSansCN-Medium.otf",
-            "subtitle_position": "safe_bottom",
+            "subtitle_position": "custom",
+            "custom_position": 76,
             "subtitle_display_mode": "sentence",
             "subtitle_animation": "fade",
             "text_fore_color": "#FFFFFF",
-            "font_size": 28,
+            "font_size": 22,
             "stroke_color": "#000000",
             "stroke_width": 0.5,
             "text_background_color": False,
