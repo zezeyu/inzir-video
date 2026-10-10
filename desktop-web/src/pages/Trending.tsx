@@ -96,7 +96,7 @@ export function Trending() {
       return;
     }
     setWizard({ script });
-    nav("/wizard");
+    nav("/create");
   };
 
   return (

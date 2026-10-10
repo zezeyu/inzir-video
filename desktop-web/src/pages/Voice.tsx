@@ -431,7 +431,7 @@ function CloneStudio() {
       </Card>
       <div className="hint mt-2">
         设为默认后，做视频第③步会自动用这个声音。也可以点"用这个声音"直接去做视频。
-        <button className="text-primary font-bold ml-1" onClick={() => nav("/wizard")}>
+        <button className="text-primary font-bold ml-1" onClick={() => nav("/create")}>
           去做视频
         </button>
       </div>
