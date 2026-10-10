@@ -144,6 +144,43 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         title_style="hot_red",  # 爆款红条
         cover_file="",
     ),
+    # 2026-10-10 反推：训练视频模板/物流行业2.mp4
+    # 蓝白标题条（"海南进岛汽车托运"白字蓝底 + "2000公里如何收费"箭头装饰）
+    # 底部白字黑描边字幕，专业高对比
+    "logistics_blue": PackagingTemplate(
+        id="logistics_blue",
+        name_key="Packaging Logistics Blue",
+        desc_key="Packaging Logistics Blue Desc",
+        icon="🚛",
+        accent="#1565C0",
+        subtitle_template="furniture_bottom",  # 白字细描边，底部安全区
+        voice_template="calm_boss",
+        transition="",
+        clip_duration=3,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.15,
+        title_style="blue_bubble",  # 蓝白标题
+        cover_file="",
+    ),
+    # 2026-10-10 反推：训练视频模板/物流行业3.mp4
+    # 泡泡风标题（"国庆用车新思路"白字蓝红粗描边），抓眼球
+    "logistics_pop": PackagingTemplate(
+        id="logistics_pop",
+        name_key="Packaging Logistics Pop",
+        desc_key="Packaging Logistics Pop Desc",
+        icon="🎈",
+        accent="#E60023",
+        subtitle_template="hot_quote",  # 粗描边字幕
+        voice_template="energetic_seeding",
+        transition="ZoomIn",
+        clip_duration=2,
+        clip_speed=1.05,
+        bgm_type="random",
+        bgm_volume=0.2,
+        title_style="blue_bubble",  # 泡泡标题
+        cover_file="",
+    ),
     "story_emotional": PackagingTemplate(
         id="story_emotional",
         name_key="Packaging Story Emotional",
@@ -322,6 +359,8 @@ PACKAGING_ORDER: tuple[str, ...] = (
     "story_emotional",
     "product_fast",
     "tutorial_pro",
+    "logistics_blue",  # 2026-10-10 反推：训练视频模板/物流行业2.mp4
+    "logistics_pop",  # 2026-10-10 反推：训练视频模板/物流行业3.mp4
     "home_vlog",  # 2026-10-10：第八十六批注册，热门 5 模板之后
     "clean_news",
     "beat_story",

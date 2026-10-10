@@ -182,6 +182,10 @@ _TRANSITION_MODE_VALUES = {
     "slide-out": "SlideOut",
     "zoom-in": "ZoomIn",
     "zoom-out": "ZoomOut",
+    "flash-in": "FlashIn",
+    "flash-out": "FlashOut",
+    "blur-in": "BlurIn",
+    "blur-out": "BlurOut",
 }
 
 # 单任务 argparse 和批量清单必须共享同一份字幕位置取值，避免再次出现
