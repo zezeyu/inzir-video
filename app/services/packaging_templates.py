@@ -157,7 +157,7 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         clip_speed=0.95,
         bgm_type="random",
         bgm_volume=0.15,
-        title_style="",
+        title_style="cream_sweet",  # 温暖标题
         cover_file="",
     ),
     "product_fast": PackagingTemplate(
