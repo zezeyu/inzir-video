@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -37,6 +37,14 @@ export function Trending() {
   const [fetching, setFetching] = useState(false);
   const [rewriting, setRewriting] = useState(false);
   const [error, setError] = useState("");
+  const draftRef = useRef<HTMLDivElement>(null);
+
+  // 改写完成后自动滚动到文案编辑器
+  useEffect(() => {
+    if (draft && draftRef.current) {
+      draftRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [draft]);
 
   const fetchPosts = async () => {
     const kw = keyword.trim();
@@ -196,26 +204,12 @@ export function Trending() {
               );
             })}
           </div>
-
-          {/* AI 改写按钮 */}
-          {selected.size > 0 && (
-            <div className="mt-4 flex justify-center">
-              <Button onClick={rewrite} disabled={rewriting} size="lg">
-                {rewriting ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Sparkles size={16} />
-                )}
-                AI 改写（已选 {selected.size} 条）
-              </Button>
-            </div>
-          )}
         </div>
       )}
 
       {/* 草稿编辑器 */}
       {draft && (
-        <Card className="mt-5">
+        <Card className="mt-5" ref={draftRef as never}>
           <CardBody>
             <div className="text-[15px] font-extrabold mb-3 flex items-center gap-2">
               <Sparkles size={16} className="text-primary" />
@@ -238,6 +232,23 @@ export function Trending() {
             </div>
           </CardBody>
         </Card>
+      )}
+
+      {/* 吸底操作栏：选中后常驻可见，不用滚动找按钮 */}
+      {selected.size > 0 && !draft && (
+        <div className="fixed bottom-0 left-60 right-0 z-30 bg-white/95 backdrop-blur border-t border-line px-6 py-3.5 flex items-center justify-between shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+          <div className="text-[14px] text-ink-soft">
+            已选 <span className="font-extrabold text-primary">{selected.size}</span> 条爆款
+          </div>
+          <Button onClick={rewrite} disabled={rewriting} size="lg">
+            {rewriting ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <Sparkles size={16} />
+            )}
+            {rewriting ? "改写中…" : "AI 改写"}
+          </Button>
+        </div>
       )}
     </div>
   );
