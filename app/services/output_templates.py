@@ -228,6 +228,25 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "stroke_width": 3,
         },
     ),
+    "logistics_quote": SubtitleTemplate(
+        # 物流蓝：白字粗黑描边无高亮（对照 训练视频模板/物流行业2.mp4）
+        id="logistics_quote",
+        name_key="Subtitle Template Logistics Quote",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "MicrosoftYaHeiBold.ttc",
+            "subtitle_position": "custom",
+            "custom_position": 79,
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "fade",
+            "text_fore_color": "#FFFFFF",
+            "stroke_color": "#000000",
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+            "font_size": 40,
+            "stroke_width": 2.5,
+        },
+    ),
     "tech_neon": SubtitleTemplate(
         # 科技感：深色圆角底板 + 青蓝霓虹描边，关键词高亮同色，适合数码/科技题材
         id="tech_neon",
