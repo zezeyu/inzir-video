@@ -607,27 +607,43 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
 
     bounds = [video_width, video_height, 0, 0]
     for line in lines:
-        # 黄色箭头双色渲染：▶▶ 用 accent 黄色，后面文字用白色
+        # 黄色双箭头双色渲染：两个实心黄三角（多边形）+ 白色文字。
+        # 不用 ▶ 文本字形：抖音体等标题字体缺该字形会渲染为空。
         if line.startswith("▶▶ "):
-            arrow_part = "▶▶ "
             text_part = line[3:]
-            # 计算宽度以居中
-            arrow_bbox = draw.textbbox((0, 0), arrow_part, font=font)
             text_bbox = draw.textbbox((0, 0), text_part, font=font)
-            arrow_w = arrow_bbox[2] - arrow_bbox[0]
             text_w = text_bbox[2] - text_bbox[0]
-            total_w = arrow_w + text_w
+            text_h = text_bbox[3] - text_bbox[1]
+            # 三角尺寸：高取字号 0.72，宽取字号 0.5
+            tri_h = int(font_size * 0.72)
+            tri_w = int(font_size * 0.50)
+            tri_gap = int(font_size * 0.14)
+            text_gap = int(font_size * 0.28)
+            arrows_w = tri_w * 2 + tri_gap
+            total_w = arrows_w + text_gap + text_w
             x_start = int((video_width - total_w) / 2)
-            # 箭头（黄色）
+            # 与文字垂直居中对齐
+            text_cy = y - text_bbox[1] + text_h / 2
+            tri_top = int(text_cy - tri_h / 2)
             accent_color = _parse_color(getattr(tpl, "accent", "#FFD246"), 255)
-            draw.text((x_start - arrow_bbox[0], y - arrow_bbox[1]), arrow_part, font=font, fill=accent_color, stroke_width=stroke_width, stroke_fill=stroke_color)
-            # 文字（白色）
-            draw.text((x_start + arrow_w - text_bbox[0], y - text_bbox[1]), text_part, font=font, fill=text_color, stroke_width=stroke_width, stroke_fill=stroke_color)
+            for k in range(2):
+                x0 = x_start + k * (tri_w + tri_gap)
+                draw.polygon(
+                    [(x0, tri_top), (x0, tri_top + tri_h), (x0 + tri_w, tri_top + tri_h / 2)],
+                    fill=accent_color,
+                )
+            tx = x_start + arrows_w + text_gap - text_bbox[0]
+            ty = y - text_bbox[1]
+            if stroke_width > 0:
+                draw.text((tx, ty), text_part, font=font, fill=text_color,
+                          stroke_width=stroke_width, stroke_fill=stroke_color)
+            else:
+                draw.text((tx, ty), text_part, font=font, fill=text_color)
             bounds[0] = min(bounds[0], x_start)
             bounds[2] = max(bounds[2], x_start + total_w)
-            bounds[1] = min(bounds[1], y)
-            bounds[3] = max(bounds[3], y + max(arrow_bbox[3]-arrow_bbox[1], text_bbox[3]-text_bbox[1]))
-            y += max(arrow_bbox[3]-arrow_bbox[1], text_bbox[3]-text_bbox[1]) + line_gap
+            bounds[1] = min(bounds[1], min(tri_top, y))
+            bounds[3] = max(bounds[3], y + text_h)
+            y += text_h + line_gap
             continue
 
         # 黄色闪电双色渲染：⚡ 用 accent 黄色，后面文字用蓝色
