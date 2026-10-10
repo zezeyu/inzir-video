@@ -1026,6 +1026,8 @@
     "Packaging Clean News Desc": "White captions with thin outline, bottom safe area, top headline. Calm and tidy.",
     "Packaging Beat Story": "Beat Cut",
     "Packaging Beat Story Desc": "Hard cuts, fast pace, bold white captions, opening headline. Modeled on hit videos.",
+    "Packaging Home Vlog": "Home Vlog",
+    "Packaging Home Vlog Desc": "Song-type headline, thin-stroke white captions, headline vanishes after 4s. The safest pick for home goods explanations.",
     "Subtitle Template Tech Neon": "Tech Neon",
     "Compliance Auto Adjusted": "Auto-adjusted {count} risky phrases for safer posting",
     "Compliance Change Caption": "Automatically softened these phrases: {changes}. Prefer the original? Edit the script and regenerate.",
