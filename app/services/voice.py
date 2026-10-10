@@ -15,6 +15,7 @@ import time
 import unicodedata
 import wave
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Union
 from urllib.parse import urlparse
 from xml.sax.saxutils import escape, unescape
@@ -1847,6 +1848,14 @@ def mimo_tts(
         return None
 
     api_key = config.app.get("mimo_api_key", "")
+    # 兜底：从 ~/.config/inzir-video/mimo_key 文件加载（用户手动保存的）
+    if not api_key:
+        try:
+            key_file = Path.home() / ".config" / "inzir-video" / "mimo_key"
+            if key_file.is_file():
+                api_key = key_file.read_text(encoding="utf-8").strip()
+        except Exception:
+            pass
     if not api_key:
         logger.error("MiMo API key is not set")
         return None
