@@ -1562,10 +1562,9 @@ def generate_social_metadata(
     response = ""
     for i in range(_max_retries):
         try:
-            response = _generate_response(
-                    prompt,
-                    model_override=fast_model_override(),
-                )
+            # 标题/文案/话题是发布面内容，用户 2026-10-10 反馈 flash 档标题
+            # 差到不可发布，故这里刻意不用快档，走默认旗舰模型保质量。
+            response = _generate_response(prompt)
             if isinstance(response, str) and "Error: " in response:
                 logger.error(f"failed to generate social metadata: {response}")
                 break
