@@ -113,8 +113,8 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         decorations=(),
         animation="fade",
         display_seconds=2.0,
-        relative_size=0.075,
-        y_ratio=0.15,
+        relative_size=0.06,
+        y_ratio=0.12,
     ),
     "cream_sweet": TextTemplate(
         # 奶油甜：生活方式/暖内容
