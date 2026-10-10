@@ -395,7 +395,10 @@ def generate_director_plan(
     if llm_fn is None:
         from app.services import llm as llm_module
 
-        llm_fn = llm_module._generate_response
+        _fast = llm_module.fast_model_override()
+        llm_fn = lambda prompt: llm_module._generate_response(  # noqa: E731
+            prompt, model_override=_fast
+        )
     for attempt in range(max_attempts):
         try:
             raw = llm_fn(prompt)

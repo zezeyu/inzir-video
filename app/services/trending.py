@@ -163,7 +163,11 @@ def fetch_trending_posts(
     posts: list[dict[str, Any]] = []
     for attempt in range(llm._max_retries):
         try:
-            response = llm._generate_response(prompt, app_config=app_config)
+            response = llm._generate_response(
+                prompt,
+                app_config=app_config,
+                model_override=llm.fast_model_override(app_config),
+            )
             posts = parse_trending_posts(response)
             if posts:
                 break
@@ -256,7 +260,11 @@ def rewrite_trending_posts(
     script = ""
     for attempt in range(llm._max_retries):
         try:
-            response = llm._generate_response(prompt, app_config=app_config)
+            response = llm._generate_response(
+                prompt,
+                app_config=app_config,
+                model_override=llm.fast_model_override(app_config),
+            )
             if response and not response.startswith("Error: "):
                 script = _clean_text(response, 2000)
                 if script:

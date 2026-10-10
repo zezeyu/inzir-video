@@ -344,6 +344,7 @@ _FAST_MODEL_SWAPS = {
     "mimo-v2.6-pro": "mimo-v2.6-flash",
     "mimo-v2.5-pro": "mimo-v2.5",
     "deepseek-reasoner": "deepseek-chat",
+    "deepseek-v4-pro": "deepseek-flash",
     "gpt-4o": "gpt-4o-mini",
 }
 
@@ -979,9 +980,16 @@ def generate_script(
     for i in range(_max_retries):
         try:
             if app_config is None:
-                response = _generate_response(prompt=prompt)
+                response = _generate_response(
+                    prompt=prompt,
+                    model_override=fast_model_override(),
+                )
             else:
-                response = _generate_response(prompt=prompt, app_config=app_config)
+                response = _generate_response(
+                    prompt=prompt,
+                    app_config=app_config,
+                    model_override=fast_model_override(app_config),
+                )
             if response:
                 final_script = format_response(response)
             else:
@@ -1092,9 +1100,16 @@ def polish_script(
     for attempt in range(_max_retries):
         try:
             if app_config is None:
-                response = _generate_response(prompt=prompt)
+                response = _generate_response(
+                    prompt=prompt,
+                    model_override=fast_model_override(),
+                )
             else:
-                response = _generate_response(prompt=prompt, app_config=app_config)
+                response = _generate_response(
+                    prompt=prompt,
+                    app_config=app_config,
+                    model_override=fast_model_override(app_config),
+                )
             polished = format_response(response or "")
             if polished:
                 logger.success(f"polished script: \n{polished}")
@@ -1193,9 +1208,16 @@ Please note that you must use English for generating video search terms; Chinese
     for i in range(_max_retries):
         try:
             if app_config is None:
-                response = _generate_response(prompt)
+                response = _generate_response(
+                    prompt,
+                    model_override=fast_model_override(),
+                )
             else:
-                response = _generate_response(prompt, app_config=app_config)
+                response = _generate_response(
+                    prompt,
+                    app_config=app_config,
+                    model_override=fast_model_override(app_config),
+                )
             if response.startswith("Error: "):
                 # generate_terms 的公开返回类型是 List[str]。如果把 Provider 的
                 # 错误文案原样返回，下游只做空值判断时会把非空字符串误认为成功，
@@ -1261,9 +1283,16 @@ Translate the given English stock-video search terms into Chinese (简体中文)
     response = ""
     try:
         if app_config is None:
-            response = _generate_response(prompt)
+            response = _generate_response(
+                    prompt,
+                    model_override=fast_model_override(),
+                )
         else:
-            response = _generate_response(prompt, app_config=app_config)
+            response = _generate_response(
+                    prompt,
+                    app_config=app_config,
+                    model_override=fast_model_override(app_config),
+                )
         if response.startswith("Error: "):
             logger.warning(f"failed to translate video terms: {response}")
             return []
@@ -1533,7 +1562,10 @@ def generate_social_metadata(
     response = ""
     for i in range(_max_retries):
         try:
-            response = _generate_response(prompt)
+            response = _generate_response(
+                    prompt,
+                    model_override=fast_model_override(),
+                )
             if isinstance(response, str) and "Error: " in response:
                 logger.error(f"failed to generate social metadata: {response}")
                 break
