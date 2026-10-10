@@ -212,6 +212,9 @@ class VideoParams(BaseModel):
     # 智能模板包不得再覆盖该选择。
     cover_title_locked: Optional[bool] = False
     subtitle_keyword_color: Optional[str] = None
+    # 关键词触发特效：[{"keyword": "定制", "effect": "title", "lines": ["▶▶ 定制和成品"], "duration": 3.0}]
+    # 当字幕文本包含关键词时，在对应时间触发特效（标题/贴纸）
+    keyword_effects: Optional[List[dict]] = None
     subtitle_highlight_color: Optional[str] = None
     n_threads: Optional[int] = 2
     paragraph_number: int = Field(default=1, ge=1, le=10)
