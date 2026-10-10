@@ -1,4 +1,4 @@
-import { Download, Loader2, Play, Plus, Share2, Undo2 } from "lucide-react";
+import { Download, Loader2, Play, Plus, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
