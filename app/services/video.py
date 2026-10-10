@@ -878,6 +878,19 @@ def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float)
                 outline=tuple(int(tpl.accent[i : i + 2], 16) for i in (1, 3, 5)) + (120,),
                 width=max(2, font_size // 30),
             )
+        elif tpl.banner == "blue_bar":
+            # 物流蓝白：蓝底白字 + 红色下划线（参考 物流行业2.mp4）
+            grad = _gradient((bar_h, bar_w), tpl.bg_start, tpl.bg_end)
+            mask = Image.new("L", (bar_w, bar_h), 0)
+            ImageDraw.Draw(mask).rectangle([0, 0, bar_w, bar_h], fill=255)
+            img.paste(grad, (x, y), mask)
+            # 红色下划线
+            red = (220, 30, 30, 255)
+            draw.line(
+                [(x, y + bar_h + 4), (x + bar_w, y + bar_h + 4)],
+                fill=red,
+                width=max(3, font_size // 25),
+            )
         # ink：无背景
 
         # 装饰：星星 / 蓝边
