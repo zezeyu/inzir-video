@@ -24,7 +24,6 @@ from app.services.output_templates import (
     get_subtitle_template,
     get_voice_template,
 )
-from app.services import template_matcher
 
 # 智能匹配哨兵值：由内容分析决定具体模板。
 PACKAGING_ID_AUTO = "auto"
@@ -291,38 +290,16 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         # 封面 = 参考片《全屋定制》抽帧（桌面/参考视频，规格即由此片反推）。
         cover_file="beat_story.jpg",
     ),
-    # ===== 2026-10-10 新增「家居口播」（对标剪映参考样板视频2）=====
-    # 比 beat_story 克制：短片(25s 量级)+宋体标题更小一号+4s 短开窗，
-    # 适合家居店铺的成品出镜讲解，避免 beat_story 的强节奏盖过内容。
-    "home_vlog": PackagingTemplate(
-        id="home_vlog",
-        name_key="Packaging Home Vlog",
-        desc_key="Packaging Home Vlog Desc",
-        icon="🏠",
-        accent="#7C3AED",
-        subtitle_template="beat_plain",  # 宋体细描边，与标题字体语言一致
-        voice_template="friendly_owner",  # 中性亲切女声
-        transition="",  # 硬切，参考片无花哨转场
-        clip_duration=5,
-        clip_speed=1.0,
-        bgm_type="random",
-        bgm_volume=0.12,
-        title_style="home_vlog",  # 顶部宋体白字短窗口
-        cover_file="",
-    ),
 }
 
 # 界面展示顺序（自动匹配位由 :func:`packaging_option_ids` 单独拼在最前）。
-# 2026-10-10：热门 5 模板置顶（反推视频2 + 4 个热门剪辑模板），
-#              并把新加的家居口播（home_vlog）排在第 6 位——
-#              比 beat_story 顺位稍后，因 beat_story 已占有「全屋/定制」高频场景。
+# 2026-10-10：热门 5 模板置顶（反推视频2 + 4 个热门剪辑模板）。
 PACKAGING_ORDER: tuple[str, ...] = (
     "furniture_talk",
     "price_crash",
     "story_emotional",
     "product_fast",
     "tutorial_pro",
-    "home_vlog",
     "clean_news",
     "beat_story",
     "marketing",
@@ -349,8 +326,6 @@ _CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
     "clean_news": ("宣传片", "企业", "品牌", "形象", "公司介绍", "门店", "开业", "服务介绍", "专业"),
     # 快剪同款：定制/装修/设计落地类案例展示（对照《全屋定制》参考片）。
     "beat_story": ("定制", "全屋", "装修", "家装", "设计", "落地", "案例", "木作", "柜", "施工"),
-    # 家居口播：成品/家电/家具推荐类出镜讲解（与 beat_story 区分：成品 vs 案例过程）。
-    "home_vlog": ("家居成品", "家具", "家电", "家具推荐", "成品家具", "家具成品", "家居", "床", "沙发", "餐桌", "衣柜"),
 }
 
 # 主题里的字体/画面质感信号 → 风格预设。
@@ -425,17 +400,12 @@ def _heuristic_title_lines(subject: str) -> list[str]:
     切成半句话。这里先取**第一个短句**（按换行/标点断句），再决定行数：
     短句本身够短就一行，稍长就分两行，仍然超长则截断，保证标题条不会
     出现"半句话"或溢出画面。
-
-    2026-10-10：用户经常把"讲解不要超过20秒"这类指令粘进主题框，
-    先用 strip_command_phrases 剥指令尾巴/前缀，再按上面的规则切。
     """
     raw = str(subject or "").strip()
     if not raw:
         return []
-    # 剥离"不要超过20秒/帮我做"这类指令短语：避免被当标题写上画面。
-    cleaned = template_matcher.strip_command_phrases(raw) or raw
     # 先按换行/句末标点取第一句，避免整段粘贴的文案把标题撑爆。
-    first_clause = re.split(r"[\n\r。！？!?；;]", cleaned)[0]
+    first_clause = re.split(r"[\n\r。！？!?；;]", raw)[0]
     text = re.sub(r"[，。！？、,.!?\s]+", "", first_clause)
     if not text:
         return []
@@ -452,21 +422,6 @@ def _heuristic_title_lines(subject: str) -> list[str]:
     if not second:
         return [text[:cut]]
     return [text[:cut], second]
-
-
-def _resolve_title_lines(subject: str, script: str = "") -> list[str]:
-    """解析包装模板的标题文字：LLM 提炼优先，启发式兜底。
-
-    链路 priority：
-    1. 先试 LLM ``refine_title_lines_with_llm``——更能过滤指令性后缀，
-       输出"对象+看点"的克制短句；
-    2. 失败/无密钥回落 :func:`_heuristic_title_lines`（已带指令过滤）；
-    3. 仍空则空 list——绝不让视频因为缺标题崩，但也不强塞乱写。
-    """
-    llm_lines = template_matcher.refine_title_lines_with_llm(subject, script)
-    if llm_lines:
-        return llm_lines[:2]
-    return _heuristic_title_lines(subject)
 
 
 def apply_packaging_template(
@@ -538,10 +493,8 @@ def apply_packaging_template(
     if not title_locked:
         params.title_style = template.title_style
         if template.title_style and not list(getattr(params, "title_lines", None) or []):
-            # 标题文本:LLM 提炼(剥指令) → 启发式兜底,绝不拿原文硬切上画面。
-            params.title_lines = _resolve_title_lines(
-                str(getattr(params, "video_subject", "") or ""),
-                str(getattr(params, "video_script", "") or ""),
+            params.title_lines = _heuristic_title_lines(
+                str(getattr(params, "video_subject", "") or "")
             )
 
     # 报价类：把文案里的数字（价格）圈进关键词，字幕自动高亮报价。

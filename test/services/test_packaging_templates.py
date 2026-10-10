@@ -3,7 +3,6 @@
 from app.models.schema import VideoParams
 from app.services import packaging_templates as pk
 from app.services import output_templates, text_templates
-from app.services import template_matcher as tm
 from app.services.video import VideoTransitionMode
 
 
@@ -307,55 +306,3 @@ def test_new_presets_are_first_in_gallery_order():
         "product_fast",
         "tutorial_pro",
     ]
-
-
-# ---------------------------------------------------------------------------
-# 第四十五批：标题质量收敛
-#  - 启发式剥离「请帮我/不要超过 X 秒/控制在 X 字」之类的指令
-#  - 应用 home_vlog 模板时正确落参（文字/对齐/时长）
-#  - 大字报渲染路径（task.py 装配 title_overlay 时）带显示窗口
-# ---------------------------------------------------------------------------
-
-
-def test_strip_command_phrases_removes_instruction_tails_and_heads():
-    # 参考片 1：用户把指令直接黏进主题。
-    assert tm.strip_command_phrases("北美黑胡桃木的讲解不要超过20秒") == "北美黑胡桃木的讲解"
-    assert tm.strip_command_phrases("讲解控制在30秒以内") == "讲解"
-    # 参考片 2：前缀型「请帮我写」。
-    assert tm.strip_command_phrases("请帮我写一个关于猫的讲解") == "关于猫的讲解"
-    # 健康主题不应被影响。
-    assert tm.strip_command_phrases("东北到三亚汽车托运") == "东北到三亚汽车托运"
-    assert tm.strip_command_phrases("北美黑胡桃木") == "北美黑胡桃木"
-    # 空白防御。
-    assert tm.strip_command_phrases("") == ""
-
-
-def test_heuristic_title_lines_does_not_emit_command_residue():
-    titles = pk._heuristic_title_lines("北美黑胡桃木的讲解不要超过20秒")
-    flat = "".join(titles)
-    assert "20秒" not in flat
-    assert "不要" not in flat
-    assert "讲解" in flat  # 主题词被保留
-    assert all(len(t) <= 8 for t in titles)
-
-
-def test_home_vlog_packaging_registered_and_uses_home_vlog_title_style():
-    assert "home_vlog" in pk.PACKAGING_TEMPLATES
-    home = pk.PACKAGING_TEMPLATES["home_vlog"]
-    assert home.title_style == "home_vlog"
-    assert home.subtitle_template in output_templates.SUBTITLE_TEMPLATES
-    assert home.voice_template in output_templates.VOICE_TEMPLATES
-    # 模板要进 PACKAGING_ORDER，保证界面能选。
-    assert "home_vlog" in pk.PACKAGING_ORDER
-
-
-def test_home_vlog_text_template_follows_video2_reference():
-    # 视频 2 是剪映参考：宋体标题+开头短显示窗口+小字号。
-    home = text_templates.get_text_template("home_vlog")
-    assert home.font and "Serif" in home.font  # 思源宋体（与 open_headline 同源）
-    assert home.banner == "plain"  # 不带斜条/竖条等装饰带，复用与 beat_story 同款的「干净大方」基础
-    assert home.display_seconds is not None
-    assert 3 <= home.display_seconds <= 6  # 视频 2 节奏约 4 秒后交给字幕
-    # 字号不能盖过正文太多，与 open_headline 看齐。
-    assert home.relative_size is not None
-    assert 0.05 <= home.relative_size <= 0.15

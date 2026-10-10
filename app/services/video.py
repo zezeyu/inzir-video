@@ -815,17 +815,6 @@ def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float)
     import numpy as np
 
     frame = np.array(img)
-
-    # 2026-10-10：标题显示窗口——大字报路径之前没有 display_seconds 概念，
-    # 整片常驻。现在与 plain 路径一致：参数优先、模板兜底、默认 5s。
-    # _apply_title_window（被调用方传入时）继续负责 title_start_sec 偏移。
-    display_seconds = getattr(params, "title_display_seconds", None)
-    if not display_seconds:
-        display_seconds = getattr(tpl, "display_seconds", None)
-    if not display_seconds:
-        display_seconds = 5.0
-    duration = min(float(duration), max(0.5, float(display_seconds)))
-
     clip = ImageClip(frame, transparent=True).with_duration(duration)
 
     # 入场特效（模板驱动）
