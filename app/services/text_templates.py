@@ -46,6 +46,22 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         decorations=("star", "blue_edge"),
         animation="slide_in",
     ),
+    "logistics_blue": TextTemplate(
+        # 物流蓝白：反推 训练视频模板/物流行业2.mp4
+        # 第一行白字蓝底条，第二行白字+蓝色箭头装饰
+        id="logistics_blue",
+        name_key="Text Template Logistics Blue",
+        font="SourceHanSansCN-Bold.otf",
+        banner="blue_bar",
+        bg_start="#1565C0",
+        bg_end="#0D47A1",
+        text_color="#FFFFFF",
+        stroke_color="#0B2E6F",
+        stroke_width=1.0,
+        accent="#42A5F5",
+        decorations=("chevron",),
+        animation="fade_in",
+    ),
     "blue_bubble": TextTemplate(
         # 蓝气泡卡：种草/推荐的清爽款
         id="blue_bubble",

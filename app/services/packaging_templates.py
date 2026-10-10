@@ -160,7 +160,7 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         clip_speed=1.0,
         bgm_type="random",
         bgm_volume=0.15,
-        title_style="blue_bubble",  # 蓝白标题
+        title_style="logistics_blue",  # 蓝白标题（新）
         cover_file="",
     ),
     # 2026-10-10 反推：训练视频模板/物流行业3.mp4
