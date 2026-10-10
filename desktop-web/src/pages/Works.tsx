@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Play, Trash2, X } from "lucide-react";
+import { Loader2, Pencil, Play, RefreshCw, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { MediaCover } from "../components/MediaCover";
@@ -165,6 +165,17 @@ export function Works() {
   return (
     <div>
       <PageHeader title="我的作品" sub="做好的视频都在这里" backTo="/" />
+      <div className="flex justify-end mt-2">
+        <button
+          onClick={() => q.refetch()}
+          disabled={q.isFetching}
+          className="flex items-center gap-1.5 text-[13px] text-ink-mute hover:text-primary transition-colors"
+          title="手动刷新"
+        >
+          <RefreshCw size={15} className={q.isFetching ? "animate-spin" : ""} />
+          刷新
+        </button>
+      </div>
       {q.isLoading ? (
         <div className="flex items-center gap-2 text-ink-mute text-sm py-16 justify-center">
           <Loader2 className="animate-spin" size={16} />

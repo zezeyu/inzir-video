@@ -11,6 +11,7 @@ import {
 import { NavLink } from "react-router-dom";
 import { cn } from "../lib/utils";
 import { useI18n } from "../lib/i18n";
+import { useWizard } from "../lib/wizard";
 
 const groups = [
   {
@@ -40,6 +41,7 @@ const groups = [
 
 export function Sidebar() {
   const { t } = useI18n();
+  const resetWizard = useWizard((s) => s.reset);
   return (
     <aside className="w-60 shrink-0 bg-[#FBFCFE] border-r border-line px-4 pt-6 pb-4 flex flex-col min-h-screen sticky top-0">
       <div className="flex items-center gap-2.5 px-2 pb-5">
@@ -63,6 +65,11 @@ export function Sidebar() {
               key={item.to}
               to={item.to}
               end={item.to === "/"}
+              onClick={() => {
+                // 点"做视频"开新任务时清空向导残留（避免上次文案串台）
+                // 从一键追爆款带文案过来时走 Trending.tsx 的 setWizard，不走这里
+                if (item.to === "/create") resetWizard();
+              }}
               className={({ isActive }) =>
                 cn(
                   "w-full flex items-center gap-2.5 px-3 py-[11px] rounded-xl text-[14.5px] text-ink-soft transition-colors hover:bg-canvas",
