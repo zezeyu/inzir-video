@@ -68,6 +68,10 @@ class DirectorPlan:
     title_style_id: str = ""
     title_start_sec: float = 0.0
     title_end_sec: float = 3.0
+    # 分段标题卡：[{"start_sec": 12.0, "lines": ["项目名", "风格"], "duration": 3.0}]
+    title_segments: list[dict] = field(default_factory=list)
+    # 贴纸分段时间：[{"start_sec": 12.0, "end_sec": 35.0}]
+    sticker_segments: list[dict] = field(default_factory=list)
     sentences: list[SentencePlan] = field(default_factory=list)
     visuals: list[VisualPlan] = field(default_factory=list)
     subtitle_style_id: str = ""
@@ -110,6 +114,8 @@ class DirectorPlan:
             title_style_id=str(data.get("title_style_id") or "").strip(),
             title_start_sec=title_start,
             title_end_sec=title_end,
+            title_segments=list(data.get("title_segments") or []),
+            sticker_segments=list(data.get("sticker_segments") or []),
             sentences=sentences,
             visuals=visuals,
             subtitle_style_id=str(data.get("subtitle_style_id") or "").strip(),
@@ -293,12 +299,16 @@ _DIRECTOR_SYSTEM_PROMPT = """# Role：短视频导演
 3. emphasis 是句子里真正要强调的词（0~2 个，必须是句中原文）。
 4. visuals.hint 是这句的画面意象（6~12 字，中文）；有实拍素材可选时偏 local。
 5. 整条片一个感觉：字幕/转场服从包装模板的基调。
+6. 分段标题：长视频（>20秒）可按内容分段，每段开头给标题卡。
+7. 贴纸时段：B-roll空镜时显示贴纸，人物口播时不显示。
 
 ## 输出 JSON 结构
 {
   "title_text": "标题（12~20 字钩子）",
   "title_style_id": "<菜单>",
   "title_start_sec": 0, "title_end_sec": 3,
+  "title_segments": [{"start_sec": 12, "lines": ["项目名", "风格"], "duration": 3}],
+  "sticker_segments": [{"start_sec": 12, "end_sec": 35}],
   "sentences": [{"id": "s1", "text": "…", "role": "hook|point|proof|cta",
                  "emphasis": ["…"], "pause_after_sec": 0.5}],
   "visuals": [{"sentence_id": "s1", "source": "local|stock|ai",

@@ -1920,6 +1920,11 @@ def _apply_director_plan_editing(params) -> None:
         params.subtitle_template = plan.subtitle_style_id
     if plan.transition:
         params.video_transition_mode = plan.transition
+    # 分段标题卡 & 贴纸分段：导演意图赢过模板默认
+    if plan.title_segments:
+        params.title_segments = plan.title_segments
+    if plan.sticker_segments:
+        params.sticker_segments = plan.sticker_segments
     if plan.voice_template_id:
         try:
             from app.services import output_templates
