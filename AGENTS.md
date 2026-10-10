@@ -18,12 +18,22 @@
 | 桌面壳 | Electron | `desktop-shell/` | 可改 |
 | 界面 | React 18 + TS + Vite + Tailwind + shadcn | `desktop-web/` | 可改 |
 | 本地接口 | FastAPI（127.0.0.1:8765） | `client_api/` | 可改 |
-| 视频引擎 | Python 管线/导演方案/素材/配音 | `app/services/`、`app/models/` | **禁区，一行不改** |
+| 视频引擎 | Python 管线/导演方案/素材/配音 | `app/services/`、`app/models/` | **可改，但有门槛（见「引擎改动规矩」）** |
 | 运营后台 | FastAPI + React | `admin_api/`、`admin-web/` | 可改（独立线） |
 | 数据 | 本地 SQLite + storage/；后台 MySQL | — | 不动格式 |
 
 功能落点速查：**改界面 → `desktop-web/src/`；改接口 → `client_api/`；新能力 → 先接口后界面。**
-引擎缺能力 → 记入 `docs/PENDING_CONFIRMATIONS.md` 报备，不要自己动引擎。
+
+## 引擎改动规矩（2026-10-10 产品负责人拍板：引擎可以优化，不是禁区）
+
+**引擎达不到想要的效果时，允许改引擎**（`app/services/`、`app/models/`）——
+"禁区"防的是顺手乱改，不是防优化。每次引擎改动必须：
+
+1. **先写一行目标**：要达到什么效果/修什么问题（无目标的重构禁止）；
+2. **评估影响面**：动了管线哪些环节、参数、任务契约、兼容性；
+3. **全量测试 0 failed + 真机出片对比**：改前改后各出一条片，效果达标才算完；
+4. **架构级改动**（管线结构/数据格式/任务契约）→ 先报备（`docs/PENDING_CONFIRMATIONS.md`）再动手；
+5. **禁止夹带**：UI/接口任务里别顺手改引擎；效果优化单独立项单独立测。
 
 ## 工作纪律（每批必做）
 
