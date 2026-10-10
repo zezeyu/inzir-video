@@ -1907,25 +1907,29 @@ def _run_pipeline(
 
 
 def _apply_director_plan_editing(params) -> None:
-    """方案的样式覆盖（在包装模板落参之后应用）：导演意图赢过模板默认。
+    """方案的样式覆盖（在包装模板落参之后应用）。
 
-    方案（内部合同）显式给的字幕样式/转场/配音，是导演对这条片的决定；
-    模板只是基调默认。方案没给的字段保持模板值。
+    优先级：用户手选模板 > 导演方案 > 自动模板默认。
+    只有当 packaging_template 为 "auto"（或空）时，导演方案的字幕/转场/配音
+    才允许覆盖；用户明确选了具体模板时，模板的样式决定权高于导演建议。
+    方案没给的字段保持模板值。
     """
     plan_data = getattr(params, "director_plan", None) or {}
     if not plan_data:
         return
+    # 用户是否手选了具体模板（非 auto）
+    user_picked = str(getattr(params, "packaging_template", "") or "").strip().lower() not in ("", "auto")
     plan = director.DirectorPlan.from_dict(plan_data)
-    if plan.subtitle_style_id:
+    if plan.subtitle_style_id and not user_picked:
         params.subtitle_template = plan.subtitle_style_id
-    if plan.transition:
+    if plan.transition and not user_picked:
         params.video_transition_mode = plan.transition
-    # 分段标题卡 & 贴纸分段：导演意图赢过模板默认
+    # 分段标题卡 & 贴纸分段：导演意图赢过模板默认（时序信息，模板不提供）
     if plan.title_segments:
         params.title_segments = plan.title_segments
     if plan.sticker_segments:
         params.sticker_segments = plan.sticker_segments
-    if plan.voice_template_id:
+    if plan.voice_template_id and not user_picked:
         try:
             from app.services import output_templates
 
