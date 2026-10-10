@@ -78,9 +78,10 @@ export function Trending() {
     });
   };
 
-  const rewrite = async () => {
+  const rewrite = async (ids?: Set<string>) => {
     const kw = keyword.trim();
-    const picked = posts.filter((p) => selected.has(p.id));
+    const target = ids ?? selected;
+    const picked = posts.filter((p) => target.has(p.id));
     if (picked.length === 0) return;
     setRewriting(true);
     setError("");
@@ -165,14 +166,29 @@ export function Trending() {
                   <CardBody>
                     <div className="flex items-start justify-between gap-3">
                       <div className="font-bold text-[15px] flex-1">{p.title}</div>
-                      <Button
-                        variant={sel ? "primary" : "outline"}
-                        size="sm"
-                        onClick={() => toggle(p.id)}
-                      >
-                        {sel && <Check size={14} />}
-                        {sel ? "已选" : "选它"}
-                      </Button>
+                      <div className="flex gap-2 shrink-0">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setSelected(new Set([p.id]));
+                            rewrite(new Set([p.id]));
+                          }}
+                          disabled={rewriting}
+                          title="直接改写这一条"
+                        >
+                          <Sparkles size={14} />
+                          改写
+                        </Button>
+                        <Button
+                          variant={sel ? "primary" : "outline"}
+                          size="sm"
+                          onClick={() => toggle(p.id)}
+                        >
+                          {sel && <Check size={14} />}
+                          {sel ? "已选" : "选它"}
+                        </Button>
+                      </div>
                     </div>
                     <div className="flex gap-2 mt-2">
                       {p.platform && (
@@ -218,6 +234,31 @@ export function Trending() {
                 可以直接改，改完去生成
               </span>
             </div>
+            {/* 快速切换：换别的爆款重新改写 */}
+            {posts.length > 1 && (
+              <div className="mb-3 flex flex-wrap gap-2">
+                <span className="text-[12px] text-ink-mute py-1.5">换一条试试：</span>
+                {posts.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => {
+                      setSelected(new Set([p.id]));
+                      rewrite(new Set([p.id]));
+                    }}
+                    disabled={rewriting}
+                    className={cn(
+                      "text-[12px] px-3 py-1.5 rounded-full border transition-colors",
+                      selected.has(p.id) && draft
+                        ? "border-primary bg-primary-tint text-primary font-bold"
+                        : "border-line text-ink-soft hover:border-primary/50",
+                    )}
+                    title={p.title}
+                  >
+                    {p.title.slice(0, 10)}{p.title.length > 10 ? "…" : ""}
+                  </button>
+                ))}
+              </div>
+            )}
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -240,7 +281,7 @@ export function Trending() {
           <div className="text-[14px] text-ink-soft">
             已选 <span className="font-extrabold text-primary">{selected.size}</span> 条爆款
           </div>
-          <Button onClick={rewrite} disabled={rewriting} size="lg">
+          <Button onClick={() => rewrite()} disabled={rewriting} size="lg">
             {rewriting ? (
               <Loader2 size={16} className="animate-spin" />
             ) : (
