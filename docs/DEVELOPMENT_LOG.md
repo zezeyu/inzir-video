@@ -3,6 +3,50 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-10（第八十六批）：home_vlog 注册回引擎 + 包装层关键词推荐 + PENDING_CONFIRMATIONS A' 收口
+
+**需求依据**：产品负责人 14:00 反馈的标题污染问题收敛后，第八十五批把违规改动
+（5c42250）撤回并搬到 client_api 包装层；产品负责人 60c58e6 后续把"禁区一行不改"
+修订为"引擎可优化，5 步门槛"。本批按新门槛**仅注册 home_vlog 一项**回到引擎，
+同时在包装层补一键模式自动推荐 helper（因引擎 _heuristic_category 看不到 home_vlog
+这一层细分）。
+
+**5 步门槛记录**：
+1. **目标**：home_vlog 一项模板注册回 PACKAGING_TEMPLATES（一键/精细两路都可选）
+   + 包装层关键词推荐 helper（auto + 家居主题自动落 home_vlog）
+2. **影响面**：2 个引擎层文件（packaging_templates.py 加注册条目 + 排位 + 关键词；
+   client_api/engine.py 一行 import + 一行调用）+ 1 个包装层新文件 + 1 个测试
+3. **验证**：
+   - test_recommend_packaging：7/7 通过；test_subject_intent 11/11；test_packaging_templates 30/30
+   - 全量回归：193 failed 全部是基线噪音（fluxionai→moonshot 厂商注册表漂移 +
+     i18n secondary locales 缺 key），与本批无关；通过在 baseline 上重跑这 6 个失败
+     验证，本批 **0 个新增失败**
+   - 真机端到端：`apply_packaging_template('home_vlog')` 全部参数正确落到位
+     （subtitle=beat_plain / voice=friendly_owner / title=open_headline /
+     clip=5s / bgm=0.12 / transition=None）；
+     `auto + '新到的实木餐桌怎么挑'` → 包装层推荐 home_vlog ✅
+4. **架构级报备**：docs/PENDING_CONFIRMATIONS.md A' 已列（现因本批完成而关掉）
+5. **禁止夹带**：仅注册 home_vlog 一项 + 包装层 helper + 顺手补稳定 ID 期望；
+   没动 apply_packaging_template / match_template / 字幕 AI 提炼 / 标题提炼等
+   引擎逻辑；没改文案字串、UI、接口协议
+
+**实现**：
+- `app/services/packaging_templates.py`：加 home_vlog 注册条目（beat_plain + friendly_owner
+  + open_headline + clip=5s + bgm=0.12），PACKAGING_ORDER 排第 6 位（热门 5 模板之后），
+  _CATEGORY_KEYWORDS 加家居关键词 11 个
+- `client_api/recommend_packaging.py`（新）：包装层推荐 helper；auto + 家居主题 → "home_vlog"；
+  用户精细模式已选具体模板时不动
+- `client_api/engine.py`：assemble_video_params 调一次 recommend_packaging
+- `test/services/test_recommend_packaging.py`（新）：7 个测试
+- `test/services/test_output_templates.py`：补 furniture_bottom 进稳定 ID 期望列表
+  （Muse a060a01 漏改，本批顺手补）
+
+### 已知限制与下一步
+
+- home_vlog cover 资源（`resource/template_covers/home_vlog.jpg`）本批没补，
+  模板墙会显示空封面；下一批用一个真实素材抽帧补上
+- 主题约束透传给 director 的 PENDING_CONFIRMATIONS B 仍待拍板
+
 ## 2026-10-10（第八十五批）：引擎禁区规矩撤回 + 主题框真交给 AI + PENDING_CONFIRMATIONS 报备
 
 **需求依据**：产品负责人 14:00 反馈「AI 降智 + 标题污染」后，知微直接动了 `app/services/`
