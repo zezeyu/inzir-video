@@ -539,6 +539,10 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
         for item in (getattr(params, "title_lines", None) or [])
         if str(item).strip()
     ][:2]
+    # 黄色双箭头前缀（参考片标志性元素）：▶▶ + 标题
+    decorations = getattr(tpl, "decorations", ()) or ()
+    if "yellow_arrow" in decorations and lines:
+        lines[0] = "▶▶ " + lines[0]
     font_path = os.path.join(utils.font_dir(), tpl.font)
     if not os.path.exists(font_path):
         font_path = os.path.join(utils.font_dir(), "MicrosoftYaHeiBold.ttc")
@@ -600,6 +604,29 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
 
     bounds = [video_width, video_height, 0, 0]
     for line in lines:
+        # 黄色箭头双色渲染：▶▶ 用 accent 黄色，后面文字用白色
+        if line.startswith("▶▶ "):
+            arrow_part = "▶▶ "
+            text_part = line[3:]
+            # 计算宽度以居中
+            arrow_bbox = draw.textbbox((0, 0), arrow_part, font=font)
+            text_bbox = draw.textbbox((0, 0), text_part, font=font)
+            arrow_w = arrow_bbox[2] - arrow_bbox[0]
+            text_w = text_bbox[2] - text_bbox[0]
+            total_w = arrow_w + text_w
+            x_start = int((video_width - total_w) / 2)
+            # 箭头（黄色）
+            accent_color = _parse_color(getattr(tpl, "accent", "#FFD246"), 255)
+            draw.text((x_start - arrow_bbox[0], y - arrow_bbox[1]), arrow_part, font=font, fill=accent_color, stroke_width=stroke_width, stroke_fill=stroke_color)
+            # 文字（白色）
+            draw.text((x_start + arrow_w - text_bbox[0], y - text_bbox[1]), text_part, font=font, fill=text_color, stroke_width=stroke_width, stroke_fill=stroke_color)
+            bounds[0] = min(bounds[0], x_start)
+            bounds[2] = max(bounds[2], x_start + total_w)
+            bounds[1] = min(bounds[1], y)
+            bounds[3] = max(bounds[3], y + max(arrow_bbox[3]-arrow_bbox[1], text_bbox[3]-text_bbox[1]))
+            y += max(arrow_bbox[3]-arrow_bbox[1], text_bbox[3]-text_bbox[1]) + line_gap
+            continue
+
         bbox = draw.textbbox((0, 0), line, font=font)
         text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
         x = int((video_width - text_w) / 2) - bbox[0]

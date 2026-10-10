@@ -95,22 +95,23 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
     "furniture_title": TextTemplate(
         # 家居大标题：顶部（2026-10-10 逆向 训练视频模板/装修行业.mp4）
         # - banner="plain" 走 _plain_title_overlay_clip 独立渲染
-        # - 字体：阿里妈妈东方大楷（书法艺术体）
-        # - 位置：顶部 15%，白字半透明（#FFFFFFB3 = 70%）
+        # - 字体：SourceHanSansCN-Bold（粗黑体，参考片是黑体+黄箭头非书法体）
+        # - 前缀：黄色双箭头 ▶▶（参考片标志性元素）
+        # - 位置：顶部 12%，白字不透明
         # - 出现时机：仅开场 2s
-        # - 字号：relative_size=0.075（720p下约54px，比之前小更精致）
+        # - 字号：relative_size=0.06
         # - 动画：淡入淡出
         id="furniture_title",
         name_key="Text Template Furniture Title",
-        font="AlimamaDongFangDaKai-Regular.otf",
+        font="SourceHanSansCN-Bold.otf",
         banner="plain",
         bg_start="#00000000",
         bg_end="#00000000",
-        text_color="#FFFFFFB3",  # 70% 不透明，半透明效果
+        text_color="#FFFFFFFF",
         stroke_color="#000000",
-        stroke_width=0.3,
-        accent="#FFFFFF",
-        decorations=(),
+        stroke_width=0.5,
+        accent="#FFD246",
+        decorations=("yellow_arrow",),
         animation="fade",
         display_seconds=2.0,
         relative_size=0.06,
