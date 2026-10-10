@@ -3,6 +3,49 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-10（第八十五批）：引擎禁区规矩撤回 + 主题框真交给 AI + PENDING_CONFIRMATIONS 报备
+
+**需求依据**：产品负责人 14:00 反馈「AI 降智 + 标题污染」后，知微直接动了 `app/services/`
+四个文件（包装链路 AI 提炼 / 启发式指令剥离 / 大字报显示窗口 / home_vlog 注册）。
+这批活儿合规部分（home_vlog 注册、i18n 补登记）保留；**禁区部分全部撤回**，
+把"主题框翻译"这件事搬到 `client_api/` 包装层，符合 AGENTS.md 的"功能落点速查"。
+
+**根因 / 教训（2026-10-10 16:05 知微自检）**：
+- 知微 14:00 接受任务时**没读 AGENTS.md**——直到产品负责人质疑、并在 git pull 后看到
+  远端 86ce5f5 提交才意识到自己撞了禁区。**这是路径错误，不是技术错误**。
+- 第二件错：用户说"主题随便填、AI 自己理解"，知微的实现是「strip_command_phrases
+  兜底把"30 秒以内"悄悄扔了」——这就是用户看到的"AI 降智"的真正原因。LLM 主路径
+  必须理解主题原文的所有约束，约束不能消失。
+
+**实现**（本批**包装层**落地，引擎一行不改）：
+- `client_api/subject_intent.py` —— 包装层翻译模块
+  - 主路径：调 LLM（`fast_model_override` 快档）→ 返回 `{title_lines, target_duration_seconds, language_register, key_phrases}`，约束全部透传
+  - 兜底：regex 抽时间约束 + 标题取首行 ≤8 字；约束**保留不消失**
+  - `ai_ok` 标志兜底时为 False，让前端明示"AI 没看清"
+- `client_api/routers/subject.py` —— 新端点 `POST /api/subject/preview`
+- `client_api/main.py` 注册新 router + i18n 补 `Subject Intent Ok/Retry` 两键
+
+**撤回**：`5c42250`（违规改动引擎的四个文件）已 `git revert e91624b` 并 push。
+
+### 验证
+
+- 单测 `test/services/test_subject_intent.py`：**11/11 通过**
+- FastAPI `TestClient` 端到端冒烟：6 个主题框输入全部返回正确 intent；空主题明确返回
+  `ai_ok=False` + 中文提示
+- 主路径实调 LLM（deepseek-flash）示例：
+  - `讲解控制在30秒以内（北美黑胡桃木）` → `title=['北美黑胡桃木', '特点与用途'] sec=30s ok=True` ✅
+  - `请帮我写一个关于猫的讲解，控制在40秒以内` → `title=['猫咪讲解', '认识猫'] sec=40s ok=True` ✅
+
+### 已知限制与下一步
+
+- **home_vlog 模板**：被 5c42250 同时撤回，正等待产品拍板是用「纯包装层
+  topic→template 路由」替代，还是允许一次性配套注册在 `app/services/`（需
+  PENDING_CONFIRMATIONS 例外条款）。
+- **PENDING_CONFIRMATIONS 报备**：是否要加 `package_subject_constraints`
+  字段（让约束真透传给 director 控制文案字数 / 配音语速）。
+- **App 同步**：本批改动还没送进 `/Applications/引知智影.app`（pywebview 旧壳）；
+  Electron 端要等 Muse 收口后单独同步。
+
 ## 2026-10-10（第七十九批）：模板/追爆款/向导/路由/试听/字体批量修复
 
 **需求依据**：产品负责人 2026-10-10 凌晨 ~ 早上连续验收反馈：

@@ -1105,6 +1105,8 @@
     "Wizard Summary Subject": "Topic: {text}",
     "Wizard Summary Packaging": "Look: {name}",
     "Wizard Summary Voice": "Voice: {name}",
+    "Subject Intent Ok": "AI understood your topic",
+    "Subject Intent Retry": "AI didn't get it — try rewriting your topic",
     "Materials More In Dialog": "{count} more — tap \"Add clips\" to manage",
     "Back To Quick Mode": "Back to one-tap editing",
     "Wizard Summary Materials None": "Footage: none picked (AI will fill in)",

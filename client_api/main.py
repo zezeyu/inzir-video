@@ -37,6 +37,7 @@ from .routers import (
     script,
     settings,
     shops,
+    subject,
     tasks,
     trending,
     voice,
@@ -87,7 +88,7 @@ def create_app() -> FastAPI:
     def health() -> dict:
         return {"code": 0, "message": "ok", "data": {"status": "ok"}}
 
-    for mod in (tasks, materials, works, shops, options, script, voice, quote, bgm, settings, trending):
+    for mod in (tasks, materials, works, shops, options, script, voice, quote, bgm, settings, trending, subject):
         app.include_router(mod.router, prefix="/api")
     # /media 挂在根下（浏览器 <video>/<img> 直接引用）
     app.include_router(media.router)

@@ -1106,6 +1106,8 @@
     "Wizard Summary Subject": "主题：{text}",
     "Wizard Summary Packaging": "包装：{name}",
     "Wizard Summary Voice": "声音：{name}",
+    "Subject Intent Ok": "AI 已读懂你的主题",
+    "Subject Intent Retry": "AI 这轮没看清，重写一下主题框",
     "Materials More In Dialog": "还有 {count} 张，点「添加素材」管理",
     "Back To Quick Mode": "返回一键剪辑",
     "Wizard Summary Materials None": "画面：还没挑（AI 会自动配）",
