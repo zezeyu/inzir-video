@@ -519,6 +519,46 @@ B-1 里的「AI 服务」和「声音引擎」两张卡提前做，其余页签�
 
 ## 附录 A：执行记录（Muse 追加，倒序）
 
+### 2026-10-10（第七十九批）：模板体系 + 字幕规范 + 引擎转场
+
+**背景**：产品负责人要求"像剪映一样完美"，解除引擎冻结，彻夜优化。
+
+#### F.1 字幕/标题规范 v1（附录 G 需求）
+- **文件**：`app/services/output_templates.py`、`app/services/text_templates.py`
+- **字幕模板** `furniture_bottom`：
+  - 字体：`SourceHanSansCN-Medium.otf`（叙黑体，项目自带）
+  - 位置：`safe_bottom`（距底边 10%，规范 8-12%）
+  - 动画：`fade`（0.4s 淡入 / 0.3s 淡出）
+  - 字号：36px，描边 0.8（细）
+- **标题模板** `furniture_title`：
+  - 字体：`SourceHanSansCN-Bold.otf`
+  - 渲染：`banner="plain"` 走 `_plain_title_overlay_clip`
+    - 顶部 18%（规范 15-22%）
+    - 字号 58px（字幕 1.6 倍）
+    - 白字 + 75% 黑柔和阴影（非厚重描边）
+    - 轻微呼吸（1.2%）或淡入
+- **教训**：`NotoSansCJK-*.ttc` 在 `resource/fonts/` 不存在，必须用 `SourceHanSansCN-*.otf`
+
+#### F.2 新增 4 热门包装模板
+- **文件**：`app/services/packaging_templates.py`
+- `price_crash` 💥：`hot_quote` 字幕 + `hot_red` 标题，2s 快剪，BGM 0.25
+- `story_emotional` 💧：`emotional` 居中字幕 + `cream_sweet` 标题，5s 慢节奏
+- `product_fast` ⚡：`marketing` 字幕 + `blue_bubble` 标题，2s 快剪
+- `tutorial_pro` 📚：`furniture_bottom` 字幕 + `furniture_title`，无 BGM（`bgm_type="none"`）
+- 另：`PACKAGING_ORDER` 补齐 4 模板，否则偏好链静默丢弃
+
+#### F.3 引擎转场新增（第七十七批）
+- **文件**：`app/models/schema.py`、`app/services/utils/video_effects.py`、`app/services/video.py`
+- 新增：`FlashIn` / `FlashOut` / `BlurIn` / `BlurOut`
+- `flashin_transition`：开头白闪 1→0；`blurin_transition`：高斯模糊 8px→清晰
+- `combine_videos` 接入（闪白 0.6s、模糊 1s），`shuffle` 池 6→10 种
+- 测试：`test_video_effects.py` 15 passed
+
+#### F.4 LLM 快档接线（db87323）
+- **规范**：量产型 `_generate_response` 调用一律带 `model_override=fast_model_override()`，不留"半途通道"
+- 9 处调用点 + director 默认 llm_fn + trending 两处
+- 配置：`llm_fast_model_name=deepseek-flash`（config.toml 不入库，本地写）
+
 ### 2026-10-09（执行代理，Linux 云端无人值守，约 18h）
 
 **做了什么（按 §6 切片，全部提交+推送+远端核对通过）：**
