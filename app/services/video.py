@@ -579,9 +579,21 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
     shadow_blur = max(4, int(font_size * 0.07))
     stroke_width = int(tpl.stroke_width * font_size / 60) or 0
 
-    text_color = tuple(int(tpl.text_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,)
+    # 支持 8 位 hex（含 alpha），如 #FFFFFFCC = 白色 80% 不透明
+    def _parse_color(hex_str, default_alpha=255):
+        hex_str = hex_str.strip().lstrip("#")
+        if len(hex_str) == 8:
+            r = int(hex_str[0:2], 16)
+            g = int(hex_str[2:4], 16)
+            b = int(hex_str[4:6], 16)
+            a = int(hex_str[6:8], 16)
+            return (r, g, b, a)
+        else:
+            return tuple(int(hex_str[i : i + 2], 16) for i in (0, 2, 4)) + (default_alpha,)
+
+    text_color = _parse_color(tpl.text_color, 255)
     stroke_color = (
-        tuple(int(tpl.stroke_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,)
+        _parse_color(tpl.stroke_color, 255)
         if stroke_width > 0
         else None
     )
