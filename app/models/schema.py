@@ -191,6 +191,7 @@ class VideoParams(BaseModel):
     subtitle_highlight_style: Optional[str] = None
     title_lines: Optional[List[str]] = None  # 顶部标题条文字（1-2 行），空=不显示
     title_style: Optional[str] = ""  # 标题条样式：red_ribbon（红底白字斜条）等
+    sticker_style: Optional[str] = ""  # 中央装饰贴纸：welcome_home 等；空=不加
     # 标题条显示时长（秒）：None = 全片显示；短时长用于「开头大标题」包装
     # （对照参考片：开头 5 秒左右的大标题，之后交给底部字幕）。
     title_display_seconds: Optional[float] = None

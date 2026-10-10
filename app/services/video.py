@@ -650,6 +650,56 @@ def _apply_title_window(params, clip, video_duration: float):
     return clip.with_start(start_sec).with_duration(window)
 
 
+def _sticker_overlay_clip(params: VideoParams, video_size: tuple, duration: float):
+    """中央装饰贴纸：faint 装饰文字（如 WELCOME TO MY HOME）。
+
+    规格（逆向 训练视频模板/装修行业.mp4）：
+    * 位置：画面中央
+    * 透明度：0.25 左右，若隐若现
+    * 字体：英文用无衬线，中文用书法体
+    * 全程显示（B-roll 时更明显）
+    """
+    from app.services import sticker_templates
+
+    sticker_id = str(getattr(params, "sticker_style", "") or "").strip()
+    if not sticker_id:
+        return None
+    tpl = sticker_templates.get_sticker_template(sticker_id)
+    if tpl is None:
+        return None
+
+    from moviepy import TextClip
+
+    video_width, video_height = video_size
+    font_path = os.path.join(utils.font_dir(), tpl.font)
+    if not os.path.exists(font_path):
+        font_path = os.path.join(utils.font_dir(), "SourceHanSansCN-Medium.otf")
+
+    # 位置映射
+    if tpl.position == "top":
+        pos = ("center", int(video_height * 0.15))
+    elif tpl.position == "bottom":
+        pos = ("center", int(video_height * 0.80))
+    else:  # center
+        pos = "center"
+
+    clip = TextClip(
+        text=tpl.text,
+        font=font_path,
+        font_size=tpl.font_size,
+        color=tpl.text_color,
+        stroke_color=tpl.stroke_color,
+        stroke_width=tpl.stroke_width,
+        method="label",
+        duration=duration,
+    )
+    # 透明度
+    if tpl.opacity < 1.0:
+        clip = clip.with_opacity(tpl.opacity)
+    clip = clip.with_position(pos)
+    return clip
+
+
 def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float):
     """艺术大字报（文字模板引擎）：背景形状 + 渐变配色 + 描边字效 + 入场特效。
 
@@ -2224,6 +2274,18 @@ def generate_video(
             clip_stack.callback(video_clip.close)
             logger.info(
                 f"title overlay applied (style={params.title_style}, "
+                f"size={video_width}x{video_height})"
+            )
+
+        # 贴纸：中央装饰（如 WELCOME TO MY HOME）
+        sticker_overlay = _sticker_overlay_clip(
+            params, (video_width, video_height), video_clip.duration
+        )
+        if sticker_overlay is not None:
+            video_clip = CompositeVideoClip([video_clip, sticker_overlay])
+            clip_stack.callback(video_clip.close)
+            logger.info(
+                f"sticker overlay applied (style={params.sticker_style}, "
                 f"size={video_width}x{video_height})"
             )
 

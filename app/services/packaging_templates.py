@@ -50,6 +50,8 @@ class PackagingTemplate:
     bgm_volume: float
     # 顶部标题条样式（text_templates.TEXT_TEMPLATES 的 id）；空串不加标题条。
     title_style: str
+    # 中央装饰贴纸（sticker_templates.STICKER_TEMPLATES 的 id）；空串不加贴纸。
+    sticker_style: str = ""
     # 参考片抽帧封面（位于 resource/template_covers/）；空 = 样式占位块。
     cover_file: str = ""
 
@@ -79,6 +81,7 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         bgm_type="random",
         bgm_volume=0.12,
         title_style="furniture_title",  # 2026-10-10 反推：顶部大标题花字
+        sticker_style="welcome_home",  # 2026-10-10 逆向：B-roll 中央 faint 英文贴纸
         cover_file="",
     ),
     "marketing": PackagingTemplate(
@@ -561,6 +564,9 @@ def apply_packaging_template(
             params.title_lines = _heuristic_title_lines(
                 str(getattr(params, "video_subject", "") or "")
             )
+
+    # 贴纸：从模板落参
+    params.sticker_style = template.sticker_style
 
     # 报价类：把文案里的数字（价格）圈进关键词，字幕自动高亮报价。
     if key == "quote":
