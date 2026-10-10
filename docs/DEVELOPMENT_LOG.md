@@ -3,6 +3,61 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-10（第七十九批）：模板/追爆款/向导/路由/试听/字体批量修复
+
+**需求依据**：产品负责人 2026-10-10 凌晨 ~ 早上连续验收反馈：
+- "视频效果好对不上，字体不一样，也没有样式" → 字幕/标题规范 v1（附录 G）
+- "多整理几个热门的剪辑模板" → 新增 4 模板
+- "一键追爆款要能知道平台昵称" → 卡片加 @账号
+- "有标题吗？有特效没？像剪映一样" → story_emotional 补标题（特效见第七十七批）
+- "试听不了怎么回事" → Mimo 试听强制走 mimo-tts
+- "一键追爆款选中视频→改写→生成视频，白屏" → /wizard 路由不存在，改为 /create
+- "点做视频，之前文案还残留" → Sidebar 点 /create 时 resetWizard()
+- "视频做完了状态没刷新" → 作品页加手动刷新按钮
+- "改写按钮在最下面看不到" → 吸底操作栏 + 改写后自动滚动
+
+**实现范围**：
+
+### 1. 字幕/标题规范 v1（附录 G）
+- `furniture_bottom`：SourceHanSansCN-Medium，safe_bottom（10%），fade 动画，36px，0.8 细描边
+- `furniture_title`：SourceHanSansCN-Bold，banner="plain"（走 _plain_title_overlay_clip：顶部 18%，1.6 倍字号，柔和阴影，呼吸/淡入）
+- 修：NotoSansCJK 文件名在 resource/fonts/ 不存在，改用 SourceHanSansCN-*.otf
+
+### 2. 新增 4 热门模板
+- `price_crash` 💥：hot_quote 字幕 + hot_red 标题，2 秒快剪
+- `story_emotional` 💧：emotional 居中字幕 + cream_sweet 标题，5 秒慢节奏
+- `product_fast` ⚡：marketing 字幕 + blue_bubble 标题，2 秒快剪
+- `tutorial_pro` 📚：furniture_bottom 字幕 + furniture_title，无 BGM
+
+### 3. 追爆款加账号昵称
+- `app/services/trending.py`：prompt 加 `account` 字段，parse 加 `account`（默认"未知账号"）
+- `desktop-web/src/pages/Trending.tsx`：接口加 `account`，卡片显示 `@昵称`
+
+### 4. 追爆款 UX 优化
+- 吸底操作栏：选中后底部常驻"AI 改写"，不用滚动找
+- 改写后自动滚动到文案编辑器
+- 删掉原来埋在列表底部的按钮
+
+### 5. 路由/状态/试听修复
+- `Trending.tsx:99`、`Voice.tsx:434`：`nav("/wizard")` → `nav("/create")`（路由不存在导致白屏）
+- `Sidebar.tsx`：点 `/create` 时调 `resetWizard()`，清残留文案/任务
+- `Works.tsx`：加手动"刷新"按钮
+- `client_api/routers/voice.py::_synthesize_preview`：Mimo 音色强制 `tts_server="mimo-tts"`
+
+### 6. LLM 快档接线（db87323，用户本地提交）
+- 9 处 `_generate_response` + director + trending 全加 `model_override=fast_model_override()`
+- 规范：以后量产型调用一律带，別留"半途通道"
+
+**验证**：
+- `npx tsc -b`：通过
+- 模板参数单元验证：字幕 36px/标题 58px（1.6 倍）、位置 18%/87% 符合规范
+- 用户 Mac 真机待验收
+
+**遗留**：
+- 云端完整视频因素材搜索失败（no usable footage），需用户 Mac 本地素材验证
+- 剪映级花字动画、智能避让人物暂做不到（需引擎大改）
+
+---
 ## 2026-10-10（第七十七批）：引擎转场加闪白/模糊 + 昨晚遗留三修
 
 **需求依据**：产品负责人 2026-10-10 早上验收原话——
