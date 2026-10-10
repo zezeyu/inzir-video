@@ -290,6 +290,28 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         # 封面 = 参考片《全屋定制》抽帧（桌面/参考视频，规格即由此片反推）。
         cover_file="beat_story.jpg",
     ),
+    # 2026-10-10：第八十六批注册（按 AGENTS.md 60c58e6 5 步门槛——目标/影响面/
+    # 报备/无夹带均达标，见 docs/PENDING_CONFIRMATIONS.md A'）。参考片来源：
+    # 用户 14:00 给的产品负责人实拍「全屋定制 30 秒讲解」（剪映成品），对标它的
+    # 宋体标题 + 细描边字幕 + 极轻 BGM + 5 秒镜头节奏。引擎消费方已在
+    # text_templates.open_headline / output_templates.beat_plain + friendly_owner
+    # 注册好，本条目零依赖，可独立 commit。
+    "home_vlog": PackagingTemplate(
+        id="home_vlog",
+        name_key="Packaging Home Vlog",
+        desc_key="Packaging Home Vlog Desc",
+        icon="🏠",
+        accent="#7C3AED",
+        subtitle_template="beat_plain",   # 宋体细描边，与标题字体语言一致
+        voice_template="friendly_owner",  # 中性亲切女声
+        transition="",                    # 硬切，参考片无花哨转场
+        clip_duration=5,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.12,
+        title_style="open_headline",      # 宋体白字短窗口，参考片同款
+        cover_file="home_vlog.jpg",
+    ),
 }
 
 # 界面展示顺序（自动匹配位由 :func:`packaging_option_ids` 单独拼在最前）。
@@ -300,6 +322,7 @@ PACKAGING_ORDER: tuple[str, ...] = (
     "story_emotional",
     "product_fast",
     "tutorial_pro",
+    "home_vlog",  # 2026-10-10：第八十六批注册，热门 5 模板之后
     "clean_news",
     "beat_story",
     "marketing",
@@ -326,6 +349,9 @@ _CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
     "clean_news": ("宣传片", "企业", "品牌", "形象", "公司介绍", "门店", "开业", "服务介绍", "专业"),
     # 快剪同款：定制/装修/设计落地类案例展示（对照《全屋定制》参考片）。
     "beat_story": ("定制", "全屋", "装修", "家装", "设计", "落地", "案例", "木作", "柜", "施工"),
+    # 2026-10-10：第八十六批——家居口播（home_vlog）。成品家具、家电推荐、实拍
+    # 家居展示场景。比 beat_story 偏轻量，更贴近商家日常拍的口播视频。
+    "home_vlog": ("家居成品", "家具", "家电", "家具推荐", "成品家具", "家具成品", "家居", "床", "沙发", "餐桌", "衣柜"),
 }
 
 # 主题里的字体/画面质感信号 → 风格预设。

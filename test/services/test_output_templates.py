@@ -40,6 +40,9 @@ def test_template_ids_are_stable_business_ids():
         # 干净风格包装模板（2026-10-06：干净大方 / 快剪同款）
         "clean_safe",
         "beat_plain",
+        # 2026-10-09 Muse a060a01 加 furniture_bottom，但漏改稳定 ID 期望列表
+        # （ENG-1783 跟踪）。本批重新补上。
+        "furniture_bottom",
     }
     assert set(output_templates.VOICE_TEMPLATES) == {
         "friendly_owner",

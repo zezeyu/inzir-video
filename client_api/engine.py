@@ -22,6 +22,7 @@ from app.services.output_templates import DEFAULT_VOICE_TEMPLATE_ID
 from app.services.packaging_templates import PACKAGING_ID_AUTO
 
 from .errors import BAD_PARAM, BLOCKED
+from .recommend_packaging import recommend_packaging_for_subject
 from .schemas import TaskSubmitRequest
 
 # 口气预设 → 提示词片段（照抄 webui/Main.py::QUICK_TONE_PRESETS）
@@ -283,6 +284,11 @@ def assemble_video_params(req: TaskSubmitRequest) -> VideoParams:
     params.subtitle_template = "auto"
     params.voice_template = (req.voice_template or "").strip() or DEFAULT_VOICE_TEMPLATE_ID
     params.packaging_template = (req.packaging_template or "").strip() or PACKAGING_ID_AUTO
+    # 包装层 helper：auto + 主题命中家居关键词 → 直接落 home_vlog（一键模式真的"一键"）。
+    # 引擎 _heuristic_category 看不到 home_vlog 这层细分，由包装层补上。
+    params.packaging_template = recommend_packaging_for_subject(
+        req.subject, params.packaging_template
+    )
     params.cover_title_locked = False
 
     local_materials: list[MaterialInfo] = []
