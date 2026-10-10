@@ -3,6 +3,52 @@
 > 用途：记录每个功能的需求依据、实现范围、验证结果和遗留问题，便于其他开发者或
 > AI 智能体在不依赖聊天上下文的情况下继续工作。
 
+## 2026-10-10（第七十七批）：引擎转场加闪白/模糊 + 昨晚遗留三修
+
+**需求依据**：产品负责人 2026-10-10 早上验收原话——
+"有标题吗？有特效没？我们追求完美，像剪映剪的一样，如果引擎做不到，就优化引擎"
+随后明确"以后在也不要让我确认这些信息，我默认就是全部允许的"。
+引擎冻结已于今日凌晨解除（彻夜优化授权），转场只有 7 种基础类型（淡入/淡出/滑动/缩放/shuffle），
+剪映常用的闪白、模糊转场确实做不到 → 直接优化引擎。
+
+**实现范围**：
+
+### 1. 四种新转场（moviepy 实现，与现有转场同接口）
+- `app/models/schema.py::VideoTransitionMode` 新增：`FlashIn` / `FlashOut` / `BlurIn` / `BlurOut`
+- `app/services/utils/video_effects.py` 新增：
+  - `flashin_transition`：开头 t 秒纯白闪屏 1→0 淡出；`flashout_transition`：结尾 0→1 闪白
+  - `blurin_transition`：开头高斯模糊（最大半径 8px）→ 清晰；`blurout_transition`：反之
+  - 转场时长超过片段时长时自动夹紧，不崩
+- `app/services/video.py::combine_videos`：接入四分支（闪白 0.6s、模糊 1s）；
+  `shuffle` 随机池从 6 种扩展到 10 种
+- 前端无需改：转场只在包装模板层引用（`packaging_templates.py`），不做 UI 下拉
+
+### 2. 顺手修三个昨晚遗留（全是过期的断言/配置，不是新功能）
+- `PACKAGING_ORDER` 缺了新增的 4 个模板（`price_crash` / `product_fast` /
+  `story_emotional` / `tutorial_pro`）：`packaging_option_ids()` 偏好链会静默丢掉它们；
+  已补齐，热门 5 模板置顶
+- `test_every_preset_references_real_assets`：`tutorial_pro` 干货教程无 BGM
+  （`bgm_type="none"`、`bgm_volume=0.0` 是产品意图），断言放宽为 none 时必须为 0
+- `test_settings_groups`：`minimax-tts` 已是注册表合法引擎（国产保留），
+  非法引擎断言改用 `no-such-engine`
+
+**验证**：
+- `pytest test/services/test_video_effects.py`：15 passed（含新增 6 项回归：首帧近白/尾帧近白/
+  模糊首尾差异/时长夹紧/schema 成员）
+- 相关回归：`test_schema.py` / `test_packaging_templates.py` / `test_video.py` /
+  `test_client_api_smoke.py` / `test_video_effects.py` 共 **118 passed**；
+  上述 3 个遗留失败已在 base（843340c）上复现确认为预存问题，修后归零
+
+### 用户可见结果
+- 包装模板的转场字段现在可以填 `FlashIn` / `FlashOut` / `BlurIn` / `BlurOut`；
+  选"随机转场"（shuffle）时也有机会抽到闪白/模糊
+- 想让哪个模板默认用新转场（如 `price_crash` 配闪白），说一声即可，不动引擎
+
+### 已知限制及下一步
+- 闪白/模糊是单片段首尾转场（与现有转场同一模型），不是片段之间的交叉过渡；
+  剪映式的跨片段叠化需要改拼接逻辑，本轮不做
+- 模板转场赋值是产品决策，暂未改动现有 14 个模板的转场配置
+
 ## 2026-10-10（第七十六批）：Mimo 全家桶链路打通 + 国外服务下架
 
 **需求依据**：产品负责人 2026-10-09 深夜指令——

@@ -35,6 +35,11 @@ def _detail_frame(width=128, height=96):
     ).astype(np.uint8)
 
 
+def _detail_clip(width=128, height=96, duration=2.0):
+    """用高频细节帧构成的短片，确保模糊前后的像素差异可以被可靠检测。"""
+    return ImageClip(_detail_frame(width, height)).with_duration(duration)
+
+
 class TestFadeAndSlideTransitions(unittest.TestCase):
     def test_fade_transitions_apply_requested_duration(self):
         """淡入淡出必须把调用方传入的时长原样交给 MoviePy effect。"""
@@ -193,3 +198,73 @@ class TestZoomTransitions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFlashAndBlurTransitions(unittest.TestCase):
+    def test_schema_has_flash_and_blur_members(self):
+        self.assertEqual(VideoTransitionMode.flash_in.value, "FlashIn")
+        self.assertEqual(VideoTransitionMode.flash_out.value, "FlashOut")
+        self.assertEqual(VideoTransitionMode.blur_in.value, "BlurIn")
+        self.assertEqual(VideoTransitionMode.blur_out.value, "BlurOut")
+
+    def test_flashin_starts_white_and_recovers(self):
+        clip = _gradient_clip(duration=2)
+        self.addCleanup(clip.close)
+        flashed = video_effects.flashin_transition(clip, 0.6)
+        self.addCleanup(flashed.close)
+
+        self.assertEqual(flashed.size, clip.size)
+        self.assertEqual(flashed.duration, clip.duration)
+        self.assertEqual(flashed.get_frame(0).dtype, np.uint8)
+        # 首帧接近纯白，闪过之后画面应回到原样。
+        self.assertGreater(flashed.get_frame(0).mean(), 200)
+        np.testing.assert_allclose(flashed.get_frame(1.0), clip.get_frame(1.0), atol=2)
+
+    def test_flashout_ends_white(self):
+        clip = _gradient_clip(duration=2)
+        self.addCleanup(clip.close)
+        flashed = video_effects.flashout_transition(clip, 0.6)
+        self.addCleanup(flashed.close)
+
+        self.assertGreater(flashed.get_frame(2.0).mean(), 200)
+        np.testing.assert_allclose(flashed.get_frame(0.2), clip.get_frame(0.2), atol=2)
+
+    def test_blurin_starts_blurred_and_sharpens(self):
+        clip = _detail_clip(duration=2)
+        self.addCleanup(clip.close)
+        blurred = video_effects.blurin_transition(clip, 1)
+        self.addCleanup(blurred.close)
+
+        self.assertEqual(blurred.size, clip.size)
+        self.assertEqual(blurred.duration, clip.duration)
+        first = blurred.get_frame(0)
+        original = clip.get_frame(0)
+        # 模糊掉高频细节后应与原帧明显不同…
+        self.assertGreater(np.abs(first.astype(int) - original.astype(int)).max(), 2)
+        # …但模糊结束后画面应回到原样。
+        np.testing.assert_allclose(blurred.get_frame(1.5), clip.get_frame(1.5), atol=2)
+
+    def test_blurout_ends_blurred(self):
+        clip = _detail_clip(duration=2)
+        self.addCleanup(clip.close)
+        blurred = video_effects.blurout_transition(clip, 1)
+        self.addCleanup(blurred.close)
+
+        last = blurred.get_frame(2.0)
+        original = clip.get_frame(2.0)
+        self.assertGreater(np.abs(last.astype(int) - original.astype(int)).max(), 2)
+        np.testing.assert_allclose(blurred.get_frame(0.2), clip.get_frame(0.2), atol=2)
+
+    def test_flash_and_blur_clamp_oversized_duration(self):
+        """转场时长超过片段本身时应被夹紧，不能崩。"""
+        clip = _gradient_clip(duration=1.0)
+        self.addCleanup(clip.close)
+        for func in (
+            video_effects.flashin_transition,
+            video_effects.flashout_transition,
+            video_effects.blurin_transition,
+            video_effects.blurout_transition,
+        ):
+            transitioned = func(clip, 99)
+            self.addCleanup(transitioned.close)
+            self.assertEqual(transitioned.duration, clip.duration)

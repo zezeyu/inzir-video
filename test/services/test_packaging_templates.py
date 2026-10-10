@@ -26,7 +26,11 @@ def test_every_preset_references_real_assets():
             assert preset.transition in {mode.value for mode in VideoTransitionMode}
         assert preset.clip_duration >= 1
         assert 0 < preset.clip_speed <= 2
-        assert 0 < preset.bgm_volume <= 1
+        # tutorial_pro 干货教程无 BGM：bgm_type=none 时音量必须为 0，其余 (0,1]。
+        if preset.bgm_type == "none":
+            assert preset.bgm_volume == 0
+        else:
+            assert 0 < preset.bgm_volume <= 1
         assert preset.name_key and preset.desc_key and preset.icon
 
 
@@ -293,4 +297,12 @@ def test_recommend_matches_custom_home_and_brand_promo():
 
 def test_new_presets_are_first_in_gallery_order():
     options = pk.packaging_option_ids()
-    assert options[:3] == ["auto", "furniture_talk", "clean_news"]
+    # 2026-10-10：热门 5 模板置顶（反推视频2 + 4 个热门剪辑模板）。
+    assert options[:6] == [
+        "auto",
+        "furniture_talk",
+        "price_crash",
+        "story_emotional",
+        "product_fast",
+        "tutorial_pro",
+    ]

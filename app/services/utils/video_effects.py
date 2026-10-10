@@ -1,6 +1,6 @@
 import numpy as np
 from moviepy import Clip, ColorClip, CompositeVideoClip, vfx
-from PIL import Image
+from PIL import Image, ImageFilter
 
 
 # FadeIn
@@ -143,3 +143,87 @@ def zoomout_transition(clip: Clip, t: float) -> Clip:
         return _zoom_frame(get_frame(current_time), scale_factor)
 
     return clip.transform(scale_effect)
+
+
+def _blend_to_white(frame: np.ndarray, amount: float) -> np.ndarray:
+    """按 amount（0=原画面，1=纯白）把帧与纯白混合。"""
+    amount = min(max(amount, 0.0), 1.0)
+    if amount <= 0:
+        return frame
+    white = np.full(frame.shape, 255.0, dtype=np.float64)
+    blended = white * amount + frame.astype(np.float64) * (1 - amount)
+    return np.clip(blended, 0, 255).astype(np.uint8)
+
+
+# 闪白转场（剪映式白闪）：片段开头 t 秒白屏淡出 / 结尾 t 秒闪白。
+def flashin_transition(clip: Clip, t: float) -> Clip:
+    """片段开头 t 秒：纯白闪屏逐渐淡出到正常画面。"""
+    duration = max(clip.duration, 0.001)
+    t = max(min(t, duration), 0.0)
+
+    def white_flash(get_frame, current_time: float):
+        frame = get_frame(current_time)
+        if t > 0 and current_time < t:
+            # 白色强度 1 -> 0，闪一下就恢复。
+            frame = _blend_to_white(frame, 1 - current_time / t)
+        return frame
+
+    return clip.transform(white_flash)
+
+
+def flashout_transition(clip: Clip, t: float) -> Clip:
+    """片段结尾 t 秒：画面逐渐闪白到纯白。"""
+    duration = max(clip.duration, 0.001)
+    t = max(min(t, duration), 0.0)
+    transition_start = duration - t
+
+    def white_flash(get_frame, current_time: float):
+        frame = get_frame(current_time)
+        if t > 0 and current_time >= transition_start:
+            # 白色强度 0 -> 1。
+            frame = _blend_to_white(frame, (current_time - transition_start) / t)
+        return frame
+
+    return clip.transform(white_flash)
+
+
+# 模糊转场：片段开头从强模糊逐渐清晰 / 结尾从清晰逐渐模糊。
+_BLUR_MAX_RADIUS = 8.0
+
+
+def _blur_frame(frame: np.ndarray, radius: float) -> np.ndarray:
+    if radius <= 0.3:
+        return frame
+    image = Image.fromarray(frame)
+    return np.asarray(image.filter(ImageFilter.GaussianBlur(radius)))
+
+
+def blurin_transition(clip: Clip, t: float) -> Clip:
+    """片段开头 t 秒：从强模糊逐渐变清晰。"""
+    duration = max(clip.duration, 0.001)
+    t = max(min(t, duration), 0.0)
+
+    def blur_fade(get_frame, current_time: float):
+        frame = get_frame(current_time)
+        if t > 0 and current_time < t:
+            radius = _BLUR_MAX_RADIUS * (1 - current_time / t)
+            frame = _blur_frame(frame, radius)
+        return frame
+
+    return clip.transform(blur_fade)
+
+
+def blurout_transition(clip: Clip, t: float) -> Clip:
+    """片段结尾 t 秒：从清晰逐渐变模糊。"""
+    duration = max(clip.duration, 0.001)
+    t = max(min(t, duration), 0.0)
+    transition_start = duration - t
+
+    def blur_fade(get_frame, current_time: float):
+        frame = get_frame(current_time)
+        if t > 0 and current_time >= transition_start:
+            radius = _BLUR_MAX_RADIUS * (current_time - transition_start) / t
+            frame = _blur_frame(frame, radius)
+        return frame
+
+    return clip.transform(blur_fade)

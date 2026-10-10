@@ -1446,6 +1446,14 @@ def combine_videos(
                 clip = video_effects.zoomin_transition(clip, 1)
             elif transition_value == VideoTransitionMode.zoom_out.value:
                 clip = video_effects.zoomout_transition(clip, 1)
+            elif transition_value == VideoTransitionMode.flash_in.value:
+                clip = video_effects.flashin_transition(clip, 0.6)
+            elif transition_value == VideoTransitionMode.flash_out.value:
+                clip = video_effects.flashout_transition(clip, 0.6)
+            elif transition_value == VideoTransitionMode.blur_in.value:
+                clip = video_effects.blurin_transition(clip, 1)
+            elif transition_value == VideoTransitionMode.blur_out.value:
+                clip = video_effects.blurout_transition(clip, 1)
             elif transition_value == VideoTransitionMode.shuffle.value:
                 transition_funcs = [
                     lambda c: video_effects.fadein_transition(c, 1),
@@ -1454,6 +1462,10 @@ def combine_videos(
                     lambda c: video_effects.slideout_transition(c, 1, shuffle_side),
                     lambda c: video_effects.zoomin_transition(c, 1),
                     lambda c: video_effects.zoomout_transition(c, 1),
+                    lambda c: video_effects.flashin_transition(c, 0.6),
+                    lambda c: video_effects.flashout_transition(c, 0.6),
+                    lambda c: video_effects.blurin_transition(c, 1),
+                    lambda c: video_effects.blurout_transition(c, 1),
                 ]
                 shuffle_transition = random.choice(transition_funcs)
                 clip = shuffle_transition(clip)

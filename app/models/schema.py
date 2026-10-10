@@ -29,6 +29,10 @@ class VideoTransitionMode(str, Enum):
     slide_out = "SlideOut"
     zoom_in = "ZoomIn"
     zoom_out = "ZoomOut"
+    flash_in = "FlashIn"
+    flash_out = "FlashOut"
+    blur_in = "BlurIn"
+    blur_out = "BlurOut"
 
 
 class VideoAspect(str, Enum):

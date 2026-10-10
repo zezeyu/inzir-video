@@ -293,8 +293,13 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
 }
 
 # 界面展示顺序（自动匹配位由 :func:`packaging_option_ids` 单独拼在最前）。
+# 2026-10-10：热门 5 模板置顶（反推视频2 + 4 个热门剪辑模板）。
 PACKAGING_ORDER: tuple[str, ...] = (
     "furniture_talk",
+    "price_crash",
+    "story_emotional",
+    "product_fast",
+    "tutorial_pro",
     "clean_news",
     "beat_story",
     "marketing",

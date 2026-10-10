@@ -444,7 +444,7 @@ async def test_settings_groups(app_client):
         bad = await client.put("/api/settings/llm", json={"provider": "no-such-provider"})
         assert bad.status_code == 422
 
-        bad_engine = await client.put("/api/settings/voice_engine", json={"engine": "minimax-tts"})
+        bad_engine = await client.put("/api/settings/voice_engine", json={"engine": "no-such-engine"})
         assert bad_engine.status_code == 422
 
 
