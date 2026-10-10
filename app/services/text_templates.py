@@ -61,6 +61,8 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         accent="#42A5F5",
         decorations=("chevron",),
         animation="fade_in",
+        relative_size=0.07,
+        y_ratio=0.08,
     ),
     "blue_bubble": TextTemplate(
         # 蓝气泡卡：种草/推荐的清爽款
