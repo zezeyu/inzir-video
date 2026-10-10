@@ -174,14 +174,14 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         desc_key="Packaging Logistics Pop Desc",
         icon="🎈",
         accent="#E60023",
-        subtitle_template="hot_quote",  # 粗描边字幕
+        subtitle_template="hot_quote_red",  # 2026-10-11：白字红描边（对照物流行业3）
         voice_template="energetic_seeding",
-        transition="ZoomIn",
+        transition="",  # 2026-10-11：硬切（对照参考片）
         clip_duration=2,
         clip_speed=1.05,
         bgm_type="random",
         bgm_volume=0.2,
-        title_style="blue_bubble",  # 泡泡标题
+        title_style="logistics_ribbon",  # 2026-10-11：蓝字红边+黄闪电
         cover_file="",
     ),
     "story_emotional": PackagingTemplate(

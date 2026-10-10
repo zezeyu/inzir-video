@@ -77,6 +77,23 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         decorations=("star",),
         animation="pop_in",
     ),
+    "logistics_ribbon": TextTemplate(
+        # 物流缎带：蓝字红描边+黄闪电（对照 训练视频模板/物流行业3.mp4）
+        id="logistics_ribbon",
+        name_key="Text Template Logistics Ribbon",
+        font="DouyinSansBold.otf",
+        banner="plain",
+        bg_start="#00000000",
+        bg_end="#00000000",
+        text_color="#0066FF",
+        stroke_color="#FF0000",
+        stroke_width=2.0,
+        accent="#FFD400",
+        decorations=("lightning",),
+        animation="pop_in",
+        relative_size=0.08,
+        y_ratio=0.08,
+    ),
     "black_gold": TextTemplate(
         # 黑金奢华：高端/品质感
         id="black_gold",
