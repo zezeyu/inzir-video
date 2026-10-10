@@ -103,7 +103,7 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         # - 动画：淡入淡出
         id="furniture_title",
         name_key="Text Template Furniture Title",
-        font="SourceHanSansCN-Bold.otf",
+        font="DouyinSansBold.otf",
         banner="plain",
         bg_start="#00000000",
         bg_end="#00000000",
