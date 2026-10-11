@@ -2366,10 +2366,14 @@ def generate_video(
                 size=size,
                 text_align="center",
             )
-        duration = subtitle_item[0][1] - subtitle_item[0][0]
-        _clip = _clip.with_start(subtitle_item[0][0])
-        _clip = _clip.with_end(subtitle_item[0][1])
-        _clip = _clip.with_duration(duration)
+        # 2026-10-11：应用字幕延迟微调，确保与音频对应
+        delay = float(getattr(params, "subtitle_delay_sec", 0.0) or 0.0)
+        start_sec = subtitle_item[0][0] + delay
+        end_sec = subtitle_item[0][1] + delay
+        duration = end_sec - start_sec
+        _clip = _clip.with_start(max(0, start_sec))
+        _clip = _clip.with_end(max(0, end_sec))
+        _clip = _clip.with_duration(max(0.1, duration))
 
         # 弹跳动画只在用户显式选择时启用；默认 none 完全沿用原字幕渲染路径。
         anim_type = getattr(params, "subtitle_animation", "none")
@@ -2489,12 +2493,14 @@ def generate_video(
                                 h, m, s_ms = t.split(':')
                                 s, ms = s_ms.split(',')
                                 return int(h)*3600 + int(m)*60 + int(s) + int(ms)/1000
-                            start_sec = _parse_time(start_str)
-                            end_sec = _parse_time(end_str)
+                            # 2026-10-11：应用字幕延迟，确保特效与音频对应
+                            delay = float(getattr(params, "subtitle_delay_sec", 0.0) or 0.0)
+                            start_sec = _parse_time(start_str) + delay
+                            end_sec = _parse_time(end_str) + delay
                             dur = min(2.5, end_sec - start_sec)  # 特效最多显示2.5秒
                             eff_clip = _effect_subtitle_clip(kw, style, (video_width, video_height), dur)
                             if eff_clip:
-                                eff_clip = eff_clip.with_start(start_sec)
+                                eff_clip = eff_clip.with_start(max(0, start_sec))
                                 effect_clips.append(eff_clip)
                                 logger.info(f"keyword effect applied: '{kw}' at {start_sec:.1f}s (style={style})")
                             break  # 每个字幕只触发一个特效

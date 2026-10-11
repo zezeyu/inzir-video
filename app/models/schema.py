@@ -170,6 +170,9 @@ class VideoParams(BaseModel):
     subtitle_position: Optional[str] = config.ui.get(
         "subtitle_position", "bottom"
     )  # top, bottom, center, custom, two_thirds_bottom
+    # 字幕延迟（秒）：用于微调字幕与音频的同步，正数延迟字幕，负数提前
+    # 2026-10-11：用户要求字幕时间与音频严格对应
+    subtitle_delay_sec: Optional[float] = 0.0
     subtitle_display_mode: SubtitleDisplayMode = _get_valid_ui_choice(
         "subtitle_display_mode", _SUBTITLE_DISPLAY_MODES, "sentence"
     )
