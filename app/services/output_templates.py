@@ -165,7 +165,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         # - 字体：SourceHanSerifCN-Bold，粗衬线体（参考片字幕字重较粗）
         # - 位置：custom 83%（参考片实测，贴近底部）
         # - 颜色：白色 #FFFFFF，黑色细描边
-        # - 字号：40（720p实测）
+        # - 字号：44（2026-10-11 用户反馈调大，was 40）
         # - 描边：0.8
         # - 动画：淡入 0.3-0.5s，淡出 0.3s
         id="furniture_bottom",
@@ -178,7 +178,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_display_mode": "sentence",
             "subtitle_animation": "fade",
             "text_fore_color": "#FFFFFF",
-            "font_size": 40,
+            "font_size": 44,
             "stroke_color": "#000000",
             "stroke_width": 0.8,
             "text_background_color": False,
@@ -381,6 +381,44 @@ TEMPLATE_PACKAGES: dict[str, dict[str, str]] = {
     "seeding": {"subtitle": "viral_seeding", "voice": "energetic_seeding", "title_style": ""},
     "knowledge": {"subtitle": "knowledge_card", "voice": "pro_narrator", "title_style": ""},
     "story": {"subtitle": "classic", "voice": "calm_boss", "title_style": ""},
+}
+
+# 特效字幕模板（关键词触发，如"相辅相成"黄色大字+引号装饰）
+# 2026-10-11：用户要求每个模板都要有，归类到字幕模板
+EFFECT_SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
+    "effect_yellow_quote": SubtitleTemplate(
+        id="effect_yellow_quote",
+        name_key="Effect Subtitle Yellow Quote",
+        params={
+            "font_name": "SourceHanSansCN-Bold.otf",
+            "font_size": 72,  # 大号
+            "text_fore_color": "#FFD400",  # 黄色
+            "stroke_color": "#000000",
+            "stroke_width": 2,
+            "position": "center",  # 中央显示
+            "y_ratio": 0.35,  # 中上部
+            "decoration": "white_brackets",  # 白色引号括号装饰
+            "animation": "pop_in",
+            "is_effect": True,
+        },
+    ),
+    "effect_white_yellow": SubtitleTemplate(
+        id="effect_white_yellow",
+        name_key="Effect Subtitle White Yellow",
+        params={
+            "font_name": "SourceHanSansCN-Bold.otf",
+            "font_size": 68,
+            "text_fore_color": "#FFFFFF",  # 白字
+            "highlight_color": "#FFD400",  # 最后一个字黄色
+            "stroke_color": "#000000",
+            "stroke_width": 2,
+            "position": "center",
+            "y_ratio": 0.45,
+            "decoration": "blue_quotes",  # 蓝色引号装饰
+            "animation": "pop_in",
+            "is_effect": True,
+        },
+    ),
 }
 
 DEFAULT_SUBTITLE_TEMPLATE_ID = "classic"

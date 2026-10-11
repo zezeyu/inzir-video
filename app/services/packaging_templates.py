@@ -81,7 +81,7 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         bgm_type="random",
         bgm_volume=0.12,
         title_style="furniture_title",  # 2026-10-10 反推：顶部大标题花字
-        sticker_style="welcome_home",  # 2026-10-10 逆向：B-roll 中央 faint 英文贴纸
+        sticker_style="",  # 2026-10-11：去掉WELCOME贴纸（用户反馈显示不全）
         cover_file="",
     ),
     "marketing": PackagingTemplate(

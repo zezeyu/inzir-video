@@ -116,10 +116,10 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         # - banner="plain" 走 _plain_title_overlay_clip 独立渲染
         # - 字体：SourceHanSansCN-Bold（粗黑体，参考片是黑体+黄箭头非书法体）
         # - 前缀：黄色双箭头 ▶▶（参考片标志性元素）
-        # - 位置：顶部 12%，白字不透明
-        # - 出现时机：仅开场 2s
-        # - 字号：relative_size=0.06
-        # - 动画：淡入淡出
+        # - 位置：顶部 20%，白字不透明
+        # - 出现时机：开场，时长跟文案走（display_seconds=None 时按视频时长15%动态）
+        # - 字号：relative_size=0.125
+        # - 动画：pop_in
         id="furniture_title",
         name_key="Text Template Furniture Title",
         font="DouyinSansBold.otf",
@@ -132,7 +132,7 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         accent="#FFD246",
         decorations=("yellow_arrow",),
         animation="pop_in",
-        display_seconds=2.0,
+        display_seconds=None,  # 2026-10-11：跟文案走（was 2.0固定）
         relative_size=0.125,
         y_ratio=0.20,
     ),

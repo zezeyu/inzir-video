@@ -726,6 +726,11 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
         display_seconds = getattr(tpl, "display_seconds", None)
     if display_seconds and float(display_seconds) > 0:
         duration = min(float(duration), float(display_seconds))
+    elif display_seconds is None:
+        # 2026-10-11：display_seconds=None 表示跟文案走，按视频时长15%动态（2~5秒）
+        auto_dur = float(duration) * 0.15
+        auto_dur = max(2.0, min(5.0, auto_dur))
+        duration = min(float(duration), auto_dur)
 
     clip = ImageClip(np.array(img), transparent=True).with_duration(duration)
 
