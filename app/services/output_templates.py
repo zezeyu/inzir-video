@@ -234,7 +234,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         name_key="Subtitle Template Logistics Quote",
         params={
             "subtitle_enabled": True,
-            "font_name": "MicrosoftYaHeiBold.ttc",
+            "font_name": "SourceHanSansCN-Bold.otf",  # 2026-10-11：换粗黑体（was MicrosoftYaHei）
             "subtitle_position": "custom",
             "custom_position": 79,
             "subtitle_display_mode": "sentence",
@@ -243,8 +243,8 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "stroke_color": "#000000",
             "text_background_color": False,
             "rounded_subtitle_background": False,
-            "font_size": 40,
-            "stroke_width": 2.5,
+            "font_size": 48,  # 2026-10-11：放大（was 40太小）
+            "stroke_width": 3.5,  # 2026-10-11：加粗描边（was 2.5太细）
         },
     ),
     "tech_neon": SubtitleTemplate(

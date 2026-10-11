@@ -53,15 +53,15 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         name_key="Text Template Logistics Blue",
         font="SourceHanSansCN-Bold.otf",
         banner="blue_bar",
-        bg_start="#1565C0",
-        bg_end="#0D47A1",
+        bg_start="#2196F3",  # 2026-10-11：提亮（was #1565C0太暗）
+        bg_end="#1976D2",  # 2026-10-11：提亮（was #0D47A1太暗）
         text_color="#FFFFFF",
         stroke_color="#0B2E6F",
-        stroke_width=1.0,
+        stroke_width=1.5,  # 2026-10-11：加粗（was 1.0）
         accent="#42A5F5",
         decorations=("chevron_sides",),  # 2026-10-11：第二行》...《蓝箭头夹心
         animation="fade_in",
-        relative_size=0.07,
+        relative_size=0.09,  # 2026-10-11：放大（was 0.07太小）
         y_ratio=0.08,
     ),
     "blue_bubble": TextTemplate(
