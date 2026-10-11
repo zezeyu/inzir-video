@@ -519,6 +519,71 @@ def _get_temp_audio_dir(output_dir: str) -> str:
     return output_dir
 
 
+def _case_card_clip(lines: list, video_size: tuple, duration: float):
+    """案例标识卡（图纸§3.4）：右上角三行右对齐细字。
+
+    规格：
+    - 三行：项目名+面积 / 英文风格大写 / 中文风格名
+    - 字体：无衬线 Light/Regular（细字）
+    - 字高：2.2-2.5%（30px@1280）
+    - 位置：右上，右边距4-5%，顶边距6-8%
+    - 颜色：白色，无描边
+    - 右对齐
+    """
+    from PIL import Image, ImageDraw, ImageFont
+    from moviepy import ImageClip
+    import numpy as np
+    import os
+
+    video_width, video_height = video_size
+    if not lines:
+        return None
+
+    # 字体：细体
+    font_path = os.path.join(utils.font_dir(), "SourceHanSansCN-Medium.otf")
+    if not os.path.exists(font_path):
+        font_path = os.path.join(utils.font_dir(), "SourceHanSansCN-Bold.otf")
+    font_size = int(video_height * 0.023)  # 2.3%
+    font = ImageFont.truetype(font_path, font_size)
+
+    # 计算三行尺寸（右对齐）
+    dummy = Image.new("RGBA", (10, 10))
+    ddraw = ImageDraw.Draw(dummy)
+    line_sizes = []
+    max_w = 0
+    for line in lines[:3]:
+        bbox = ddraw.textbbox((0, 0), line, font=font)
+        w = bbox[2] - bbox[0]
+        h = bbox[3] - bbox[1]
+        line_sizes.append((w, h, bbox))
+        max_w = max(max_w, w)
+    line_gap = int(font_size * 0.6)  # 行距1.6
+    total_h = sum(h for _, h, _ in line_sizes) + line_gap * (len(line_sizes) - 1)
+
+    # 位置：右上
+    right_margin = int(video_width * 0.045)  # 4.5%
+    top_margin = int(video_height * 0.07)  # 7%
+    img_w = max_w + 20
+    img_h = total_h + 20
+    img = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    # 右对齐绘制
+    y = 10
+    for i, line in enumerate(lines[:3]):
+        w, h, bbox = line_sizes[i]
+        x = img_w - 10 - w - bbox[0]  # 右对齐
+        draw.text((x, y - bbox[1]), line, font=font, fill=(255, 255, 255, 255))
+        y += h + line_gap
+
+    clip = ImageClip(np.array(img), transparent=True).with_duration(duration)
+    # 定位到右上角
+    x_pos = video_width - right_margin - img_w
+    y_pos = top_margin
+    clip = clip.with_position((x_pos, y_pos))
+    return clip
+
+
 def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
     """干净标题（无底板）：居中、相对字号、柔和阴影、可选微呼吸/淡入。
 
@@ -2671,24 +2736,32 @@ def generate_video(
 
         # 分段标题卡：title_segments = [{"start_sec": 12, "lines": [...], "duration": 3}]
         # 参考片式：每个案例段开头显示不同标题
+        # 图纸§3.4：furniture_talk 用案例标识卡样式（右上三行右对齐细字）
         title_segments = getattr(params, "title_segments", None) or []
         if title_segments and params.title_style:
             from app.services import text_templates
             tpl = text_templates.get_text_template(params.title_style)
             if tpl:
+                use_case_card = str(getattr(params, "packaging_template", "") or "").strip().lower() == "furniture_talk"
                 for seg in title_segments:
                     seg_start = float(seg.get("start_sec", 0))
                     seg_lines = seg.get("lines", [])
                     seg_duration = float(seg.get("duration", 0) or 0)
                     if not seg_lines or seg_start >= video_clip.duration:
                         continue
-                    # 临时替换 title_lines 渲染该段
-                    orig_lines = params.title_lines
-                    params.title_lines = seg_lines
-                    seg_clip = _plain_title_overlay_clip(
-                        params, tpl, (video_width, video_height), video_clip.duration
-                    )
-                    params.title_lines = orig_lines
+                    if use_case_card:
+                        # 图纸§3.4：案例标识卡专用渲染
+                        seg_clip = _case_card_clip(
+                            seg_lines, (video_width, video_height), video_clip.duration
+                        )
+                    else:
+                        # 临时替换 title_lines 渲染该段
+                        orig_lines = params.title_lines
+                        params.title_lines = seg_lines
+                        seg_clip = _plain_title_overlay_clip(
+                            params, tpl, (video_width, video_height), video_clip.duration
+                        )
+                        params.title_lines = orig_lines
                     if seg_clip is not None:
                         # 设置开始时间和时长
                         max_dur = video_clip.duration - seg_start
