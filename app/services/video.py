@@ -807,6 +807,67 @@ def _sticker_overlay_clip(params: VideoParams, video_size: tuple, duration: floa
     return clip
 
 
+def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration: float):
+    """关键词特效字幕：大号装饰文字（如"相辅相成"黄色大字+引号）。
+
+    2026-10-11：用户要求每个模板都要有，归类到字幕模板。
+    当字幕中出现关键词时，在屏幕中央显示大号装饰性文字特效。
+    """
+    from app.services import output_templates
+    from moviepy import TextClip
+    import os
+    from app import utils
+
+    tpl = output_templates.EFFECT_SUBTITLE_TEMPLATES.get(style_id)
+    if tpl is None:
+        return None
+
+    params = tpl.params
+    video_width, video_height = video_size
+
+    font_path = os.path.join(utils.font_dir(), params.get("font_name", "SourceHanSansCN-Bold.otf"))
+    if not os.path.exists(font_path):
+        font_path = os.path.join(utils.font_dir(), "SourceHanSansCN-Bold.otf")
+
+    font_size = params.get("font_size", 72)
+    text_color = params.get("text_fore_color", "#FFD400")
+    stroke_color = params.get("stroke_color", "#000000")
+    stroke_width = params.get("stroke_width", 2)
+
+    # 装饰：白色引号括号
+    decoration = params.get("decoration", "")
+    if decoration == "white_brackets":
+        # 在文字两侧加白色引号装饰（用文本方式）
+        display_text = f"「{text}」"
+    elif decoration == "blue_quotes":
+        display_text = f"❝{text}❞"
+    else:
+        display_text = text
+
+    y_ratio = params.get("y_ratio", 0.35)
+    pos = ("center", int(video_height * y_ratio))
+
+    clip = TextClip(
+        text=display_text,
+        font=font_path,
+        font_size=font_size,
+        color=text_color,
+        stroke_color=stroke_color,
+        stroke_width=stroke_width,
+        method="label",
+        duration=duration,
+    )
+    clip = clip.with_position(pos)
+
+    # 入场动画：pop_in（缩放+淡入）
+    anim = params.get("animation", "pop_in")
+    if anim == "pop_in":
+        # 简单的淡入
+        clip = clip.with_effects([{"type": "fadein", "duration": 0.3}])
+
+    return clip
+
+
 def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float):
     """艺术大字报（文字模板引擎）：背景形状 + 渐变配色 + 描边字效 + 入场特效。
 
@@ -2396,6 +2457,52 @@ def generate_video(
                 f"title overlay applied (style={params.title_style}, "
                 f"size={video_width}x{video_height})"
             )
+
+        # 关键词特效字幕：当字幕中出现关键词时，显示大号装饰文字
+        # 2026-10-11：用户要求每个模板都要有，归类到字幕模板
+        try:
+            from app.services import packaging_templates as _pkg_tpl
+            pkg = _pkg_tpl.PACKAGING_TEMPLATES.get(str(getattr(params, "packaging_template", "") or "").strip().lower())
+            keyword_effects = []
+            if pkg and getattr(pkg, "keyword_effects", None):
+                keyword_effects = pkg.keyword_effects
+            # 也支持 params 直接传入（导演方案可覆盖）
+            if getattr(params, "keyword_effects", None):
+                keyword_effects = params.keyword_effects
+            if keyword_effects and subtitle_path and os.path.exists(subtitle_path):
+                # 解析字幕，查找关键词
+                import re
+                with open(subtitle_path, 'r', encoding='utf-8') as f:
+                    srt_content = f.read()
+                # 简单解析 SRT：时间 --> 时间 + 文本
+                pattern = r'(\d{2}:\d{2}:\d{2},\d{3}) --> (\d{2}:\d{2}:\d{2},\d{3})\s*\n(.*?)(?=\n\n|\Z)'
+                matches = re.findall(pattern, srt_content, re.DOTALL)
+                effect_clips = []
+                for start_str, end_str, text in matches:
+                    text = text.strip().replace('\n', ' ')
+                    for ke in keyword_effects:
+                        kw = ke.get("keyword", "")
+                        style = ke.get("style", "effect_yellow_quote")
+                        if kw and kw in text:
+                            # 解析时间
+                            def _parse_time(t):
+                                h, m, s_ms = t.split(':')
+                                s, ms = s_ms.split(',')
+                                return int(h)*3600 + int(m)*60 + int(s) + int(ms)/1000
+                            start_sec = _parse_time(start_str)
+                            end_sec = _parse_time(end_str)
+                            dur = min(2.5, end_sec - start_sec)  # 特效最多显示2.5秒
+                            eff_clip = _effect_subtitle_clip(kw, style, (video_width, video_height), dur)
+                            if eff_clip:
+                                eff_clip = eff_clip.with_start(start_sec)
+                                effect_clips.append(eff_clip)
+                                logger.info(f"keyword effect applied: '{kw}' at {start_sec:.1f}s (style={style})")
+                            break  # 每个字幕只触发一个特效
+                if effect_clips:
+                    video_clip = CompositeVideoClip([video_clip, *effect_clips])
+                    clip_stack.callback(video_clip.close)
+        except Exception as e:
+            logger.warning(f"keyword effect subtitle failed: {e}")
 
         # 分段标题卡：title_segments = [{"start_sec": 12, "lines": [...], "duration": 3}]
         # 参考片式：每个案例段开头显示不同标题

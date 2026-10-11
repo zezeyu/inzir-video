@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.services.output_templates import (
     SUBTITLE_TEMPLATES,
@@ -54,6 +54,9 @@ class PackagingTemplate:
     sticker_style: str = ""
     # 参考片抽帧封面（位于 resource/template_covers/）；空 = 样式占位块。
     cover_file: str = ""
+    # 关键词特效字幕：[{"keyword": "相辅相成", "style": "effect_yellow_quote"}]
+    # 当字幕中出现关键词时，在屏幕中央显示大号装饰文字
+    keyword_effects: list = field(default_factory=list)
 
     @property
     def rhythm_key(self) -> str:
@@ -83,6 +86,10 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         title_style="furniture_title",  # 2026-10-10 反推：顶部大标题花字
         sticker_style="",  # 2026-10-11：去掉WELCOME贴纸（用户反馈显示不全）
         cover_file="",
+        keyword_effects=[  # 2026-10-11：关键词触发特效字幕
+            {"keyword": "相辅相成", "style": "effect_yellow_quote"},
+            {"keyword": "搭配顺心", "style": "effect_white_yellow"},
+        ],
     ),
     "marketing": PackagingTemplate(
         id="marketing",
