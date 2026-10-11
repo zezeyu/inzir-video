@@ -848,14 +848,17 @@ def _sticker_overlay_clip(params: VideoParams, video_size: tuple, duration: floa
 
 
 def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration: float):
-    """关键词特效字幕：大号装饰文字（如"相辅相成"黄色大字+引号）。
+    """关键词特效字幕：大号装饰文字（如"相辅相成"黄色大字+白色拐角）。
 
     2026-10-11：用户要求每个模板都要有，归类到字幕模板。
     当字幕中出现关键词时，在屏幕中央显示大号装饰性文字特效。
+    白色拐角用PIL线条绘制（对照原片），不用字形避免截断。
     """
     from app.services import output_templates
-    from moviepy import TextClip
+    from moviepy import ImageClip
+    from PIL import Image, ImageDraw, ImageFont
     import os
+    import numpy as np
 
     tpl = output_templates.EFFECT_SUBTITLE_TEMPLATES.get(style_id)
     if tpl is None:
@@ -864,56 +867,68 @@ def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration:
     params = tpl.params
     video_width, video_height = video_size
 
-    font_path = os.path.join(utils.font_dir(), params.get("font_name", "SourceHanSansCN-Bold.otf"))
+    font_path = os.path.join(utils.font_dir(), params.get("font_name", "DouyinSansBold.otf"))
     if not os.path.exists(font_path):
         font_path = os.path.join(utils.font_dir(), "SourceHanSansCN-Bold.otf")
 
-    font_size = params.get("font_size", 72)
+    font_size = params.get("font_size", 120)
     text_color = params.get("text_fore_color", "#FFD400")
     stroke_color = params.get("stroke_color", "#000000")
-    stroke_width = params.get("stroke_width", 2)
+    stroke_width = params.get("stroke_width", 1.5)
 
-    # 装饰：白色引号括号
-    # 2026-10-11：字体渲染[]异常，暂时去掉括号，只显示文字
+    # 用PIL直接渲染文字（避免TextClip的字形问题）
+    font = ImageFont.truetype(font_path, font_size)
+    # 计算文字尺寸
+    dummy = Image.new("RGBA", (10, 10))
+    ddraw = ImageDraw.Draw(dummy)
+    bbox = ddraw.textbbox((0, 0), text, font=font)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+    # 留边距给拐角装饰
+    pad = 40
+    img_w = text_w + pad * 2
+    img_h = text_h + pad * 2
+    img = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    # 画文字（居中）
+    tx = pad - bbox[0]
+    ty = pad - bbox[1]
+    # 解析颜色
+    def _parse(c):
+        c = c.lstrip("#")
+        if len(c) == 6:
+            return (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), 255)
+        return (255, 255, 255, 255)
+    tc = _parse(text_color)
+    sc = _parse(stroke_color)
+    draw.text((tx, ty), text, font=font, fill=tc, stroke_width=int(stroke_width), stroke_fill=sc)
+
+    # 画白色拐角装饰（对照原片：左上、右上、右下拐角）
     decoration = params.get("decoration", "")
-    # if decoration == "white_brackets":
-    #     display_text = f"[{text}]"
-    # elif decoration == "blue_quotes":
-    #     display_text = f'"{text}"'
-    # else:
-    #     display_text = text
-    display_text = text
+    if decoration == "white_brackets":
+        bw = 6  # 线宽
+        cl = 35  # 拐角长度
+        wc = (255, 255, 255, 255)  # 白色
+        # 左上拐角
+        draw.line([(10, 10+cl), (10, 10), (10+cl, 10)], fill=wc, width=bw)
+        # 右上拐角
+        draw.line([(img_w-10-cl, 10), (img_w-10, 10), (img_w-10, 10+cl)], fill=wc, width=bw)
+        # 右下拐角（原片右下有个小逗号装饰，画短横）
+        draw.line([(img_w-10-cl, img_h-10), (img_w-10, img_h-10)], fill=wc, width=bw)
 
-    y_ratio = params.get("y_ratio", 0.30)  # 2026-10-11：上移避免截断（was 0.35）
-    # 计算居中位置：y_ratio是文字中心位置
-    # 先创建clip获取高度，再计算top位置
-    clip = TextClip(
-        text=display_text,
-        font=font_path,
-        font_size=font_size,
-        color=text_color,
-        stroke_color=stroke_color,
-        stroke_width=stroke_width,
-        method="label",
-        duration=duration,
-    )
-    # 垂直居中定位：确保文字完整显示
-    clip_h = clip.h
+    # 转为MoviePy clip
+    clip = ImageClip(np.array(img), transparent=True).with_duration(duration)
+    y_ratio = params.get("y_ratio", 0.32)
     y_center = int(video_height * y_ratio)
-    y_top = max(0, y_center - clip_h // 2)
-    pos = ("center", y_top)
+    y_top = max(0, y_center - img_h // 2)
+    clip = clip.with_position(("center", y_top))
 
-    clip = clip.with_position(pos)
-
-    # 入场动画：淡入 0.3s
-    anim = params.get("animation", "pop_in")
-    if anim == "pop_in":
-        try:
-            from moviepy.video.fx import FadeIn
-            clip = clip.with_effects([FadeIn(0.3)])
-        except Exception:
-            pass  # 动画失败不影响主体显示
-
+    # 入场动画：淡入
+    try:
+        from moviepy.video.fx import FadeIn
+        clip = clip.with_effects([FadeIn(0.3)])
+    except Exception:
+        pass
     return clip
 
 
