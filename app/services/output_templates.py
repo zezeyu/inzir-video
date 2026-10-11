@@ -391,13 +391,13 @@ EFFECT_SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         name_key="Effect Subtitle Yellow Quote",
         params={
             "font_name": "SourceHanSansCN-Bold.otf",
-            "font_size": 72,  # 大号
+            "font_size": 120,  # 2026-10-11：加大（was 72太小）
             "text_fore_color": "#FFD400",  # 黄色
             "stroke_color": "#000000",
-            "stroke_width": 2,
+            "stroke_width": 3,  # 加粗描边
             "position": "center",  # 中央显示
-            "y_ratio": 0.35,  # 中上部
-            "decoration": "white_brackets",  # 白色引号括号装饰
+            "y_ratio": 0.32,  # 中上部
+            "decoration": "white_brackets",  # 白色方框装饰（用PIL绘制）
             "animation": "pop_in",
             "is_effect": True,
         },
