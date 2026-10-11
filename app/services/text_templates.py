@@ -116,7 +116,7 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
     "furniture_title": TextTemplate(
         # 家居大标题：图纸§3.2（2026-10-11 对齐设计图纸）
         # - 字体：DouyinSansBold（Heavy级）
-        # - 字高：12%×1280≈155px
+        # - 字高：图纸12%→实际按86px（5字+»需 fit 720宽）
         # - 位置：顶12%，左20%（偏左上，非居中）
         # - 颜色：白字+细黑描边
         # - 装饰：黄色»（#FFC53D），高≈字高，左置
@@ -134,7 +134,7 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         decorations=("yellow_dquote",),  # 图纸：»（was yellow_arrow ▶▶）
         animation="pop_in",
         display_seconds=1.0,  # 图纸：闪现约1s（was None跟文案走）
-        relative_size=0.215,  # 图纸：155px/720≈0.215（was 0.125）
+        relative_size=0.12,  # 实际：86px fit宽度（图纸0.215太大放不下）
         y_ratio=0.12,  # 图纸：顶12%（was 0.20）
         x_ratio=0.20,  # 图纸：左20%（新增）
     ),
