@@ -1929,6 +1929,9 @@ def _apply_director_plan_editing(params) -> None:
         params.title_segments = plan.title_segments
     if plan.sticker_segments:
         params.sticker_segments = plan.sticker_segments
+    # 关键词特效：AI从文案提取，优先级高于模板默认值
+    if getattr(plan, "keyword_effects", None):
+        params.keyword_effects = plan.keyword_effects
     if plan.voice_template_id and not user_picked:
         try:
             from app.services import output_templates

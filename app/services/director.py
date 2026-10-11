@@ -72,6 +72,9 @@ class DirectorPlan:
     title_segments: list[dict] = field(default_factory=list)
     # 贴纸分段时间：[{"start_sec": 12.0, "end_sec": 35.0}]
     sticker_segments: list[dict] = field(default_factory=list)
+    # 关键词特效字幕：[{"keyword": "相辅相成", "style": "effect_yellow_quote"}]
+    # 2026-10-11：AI从文案中提取重要关键词，触发大号装饰文字特效
+    keyword_effects: list[dict] = field(default_factory=list)
     sentences: list[SentencePlan] = field(default_factory=list)
     visuals: list[VisualPlan] = field(default_factory=list)
     subtitle_style_id: str = ""
@@ -122,6 +125,7 @@ class DirectorPlan:
             transition=str(data.get("transition") or "").strip(),
             voice_template_id=str(data.get("voice_template_id") or "").strip(),
             packaging_id=str(data.get("packaging_id") or "").strip(),
+            keyword_effects=list(data.get("keyword_effects") or []),
         )
 
 
@@ -301,6 +305,9 @@ _DIRECTOR_SYSTEM_PROMPT = """# Role：短视频导演
 5. 整条片一个感觉：字幕/转场服从包装模板的基调。
 6. 分段标题：长视频（>20秒）可按内容分段，每段开头给标题卡。
 7. 贴纸时段：B-roll空镜时显示贴纸，人物口播时不显示。
+8. 关键词特效：从文案中提取2~4个核心关键词（如"相辅相成""搭配顺心"），
+   为每个关键词指定特效样式（effect_yellow_quote=黄字引号，effect_white_yellow=白黄字）。
+   这些关键词出现时，屏幕中央会显示大号装饰文字特效。
 
 ## 输出 JSON 结构
 {
@@ -309,6 +316,8 @@ _DIRECTOR_SYSTEM_PROMPT = """# Role：短视频导演
   "title_start_sec": 0, "title_end_sec": 3,
   "title_segments": [{"start_sec": 12, "lines": ["项目名", "风格"], "duration": 3}],
   "sticker_segments": [{"start_sec": 12, "end_sec": 35}],
+  "keyword_effects": [{"keyword": "相辅相成", "style": "effect_yellow_quote"},
+                      {"keyword": "搭配顺心", "style": "effect_white_yellow"}],
   "sentences": [{"id": "s1", "text": "…", "role": "hook|point|proof|cta",
                  "emphasis": ["…"], "pause_after_sec": 0.5}],
   "visuals": [{"sentence_id": "s1", "source": "local|stock|ai",
