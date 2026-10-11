@@ -663,27 +663,32 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
 
         # 图纸§3.2：黄色»双色渲染（»黄+文字白）。»用文本字形（字体一般都有）。
         if line.startswith("» "):
-            dquote_part = "»"
+            # 图纸§3.2：黄色»双色渲染。不用»文本字形：抖音体缺该字形（bbox高为0）。
+            # 改画两个黄色人字形（多边形 chevron）。
             text_part = line[2:]
-            dq_bbox = draw.textbbox((0, 0), dquote_part, font=font)
-            dq_w = dq_bbox[2] - dq_bbox[0]
             text_bbox = draw.textbbox((0, 0), text_part, font=font)
             text_w = text_bbox[2] - text_bbox[0]
             text_h = text_bbox[3] - text_bbox[1]
+            # 人字形尺寸：高取字号 0.72，单个宽取字号 0.35，间距 0.12
+            ch_h = int(font_size * 0.72)
+            ch_w = int(font_size * 0.35)
+            ch_gap = int(font_size * 0.12)
             text_gap = int(font_size * 0.30)  # 图纸：间距0.3em
-            total_w = dq_w + text_gap + text_w
+            dquote_w = ch_w * 2 + ch_gap
+            total_w = dquote_w + text_gap + text_w
             x_start = x_left if x_left is not None else int((video_width - total_w) / 2)
             accent_color = _parse_color(getattr(tpl, "accent", "#FFC53D"), 255)
-            # 画黄色»
-            dx = x_start - dq_bbox[0]
-            dy = y - dq_bbox[1]
-            if stroke_width > 0:
-                draw.text((dx, dy), dquote_part, font=font, fill=accent_color,
-                          stroke_width=stroke_width, stroke_fill=stroke_color)
-            else:
-                draw.text((dx, dy), dquote_part, font=font, fill=accent_color)
+            # 与文字垂直居中对齐
+            text_cy = y - text_bbox[1] + text_h / 2
+            ch_top = int(text_cy - ch_h / 2)
+            lw = max(6, int(font_size * 0.10))  # 线宽
+            for k in range(2):
+                x0 = x_start + k * (ch_w + ch_gap)
+                # 人字形 ">"：两条斜线
+                draw.line([(x0, ch_top), (x0 + ch_w, ch_top + ch_h / 2)], fill=accent_color, width=lw)
+                draw.line([(x0 + ch_w, ch_top + ch_h / 2), (x0, ch_top + ch_h)], fill=accent_color, width=lw)
             # 画白色文字
-            tx = x_start + dq_w + text_gap - text_bbox[0]
+            tx = x_start + dquote_w + text_gap - text_bbox[0]
             ty = y - text_bbox[1]
             if stroke_width > 0:
                 draw.text((tx, ty), text_part, font=font, fill=text_color,
@@ -692,7 +697,7 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
                 draw.text((tx, ty), text_part, font=font, fill=text_color)
             bounds[0] = min(bounds[0], x_start)
             bounds[2] = max(bounds[2], x_start + total_w)
-            bounds[1] = min(bounds[1], y)
+            bounds[1] = min(bounds[1], min(ch_top, y))
             bounds[3] = max(bounds[3], y + text_h)
             y += text_h + line_gap
             continue
