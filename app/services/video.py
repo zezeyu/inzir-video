@@ -559,6 +559,15 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
     if getattr(tpl, "relative_size", None) and tpl.relative_size > 0:
         # 相对字号：包装模板按「标题 = 正文 1.6 倍」这类比例直接给出。
         font_size = max(40, int(short_side * tpl.relative_size))
+        # 2026-10-11：仿剪映按字数自动调整——字数越多字越小
+        # 中文字符约等宽，按最长行字数估算，确保在安全区内
+        if lines:
+            max_chars = max(len(line) for line in lines)
+            # 基准：6字时用模板字号，每多2字缩小10%
+            if max_chars > 6:
+                scale = 1.0 - (max_chars - 6) * 0.05  # 每多1字缩小5%
+                scale = max(0.6, scale)  # 最小不小于60%
+                font_size = int(font_size * scale)
         # 宽度兜底：标题单行超出画面（如 8 字标题 @2.2 倍字号）时按最长行
         # 收缩到 86% 画宽内——标题溢出比字号偏小严重得多。
         if lines:
