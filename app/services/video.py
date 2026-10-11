@@ -874,14 +874,15 @@ def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration:
     stroke_width = params.get("stroke_width", 2)
 
     # 装饰：白色引号括号
+    # 2026-10-11：字体渲染[]异常，暂时去掉括号，只显示文字
     decoration = params.get("decoration", "")
-    if decoration == "white_brackets":
-        # 在文字两侧加白色方括号装饰（参考片样式）
-        display_text = f"[{text}]"
-    elif decoration == "blue_quotes":
-        display_text = f'"{text}"'
-    else:
-        display_text = text
+    # if decoration == "white_brackets":
+    #     display_text = f"[{text}]"
+    # elif decoration == "blue_quotes":
+    #     display_text = f'"{text}"'
+    # else:
+    #     display_text = text
+    display_text = text
 
     y_ratio = params.get("y_ratio", 0.30)  # 2026-10-11：上移避免截断（was 0.35）
     # 计算居中位置：y_ratio是文字中心位置
