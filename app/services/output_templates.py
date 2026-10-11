@@ -394,7 +394,7 @@ EFFECT_SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "font_size": 120,  # 2026-10-11：加大（was 72太小）
             "text_fore_color": "#FFD400",  # 黄色
             "stroke_color": "#000000",
-            "stroke_width": 3,  # 加粗描边
+            "stroke_width": 1.5,  # 2026-10-11：改细（was 3太粗发糊）
             "position": "center",  # 中央显示
             "y_ratio": 0.32,  # 中上部
             "decoration": "white_brackets",  # 白色方框装饰（用PIL绘制）
