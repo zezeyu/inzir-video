@@ -25,6 +25,8 @@ class TextTemplate:
     relative_size: float | None = None
     # plain 专用：标题带距画面顶部的比例（规格 15-22%）。0 = 默认 18%。
     y_ratio: float = 0.0
+    # plain 专用：标题块左缘距画面左的比例（图纸§3.2：20%偏左上）。0 = 居中。
+    x_ratio: float = 0.0
     # plain 专用：标题只显示该秒数（开头大标题，参考片约 5.5s）。
     # None = 全片显示。
     display_seconds: float | None = None
@@ -112,14 +114,13 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         animation="wipe_in",
     ),
     "furniture_title": TextTemplate(
-        # 家居大标题：顶部（2026-10-10 逆向 训练视频模板/装修行业.mp4）
-        # - banner="plain" 走 _plain_title_overlay_clip 独立渲染
-        # - 字体：SourceHanSansCN-Bold（粗黑体，参考片是黑体+黄箭头非书法体）
-        # - 前缀：黄色双箭头 ▶▶（参考片标志性元素）
-        # - 位置：顶部 20%，白字不透明
-        # - 出现时机：开场，时长跟文案走（display_seconds=None 时按视频时长15%动态）
-        # - 字号：relative_size=0.125
-        # - 动画：pop_in
+        # 家居大标题：图纸§3.2（2026-10-11 对齐设计图纸）
+        # - 字体：DouyinSansBold（Heavy级）
+        # - 字高：12%×1280≈155px
+        # - 位置：顶12%，左20%（偏左上，非居中）
+        # - 颜色：白字+细黑描边
+        # - 装饰：黄色»（#FFC53D），高≈字高，左置
+        # - 时长：闪现1s
         id="furniture_title",
         name_key="Text Template Furniture Title",
         font="DouyinSansBold.otf",
@@ -129,12 +130,13 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         text_color="#FFFFFFFF",
         stroke_color="#000000",
         stroke_width=0.5,
-        accent="#FFD246",
-        decorations=("yellow_arrow",),
+        accent="#FFC53D",  # 图纸：扁平黄（was #FFD246）
+        decorations=("yellow_dquote",),  # 图纸：»（was yellow_arrow ▶▶）
         animation="pop_in",
-        display_seconds=None,  # 2026-10-11：跟文案走（was 2.0固定）
-        relative_size=0.125,
-        y_ratio=0.20,
+        display_seconds=1.0,  # 图纸：闪现约1s（was None跟文案走）
+        relative_size=0.215,  # 图纸：155px/720≈0.215（was 0.125）
+        y_ratio=0.12,  # 图纸：顶12%（was 0.20）
+        x_ratio=0.20,  # 图纸：左20%（新增）
     ),
     "cream_sweet": TextTemplate(
         # 奶油甜：生活方式/暖内容

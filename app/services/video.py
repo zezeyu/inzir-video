@@ -543,6 +543,9 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
     decorations = getattr(tpl, "decorations", ()) or ()
     if "yellow_arrow" in decorations and lines:
         lines[0] = "▶▶ " + lines[0]
+    # 图纸§3.2：黄色双引号»（快进符），扁平黄#FFC53D
+    if "yellow_dquote" in decorations and lines:
+        lines[0] = "» " + lines[0]
     # 黄色闪电前缀：⚡ + 标题
     if "lightning" in decorations and lines:
         lines[0] = "⚡ " + lines[0]
@@ -588,6 +591,9 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
 
     y_ratio = float(getattr(tpl, "y_ratio", 0.0) or 0.0) or 0.18
     y = int(video_height * y_ratio)
+    # 图纸§3.2：x_ratio>0时左缘定位（非居中），否则居中
+    x_ratio = float(getattr(tpl, "x_ratio", 0.0) or 0.0)
+    x_left = int(video_width * x_ratio) if x_ratio > 0 else None
     line_gap = int(font_size * 0.38)  # 行间距宽松，多行标题不挤在一起
 
     shadow_alpha = 191  # 黑色阴影 75%
@@ -630,7 +636,7 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
             text_gap = int(font_size * 0.28)
             arrows_w = tri_w * 2 + tri_gap
             total_w = arrows_w + text_gap + text_w
-            x_start = int((video_width - total_w) / 2)
+            x_start = x_left if x_left is not None else int((video_width - total_w) / 2)
             # 与文字垂直居中对齐
             text_cy = y - text_bbox[1] + text_h / 2
             tri_top = int(text_cy - tri_h / 2)
@@ -655,6 +661,42 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
             y += text_h + line_gap
             continue
 
+        # 图纸§3.2：黄色»双色渲染（»黄+文字白）。»用文本字形（字体一般都有）。
+        if line.startswith("» "):
+            dquote_part = "»"
+            text_part = line[2:]
+            dq_bbox = draw.textbbox((0, 0), dquote_part, font=font)
+            dq_w = dq_bbox[2] - dq_bbox[0]
+            text_bbox = draw.textbbox((0, 0), text_part, font=font)
+            text_w = text_bbox[2] - text_bbox[0]
+            text_h = text_bbox[3] - text_bbox[1]
+            text_gap = int(font_size * 0.30)  # 图纸：间距0.3em
+            total_w = dq_w + text_gap + text_w
+            x_start = x_left if x_left is not None else int((video_width - total_w) / 2)
+            accent_color = _parse_color(getattr(tpl, "accent", "#FFC53D"), 255)
+            # 画黄色»
+            dx = x_start - dq_bbox[0]
+            dy = y - dq_bbox[1]
+            if stroke_width > 0:
+                draw.text((dx, dy), dquote_part, font=font, fill=accent_color,
+                          stroke_width=stroke_width, stroke_fill=stroke_color)
+            else:
+                draw.text((dx, dy), dquote_part, font=font, fill=accent_color)
+            # 画白色文字
+            tx = x_start + dq_w + text_gap - text_bbox[0]
+            ty = y - text_bbox[1]
+            if stroke_width > 0:
+                draw.text((tx, ty), text_part, font=font, fill=text_color,
+                          stroke_width=stroke_width, stroke_fill=stroke_color)
+            else:
+                draw.text((tx, ty), text_part, font=font, fill=text_color)
+            bounds[0] = min(bounds[0], x_start)
+            bounds[2] = max(bounds[2], x_start + total_w)
+            bounds[1] = min(bounds[1], y)
+            bounds[3] = max(bounds[3], y + text_h)
+            y += text_h + line_gap
+            continue
+
         # 黄色闪电双色渲染：实心黄闪电（多边形）+ 蓝色文字。
         # 不用 ⚡ 文本字形：抖音体等标题字体缺该字形会渲染为空。
         if line.startswith("⚡ "):
@@ -667,7 +709,7 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
             bolt_w = int(font_size * 0.48)
             text_gap = int(font_size * 0.28)
             total_w = bolt_w + text_gap + text_w
-            x_start = int((video_width - total_w) / 2)
+            x_start = x_left if x_left is not None else int((video_width - total_w) / 2)
             # 与文字垂直居中对齐
             text_cy = y - text_bbox[1] + text_h / 2
             bolt_top = int(text_cy - bolt_h / 2)
@@ -712,7 +754,7 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
             right_w = right_bbox[2] - right_bbox[0]
             gap = int(font_size * 0.15)
             total_w = left_w + gap + text_w + gap + right_w
-            x_start = int((video_width - total_w) / 2)
+            x_start = x_left if x_left is not None else int((video_width - total_w) / 2)
             # 箭头用 accent 蓝色，文字用白色
             accent_color = _parse_color(getattr(tpl, "accent", "#42A5F5"), 255)
             # 左箭头
@@ -921,7 +963,13 @@ def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration:
     y_ratio = params.get("y_ratio", 0.32)
     y_center = int(video_height * y_ratio)
     y_top = max(0, y_center - img_h // 2)
-    clip = clip.with_position(("center", y_top))
+    # 图纸§3.3：支持左下角定位（x_ratio>0时左缘定位）
+    x_ratio = params.get("x_ratio", 0)
+    if x_ratio and x_ratio > 0:
+        x_pos = int(video_width * x_ratio)
+    else:
+        x_pos = "center"
+    clip = clip.with_position((x_pos, y_top))
 
     # 入场动画：淡入
     try:

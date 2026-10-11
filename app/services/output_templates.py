@@ -161,26 +161,26 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         },
     ),
     "furniture_bottom": SubtitleTemplate(
-        # 家居口播：底部白字（2026-10-10 对齐 训练视频模板/装修行业.mp4 实测）
-        # - 字体：SourceHanSerifCN-Bold，粗衬线体（参考片字幕字重较粗）
-        # - 位置：custom 83%（参考片实测，贴近底部）
-        # - 颜色：白色 #FFFFFF，黑色细描边
-        # - 字号：44（2026-10-11 用户反馈调大，was 40）
-        # - 描边：0.8
-        # - 动画：淡入 0.3-0.5s，淡出 0.3s
+        # 家居口播：底部白字（2026-10-11 图纸§3.1：字高3.9%/50px，字底距底7%）
+        # - 字体：SourceHanSerifCN-Bold，粗衬线体
+        # - 位置：custom 93%（图纸：字底距底7%）
+        # - 颜色：白色 #FFFFFF，深灰1px晕影
+        # - 字号：50（图纸3.9%×1280）
+        # - 描边：1.0（图纸1px）
+        # - 动画：none（用户要求硬切）
         id="furniture_bottom",
         name_key="Subtitle Template Furniture Bottom",
         params={
             "subtitle_enabled": True,
             "font_name": "SourceHanSerifCN-Bold.otf",
             "subtitle_position": "custom",
-            "custom_position": 83,
+            "custom_position": 93,  # 图纸§3.1：字底距底7%
             "subtitle_display_mode": "sentence",
-            "subtitle_animation": "none",  # 2026-10-11：去掉动画，硬切出现消失（用户要求）
+            "subtitle_animation": "none",
             "text_fore_color": "#FFFFFF",
-            "font_size": 44,
-            "stroke_color": "#000000",
-            "stroke_width": 0.8,
+            "font_size": 50,  # 图纸§3.1：3.9%×1280≈50px
+            "stroke_color": "#333333",  # 图纸：深灰晕影
+            "stroke_width": 1.0,  # 图纸：1px
             "text_background_color": False,
             "rounded_subtitle_background": False,
         },
@@ -403,19 +403,24 @@ EFFECT_SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         },
     ),
     "effect_white_yellow": SubtitleTemplate(
+        # 图纸§3.3：观点小金句（搭配顺心样式，对照用户参考图）
+        # - 白字黄心（最后一个字黄），浅蓝引号
+        # - 字高5-7%（70px），左下角（左6%，底12%）
+        # - 入场：淡入+微放大（图纸要求）
         id="effect_white_yellow",
         name_key="Effect Subtitle White Yellow",
         params={
             "font_name": "SourceHanSansCN-Bold.otf",
-            "font_size": 68,
+            "font_size": 70,  # 图纸：5-7%×1280≈70px（was 68）
             "text_fore_color": "#FFFFFF",  # 白字
-            "highlight_color": "#FFD400",  # 最后一个字黄色
+            "highlight_color": "#FFD400",  # 最后一个字黄色（对照参考图）
             "stroke_color": "#000000",
-            "stroke_width": 2,
-            "position": "center",
-            "y_ratio": 0.45,
-            "decoration": "blue_quotes",  # 蓝色引号装饰
-            "animation": "pop_in",
+            "stroke_width": 1.5,  # 改细
+            "position": "bottom_left",  # 图纸：左下角（was center）
+            "x_ratio": 0.065,  # 图纸：左6%（5-8%）
+            "y_ratio": 0.82,  # 图纸：底12% → top约82%
+            "decoration": "blue_quotes",  # 浅蓝引号（对照参考图）
+            "animation": "fade_scale",  # 图纸：淡入+微放大（was pop_in）
             "is_effect": True,
         },
     ),
