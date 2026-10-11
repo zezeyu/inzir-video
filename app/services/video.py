@@ -859,7 +859,6 @@ def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration:
     from app.services import output_templates
     from moviepy import TextClip
     import os
-    from app import utils
 
     tpl = output_templates.EFFECT_SUBTITLE_TEMPLATES.get(style_id)
     if tpl is None:
