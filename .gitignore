@@ -64,6 +64,8 @@ outputs/
 # 训练视频模板：3 个小视频入仓库作为模板素材；物流行业1.mp4 106MB 超 GitHub 上限不入库
 !训练视频模板/*.mp4
 训练视频模板/物流行业1.mp4
+# 模板测试素材包：8 条 2s 实拍（S3），模板验收试衣模特
+!resource/template_test_kit/*.mp4
 *.wav
 *.mp3
 *.srt
