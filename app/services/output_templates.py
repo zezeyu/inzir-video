@@ -176,7 +176,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_position": "custom",
             "custom_position": 83,
             "subtitle_display_mode": "sentence",
-            "subtitle_animation": "fade",
+            "subtitle_animation": "none",  # 2026-10-11：去掉动画，硬切出现消失（用户要求）
             "text_fore_color": "#FFFFFF",
             "font_size": 44,
             "stroke_color": "#000000",
@@ -216,7 +216,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_position": "custom",
             "custom_position": 78,
             "subtitle_display_mode": "sentence",
-            "subtitle_animation": "pop_spring",
+            "subtitle_animation": "none",  # 2026-10-11：去掉动画（用户要求）
             "text_fore_color": "#FFFFFF",
             "stroke_color": "#FF0000",
             "text_background_color": False,
@@ -238,7 +238,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_position": "custom",
             "custom_position": 79,
             "subtitle_display_mode": "sentence",
-            "subtitle_animation": "fade",
+            "subtitle_animation": "none",  # 2026-10-11：去掉动画（用户要求）
             "text_fore_color": "#FFFFFF",
             "stroke_color": "#000000",
             "text_background_color": False,
