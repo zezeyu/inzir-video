@@ -932,6 +932,20 @@ def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration:
     img_h = text_h + pad * 2
     img = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
+    # 任务书§2.1：半透明浅色衬底（圆角胶囊）
+    if params.get("bg_enabled"):
+        bg_opacity = params.get("bg_opacity", 0.25)
+        bg_radius = params.get("bg_radius", 20)
+        bg_pad_x = params.get("bg_pad_x", 25)
+        bg_pad_y = params.get("bg_pad_y", 15)
+        # 衬底区域：文字外扩内边距
+        bx0 = pad - bg_pad_x
+        by0 = pad - bg_pad_y
+        bx1 = pad + text_w + bg_pad_x
+        by1 = pad + text_h + bg_pad_y
+        bg_alpha = int(255 * bg_opacity)
+        draw.rounded_rectangle([bx0, by0, bx1, by1], radius=bg_radius,
+                               fill=(255, 255, 255, bg_alpha))
     # 画文字（居中）
     tx = pad - bbox[0]
     ty = pad - bbox[1]

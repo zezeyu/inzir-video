@@ -403,24 +403,28 @@ EFFECT_SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
         },
     ),
     "effect_white_yellow": SubtitleTemplate(
-        # 图纸§3.3：观点小金句（搭配顺心样式，对照用户参考图）
-        # - 白字黄心（最后一个字黄），浅蓝引号
-        # - 字高5-7%（70px），左下角（左6%，底12%）
-        # - 入场：淡入+微放大（图纸要求）
+        # 任务书§2.1：观点小金句（白字+半透明浅衬底，左下角）
+        # - 字高5-7%（70px），左6%，底12%
+        # - 白字，半透明浅白衬底（圆角胶囊，25%透明）
+        # - 入场：淡入+微放大，闪现约1秒
         id="effect_white_yellow",
         name_key="Effect Subtitle White Yellow",
         params={
             "font_name": "SourceHanSansCN-Bold.otf",
-            "font_size": 70,  # 图纸：5-7%×1280≈70px（was 68）
-            "text_fore_color": "#FFFFFF",  # 白字
-            "highlight_color": "#FFD400",  # 最后一个字黄色（对照参考图）
+            "font_size": 70,
+            "text_fore_color": "#FFFFFF",
             "stroke_color": "#000000",
-            "stroke_width": 1.5,  # 改细
-            "position": "bottom_left",  # 图纸：左下角（was center）
-            "x_ratio": 0.065,  # 图纸：左6%（5-8%）
-            "y_ratio": 0.82,  # 图纸：底12% → top约82%
-            "decoration": "blue_quotes",  # 浅蓝引号（对照参考图）
-            "animation": "fade_scale",  # 图纸：淡入+微放大（was pop_in）
+            "stroke_width": 1.5,
+            "position": "bottom_left",
+            "x_ratio": 0.065,
+            "y_ratio": 0.82,
+            "bg_enabled": True,  # 任务书：半透明浅衬底
+            "bg_color": "#FFFFFF",
+            "bg_opacity": 0.25,  # 25%透明（图纸20-30%）
+            "bg_radius": 20,  # 圆角胶囊
+            "bg_pad_x": 25,  # 横向内边距
+            "bg_pad_y": 15,  # 纵向内边距
+            "animation": "fade_scale",
             "is_effect": True,
         },
     ),
