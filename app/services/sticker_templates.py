@@ -36,10 +36,10 @@ STICKER_TEMPLATES: dict[str, StickerTemplate] = {
         text="WELCOME TO MY HOME",
         font="SourceHanSansCN-Medium.otf",
         position="center",
-        opacity=0.5,
-        font_size=24,  # 缩小以适应宽度
+        opacity=0.2,  # 图纸§3.5：15-25%（was 0.5太深）
+        font_size=32,  # 图纸§3.5：3-4%（38-51px），实际32px fit宽度
         text_color="#FFFFFF",
-        stroke_width=0.5,
+        stroke_width=0,  # 图纸：无描边（was 0.5）
         stroke_color="#000000",
     ),
     "hello_life": StickerTemplate(

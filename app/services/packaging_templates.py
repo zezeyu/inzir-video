@@ -84,10 +84,9 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         bgm_type="random",
         bgm_volume=0.12,
         title_style="furniture_title",  # 2026-10-10 反推：顶部大标题花字
-        sticker_style="",  # 2026-10-11：去掉WELCOME贴纸（用户反馈显示不全）
+        sticker_style="welcome_home",  # 2026-10-11图纸§3.5：恢复英文水印（修复截断）
         cover_file="",
-        keyword_effects=[  # 2026-10-11：关键词触发特效字幕
-            {"keyword": "相辅相成", "style": "effect_yellow_quote"},
+        keyword_effects=[  # 2026-10-11图纸：仅保留§3.3搭配顺心（下线相辅相成）
             {"keyword": "搭配顺心", "style": "effect_white_yellow"},
         ],
     ),
