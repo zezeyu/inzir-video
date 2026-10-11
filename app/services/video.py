@@ -876,16 +876,16 @@ def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration:
     # 装饰：白色引号括号
     decoration = params.get("decoration", "")
     if decoration == "white_brackets":
-        # 在文字两侧加白色引号装饰（用文本方式）
-        display_text = f"「{text}」"
+        # 在文字两侧加白色方括号装饰（参考片样式）
+        display_text = f"[{text}]"
     elif decoration == "blue_quotes":
-        display_text = f"❝{text}❞"
+        display_text = f'"{text}"'
     else:
         display_text = text
 
-    y_ratio = params.get("y_ratio", 0.35)
-    pos = ("center", int(video_height * y_ratio))
-
+    y_ratio = params.get("y_ratio", 0.30)  # 2026-10-11：上移避免截断（was 0.35）
+    # 计算居中位置：y_ratio是文字中心位置
+    # 先创建clip获取高度，再计算top位置
     clip = TextClip(
         text=display_text,
         font=font_path,
@@ -896,6 +896,12 @@ def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration:
         method="label",
         duration=duration,
     )
+    # 垂直居中定位：确保文字完整显示
+    clip_h = clip.h
+    y_center = int(video_height * y_ratio)
+    y_top = max(0, y_center - clip_h // 2)
+    pos = ("center", y_top)
+
     clip = clip.with_position(pos)
 
     # 入场动画：淡入 0.3s
