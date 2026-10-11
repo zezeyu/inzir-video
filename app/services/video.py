@@ -97,7 +97,7 @@ _MAX_SUBTITLE_SPRING_SCALE = 1.35
 # 不做弹跳/抖动/缩放等花哨效果。字幕极短（<0.8s）时按比例压缩，避免
 # 刚淡入就立即淡出。
 _SUBTITLE_FADE_IN_SECONDS = 0.4
-_SUBTITLE_FADE_OUT_SECONDS = 0.3
+_SUBTITLE_FADE_OUT_SECONDS = 0.0  # 2026-10-11：去掉淡出，硬切消失（用户反馈淡出有赶拍子感）
 # 标题「微呼吸」动画：幅度 1.2%（约 ±13px @1080 短边），周期 6 秒，
 # 慢到不会被当成位移，只提供一点"活着"的空气感。
 _TITLE_BREATH_AMPLITUDE = 0.012
