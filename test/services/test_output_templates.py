@@ -43,6 +43,9 @@ def test_template_ids_are_stable_business_ids():
         # 2026-10-09 Muse a060a01 加 furniture_bottom，但漏改稳定 ID 期望列表
         # （ENG-1783 跟踪）。本批重新补上。
         "furniture_bottom",
+        # 2026-10-11 物流模板：logistics_quote（蓝）、hot_quote_red（爆款）
+        "logistics_quote",
+        "hot_quote_red",
     }
     assert set(output_templates.VOICE_TEMPLATES) == {
         "friendly_owner",
