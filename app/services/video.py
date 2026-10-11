@@ -546,6 +546,9 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
     # 黄色闪电前缀：⚡ + 标题
     if "lightning" in decorations and lines:
         lines[0] = "⚡ " + lines[0]
+    # 蓝色箭头夹心：》标题《（物流行业2参考片第二行样式）
+    if "chevron_sides" in decorations and len(lines) > 1:
+        lines[1] = "》" + lines[1] + "《"
     font_path = os.path.join(utils.font_dir(), tpl.font)
     if not os.path.exists(font_path):
         font_path = os.path.join(utils.font_dir(), "MicrosoftYaHeiBold.ttc")
@@ -688,6 +691,37 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
             bounds[1] = min(bounds[1], min(bolt_top, y))
             bounds[3] = max(bounds[3], y + text_h)
             y += text_h + line_gap
+            continue
+
+        # 蓝色箭头夹心双色渲染：》蓝箭头 + 白字 + 《蓝箭头（物流行业2第二行）
+        if line.startswith("》") and line.endswith("《"):
+            left_chev = "》"
+            right_chev = "《"
+            text_part = line[1:-1]
+            left_bbox = draw.textbbox((0, 0), left_chev, font=font)
+            text_bbox = draw.textbbox((0, 0), text_part, font=font)
+            right_bbox = draw.textbbox((0, 0), right_chev, font=font)
+            left_w = left_bbox[2] - left_bbox[0]
+            text_w = text_bbox[2] - text_bbox[0]
+            right_w = right_bbox[2] - right_bbox[0]
+            gap = int(font_size * 0.15)
+            total_w = left_w + gap + text_w + gap + right_w
+            x_start = int((video_width - total_w) / 2)
+            # 箭头用 accent 蓝色，文字用白色
+            accent_color = _parse_color(getattr(tpl, "accent", "#42A5F5"), 255)
+            # 左箭头
+            draw.text((x_start - left_bbox[0], y - left_bbox[1]), left_chev, font=font, fill=accent_color, stroke_width=stroke_width, stroke_fill=stroke_color)
+            # 文字
+            tx = x_start + left_w + gap
+            draw.text((tx - text_bbox[0], y - text_bbox[1]), text_part, font=font, fill=text_color, stroke_width=stroke_width, stroke_fill=stroke_color)
+            # 右箭头
+            rx = tx + text_w + gap
+            draw.text((rx - right_bbox[0], y - right_bbox[1]), right_chev, font=font, fill=accent_color, stroke_width=stroke_width, stroke_fill=stroke_color)
+            bounds[0] = min(bounds[0], x_start)
+            bounds[2] = max(bounds[2], x_start + total_w)
+            bounds[1] = min(bounds[1], y)
+            bounds[3] = max(bounds[3], y + max(left_bbox[3]-left_bbox[1], text_bbox[3]-text_bbox[1], right_bbox[3]-right_bbox[1]))
+            y += max(left_bbox[3]-left_bbox[1], text_bbox[3]-text_bbox[1], right_bbox[3]-right_bbox[1]) + line_gap
             continue
 
         bbox = draw.textbbox((0, 0), line, font=font)
