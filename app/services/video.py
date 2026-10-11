@@ -546,9 +546,6 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
     # 黄色闪电前缀：⚡ + 标题
     if "lightning" in decorations and lines:
         lines[0] = "⚡ " + lines[0]
-    # 蓝色箭头夹心：》标题《（物流行业2参考片第二行样式）
-    if "chevron_sides" in decorations and len(lines) > 1:
-        lines[1] = "》" + lines[1] + "《"
     font_path = os.path.join(utils.font_dir(), tpl.font)
     if not os.path.exists(font_path):
         font_path = os.path.join(utils.font_dir(), "MicrosoftYaHeiBold.ttc")
@@ -901,11 +898,14 @@ def _effect_subtitle_clip(text: str, style_id: str, video_size: tuple, duration:
     )
     clip = clip.with_position(pos)
 
-    # 入场动画：pop_in（缩放+淡入）
+    # 入场动画：淡入 0.3s
     anim = params.get("animation", "pop_in")
     if anim == "pop_in":
-        # 简单的淡入
-        clip = clip.with_effects([{"type": "fadein", "duration": 0.3}])
+        try:
+            from moviepy.video.fx import FadeIn
+            clip = clip.with_effects([FadeIn(0.3)])
+        except Exception:
+            pass  # 动画失败不影响主体显示
 
     return clip
 
@@ -928,6 +928,11 @@ def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float)
 
     tpl = get_text_template(style)
     from PIL import Image, ImageDraw, ImageFont
+
+    # 蓝色箭头夹心：第二行加 》...《（物流行业2参考片样式）
+    decorations = getattr(tpl, "decorations", ()) or ()
+    if "chevron_sides" in decorations and len(lines) > 1:
+        lines[1] = "》" + lines[1] + "《"
 
     # plain：无底板的干净标题（居中、相对字号、柔和阴影、微呼吸/淡入）。
     # 智能包装「干净大方 / 快剪同款」模板走这条独立渲染路径，不复用下方
@@ -1071,15 +1076,38 @@ def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float)
         # 文字（描边字效 + 投影）
         text_xy = (x + pad_x - bbox[1] // 2, y + pad_y - bbox[1])
         shadow = tuple(int(tpl.stroke_color[i : i + 2], 16) for i in (1, 3, 5)) + (200,)
-        draw.text((text_xy[0] + 4, text_xy[1] + 5), line, font=font, fill=shadow)
-        draw.text(
-            text_xy,
-            line,
-            font=font,
-            fill=tuple(int(tpl.text_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,),
-            stroke_width=int(tpl.stroke_width * font_size / 60) or 1,
-            stroke_fill=tuple(int(tpl.stroke_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,),
-        )
+        text_fill = tuple(int(tpl.text_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,)
+        stroke_fill = tuple(int(tpl.stroke_color[i : i + 2], 16) for i in (1, 3, 5)) + (255,)
+        sw = int(tpl.stroke_width * font_size / 60) or 1
+        # 蓝色箭头夹心双色渲染：》蓝 + 白字 + 《蓝
+        if line.startswith("》") and line.endswith("《") and len(line) > 2:
+            left_chev, text_part, right_chev = "》", line[1:-1], "《"
+            accent_fill = tuple(int(tpl.accent[i : i + 2], 16) for i in (1, 3, 5)) + (255,)
+            lb = draw.textbbox((0, 0), left_chev, font=font)
+            tb = draw.textbbox((0, 0), text_part, font=font)
+            rb = draw.textbbox((0, 0), right_chev, font=font)
+            lw, tw, rw = lb[2]-lb[0], tb[2]-tb[0], rb[2]-rb[0]
+            gap = int(font_size * 0.12)
+            total_w = lw + gap + tw + gap + rw
+            cx0 = text_xy[0] + (text_w - total_w) // 2
+            # 阴影
+            draw.text((cx0 + 4, text_xy[1] + 5), left_chev, font=font, fill=shadow)
+            draw.text((cx0 + lw + gap + 4, text_xy[1] + 5), text_part, font=font, fill=shadow)
+            draw.text((cx0 + lw + gap + tw + gap + 4, text_xy[1] + 5), right_chev, font=font, fill=shadow)
+            # 本体
+            draw.text((cx0 - lb[0], text_xy[1]), left_chev, font=font, fill=accent_fill, stroke_width=sw, stroke_fill=stroke_fill)
+            draw.text((cx0 + lw + gap - tb[0], text_xy[1]), text_part, font=font, fill=text_fill, stroke_width=sw, stroke_fill=stroke_fill)
+            draw.text((cx0 + lw + gap + tw + gap - rb[0], text_xy[1]), right_chev, font=font, fill=accent_fill, stroke_width=sw, stroke_fill=stroke_fill)
+        else:
+            draw.text((text_xy[0] + 4, text_xy[1] + 5), line, font=font, fill=shadow)
+            draw.text(
+                text_xy,
+                line,
+                font=font,
+                fill=text_fill,
+                stroke_width=sw,
+                stroke_fill=stroke_fill,
+            )
         y += bar_h + int(font_size * 0.22)
 
     if tpl.banner == "slant_bar":
