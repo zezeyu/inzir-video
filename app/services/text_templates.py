@@ -61,7 +61,7 @@ TEXT_TEMPLATES: dict[str, TextTemplate] = {
         accent="#42A5F5",
         decorations=("chevron_sides",),  # 2026-10-11：第二行》...《蓝箭头夹心
         animation="fade_in",
-        relative_size=0.09,  # 2026-10-11：放大（was 0.07太小）
+        relative_size=0.075,  # 2026-10-11：0.09太大吓人，调回适中（was 0.07）
         y_ratio=0.08,
     ),
     "blue_bubble": TextTemplate(
