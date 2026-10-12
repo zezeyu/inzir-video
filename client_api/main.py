@@ -90,6 +90,9 @@ def create_app() -> FastAPI:
 
     for mod in (tasks, materials, works, shops, options, script, voice, quote, bgm, settings, trending, subject):
         app.include_router(mod.router, prefix="/api")
+    # S6 发布账号：router 自带 /api/publish 前缀
+    from client_api.routers import publish as publish_router
+    app.include_router(publish_router.router)
     # /media 挂在根下（浏览器 <video>/<img> 直接引用）
     app.include_router(media.router)
     return app

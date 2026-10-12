@@ -102,13 +102,21 @@ def check_login(platform: str, account: str = "default") -> dict:
     platform = platform.strip().lower()
     sau_platform = PLATFORM_MAP.get(platform)
     if not sau_platform:
-        return {"ok": False, "message": f"不支持的平台: {platform}"}
+        return {"ok": False, "message": f"不支持的平台: {platform}，支持: {SUPPORTED_PLATFORMS}"}
 
     cmd = [sys.executable, "-m", "sau_cli", sau_platform, "check", "--account", account]
     try:
         result = subprocess.run(
             cmd, cwd=str(_SAU_DIR), capture_output=True, text=True, timeout=60
         )
-        return {"ok": result.returncode == 0, "message": result.stdout[-300:]}
+        if result.returncode == 0:
+            return {"ok": True, "message": result.stdout[-300:] or "登录有效"}
+        # 失败要带原因，不许吞
+        err = result.stderr[-300:] or result.stdout[-300:] or f"退出码 {result.returncode}"
+        return {"ok": False, "message": f"{platform} 登录检查失败：{err}"}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "message": f"{platform} 登录检查超时（60秒），可能是网络问题"}
+    except FileNotFoundError:
+        return {"ok": False, "message": f"找不到 sau_cli，请先安装 social-auto-upload（pip install -e vendor/social-auto-upload）"}
     except Exception as e:
-        return {"ok": False, "message": f"检查异常: {e}"}
+        return {"ok": False, "message": f"{platform} 登录检查异常：{type(e).__name__}：{e}"}

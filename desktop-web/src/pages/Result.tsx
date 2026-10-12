@@ -1,9 +1,10 @@
-import { Download, Loader2, Play, Plus, Undo2 } from "lucide-react";
+import { Download, Loader2, Play, Plus, Share2, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
+import { PublishDialog } from "../components/PublishDialog";
 import { get, mediaUrl, type TaskView } from "../lib/api";
 import { useWizard } from "../lib/wizard";
 
@@ -16,6 +17,7 @@ export function Result() {
   const reset = useWizard((s) => s.reset);
   const [view, setView] = useState<TaskView | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showPublish, setShowPublish] = useState(false);
 
   useEffect(() => {
     if (!taskId) return;
@@ -76,13 +78,21 @@ export function Result() {
                 </Button>
               </a>
             )}
-            {/* 发出去：后端发布通道未开放，暂时隐藏 */}
-            {/* <Button variant="outline">
+            {/* 发出去：S6 已开放 */}
+            <Button variant="outline" onClick={() => setShowPublish(true)}>
               <Share2 size={16} />
               发出去
-            </Button> */}
+            </Button>
           </div>
         </div>
+
+        {showPublish && view && (
+          <PublishDialog
+            videoPath={view.video_path || ""}
+            videoTitle={view.title || "未命名视频"}
+            onClose={() => setShowPublish(false)}
+          />
+        )}
 
         {/* 文案 + 操作 */}
         <div className="col-span-2 space-y-4">
