@@ -20,3 +20,8 @@ socksio==1.0.0
 pydub==0.25.1
 audioop-lts==0.2.2; python_version >= "3.13"
 litellm==1.86.2
+
+# 一键发布（publish/sau_publisher + vendor social-auto-upload）依赖
+playwright>=1.45
+opencv-python-headless>=4.9
+segno>=1.6
