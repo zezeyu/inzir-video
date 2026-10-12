@@ -213,6 +213,9 @@ def _apply_subtitle_fade_animation(clip, subtitle_duration: float):
         if alpha >= 1.0:
             return get_frame(time_seconds)
         frame = get_frame(time_seconds)
+        # 防御：空帧直接返回（避免 numpy 广播报错）
+        if frame.size == 0 or 0 in frame.shape:
+            return frame
         if frame.ndim == 2:
             # 蒙版：0~1 浮点
             return frame * alpha
