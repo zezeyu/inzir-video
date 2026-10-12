@@ -31,7 +31,7 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
 
   const publishMutation = useMutation({
     mutationFn: async (platform: string) => {
-      const res = await post("/api/publish/publish", {
+      await post("/api/publish/publish", {
         platform,
         video_path: videoPath,
         title: videoTitle,

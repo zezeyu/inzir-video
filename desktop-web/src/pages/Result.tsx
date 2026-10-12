@@ -88,7 +88,7 @@ export function Result() {
 
         {showPublish && view && (
           <PublishDialog
-            videoPath={view.video_path || ""}
+            videoPath={view.video_files?.[0] || view.video_url || ""}
             videoTitle={view.title || "未命名视频"}
             onClose={() => setShowPublish(false)}
           />
