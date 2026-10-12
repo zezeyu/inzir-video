@@ -70,26 +70,6 @@ class PackagingTemplate:
 
 # 预设顺序即界面展示顺序：推荐位在最前，其后按商家高频场景排列。
 PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
-    "furniture_talk": PackagingTemplate(
-        id="furniture_talk",
-        name_key="Packaging Furniture Talk",
-        desc_key="Packaging Furniture Talk Desc",
-        icon="🏠",
-        accent="#B45309",
-        subtitle_template="furniture_bottom",  # 2026-10-10 反推：底部白字（was emotional 居中）
-        voice_template="calm_boss",
-        transition="",  # 硬切（视频2无花哨转场）
-        clip_duration=4,  # 2026-10-10 反推：节奏稍快（was 6）
-        clip_speed=1.0,
-        bgm_type="random",
-        bgm_volume=0.12,
-        title_style="furniture_title",  # 2026-10-10 反推：顶部大标题花字
-        sticker_style="welcome_home",  # 2026-10-11图纸§3.5：恢复英文水印（修复截断）
-        cover_file="",
-        keyword_effects=[  # 2026-10-11图纸：仅保留§3.3搭配顺心（下线相辅相成）
-            {"keyword": "搭配顺心", "style": "effect_white_yellow"},
-        ],
-    ),
     "marketing": PackagingTemplate(
         id="marketing",
         name_key="Packaging Marketing",
@@ -156,40 +136,8 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
     # 2026-10-10 反推：训练视频模板/物流行业2.mp4
     # 蓝白标题条（"海南进岛汽车托运"白字蓝底 + "2000公里如何收费"箭头装饰）
     # 底部白字黑描边字幕，专业高对比
-    "logistics_blue": PackagingTemplate(
-        id="logistics_blue",
-        name_key="Packaging Logistics Blue",
-        desc_key="Packaging Logistics Blue Desc",
-        icon="🚛",
-        accent="#1565C0",
-        subtitle_template="logistics_quote",  # 2026-10-11：白字粗黑描边无高亮（was hot_quote 96px太大）
-        voice_template="calm_boss",
-        transition="",
-        clip_duration=3,
-        clip_speed=1.0,
-        bgm_type="random",
-        bgm_volume=0.15,
-        title_style="logistics_blue",  # 蓝白标题（新）
-        cover_file="",
-    ),
     # 2026-10-10 反推：训练视频模板/物流行业3.mp4
     # 泡泡风标题（"国庆用车新思路"白字蓝红粗描边），抓眼球
-    "logistics_pop": PackagingTemplate(
-        id="logistics_pop",
-        name_key="Packaging Logistics Pop",
-        desc_key="Packaging Logistics Pop Desc",
-        icon="🎈",
-        accent="#E60023",
-        subtitle_template="hot_quote_red",  # 2026-10-11：白字红描边（对照物流行业3）
-        voice_template="energetic_seeding",
-        transition="",  # 2026-10-11：硬切（对照参考片）
-        clip_duration=2,
-        clip_speed=1.05,
-        bgm_type="random",
-        bgm_volume=0.2,
-        title_style="logistics_ribbon",  # 2026-10-11：蓝字红边+黄闪电
-        cover_file="",
-    ),
     "story_emotional": PackagingTemplate(
         id="story_emotional",
         name_key="Packaging Story Emotional",
@@ -363,13 +311,10 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
 # 界面展示顺序（自动匹配位由 :func:`packaging_option_ids` 单独拼在最前）。
 # 2026-10-10：热门 5 模板置顶（反推视频2 + 4 个热门剪辑模板）。
 PACKAGING_ORDER: tuple[str, ...] = (
-    "furniture_talk",
     "price_crash",
     "story_emotional",
     "product_fast",
     "tutorial_pro",
-    "logistics_blue",  # 2026-10-10 反推：训练视频模板/物流行业2.mp4
-    "logistics_pop",  # 2026-10-10 反推：训练视频模板/物流行业3.mp4
     "home_vlog",  # 2026-10-10：第八十六批注册，热门 5 模板之后
     "clean_news",
     "beat_story",
