@@ -31,6 +31,15 @@ RUN_INTEGRATION_TESTS = os.environ.get("MPT_RUN_INTEGRATION_TESTS", "").lower() 
 }
 
 
+def skip_if_provider_delisted(provider_id):
+    """国外 Provider 暂注释下线期间跳过其专属测试；恢复注册后自动恢复执行。"""
+    return unittest.skipIf(
+        get_llm_provider(provider_id) is None,
+        f"{provider_id} 已于 2026-10-10 随国外 Provider 暂注释下线（f24aa4d），"
+        "恢复注册后本测试自动恢复执行",
+    )
+
+
 class TestScriptPromptOptions(unittest.TestCase):
     def test_normalize_text_response_preserves_internal_newlines(self):
         """
@@ -165,7 +174,7 @@ class TestScriptPromptOptions(unittest.TestCase):
     def test_generate_script_sends_custom_prompt_to_llm(self):
         captured = {}
 
-        def fake_generate_response(prompt):
+        def fake_generate_response(prompt, **kwargs):
             captured["prompt"] = prompt
             return "第一段。\n\n第二段。"
 
@@ -192,7 +201,7 @@ class TestScriptPromptOptions(unittest.TestCase):
             "openai_model_name": "snapshot-model",
         }
 
-        def fake_generate_response(prompt, app_config=None):
+        def fake_generate_response(prompt, app_config=None, **kwargs):
             captured["prompt"] = prompt
             captured["app_config"] = app_config
             return "Snapshot response"
@@ -221,7 +230,7 @@ class TestScriptPromptOptions(unittest.TestCase):
             "[Intro] Great content [end]"  →  " Great content "
         """
 
-        def fake_generate_response(prompt):
+        def fake_generate_response(prompt, **kwargs):
             # Two bracket groups and two paren groups on the same line.
             return (
                 "[Scene: Beach] A beautiful day at the [location: ocean].\n\n"
@@ -250,7 +259,7 @@ class TestScriptPromptOptions(unittest.TestCase):
         """
         captured = {}
 
-        def fake_generate_response(prompt):
+        def fake_generate_response(prompt, **kwargs):
             captured["prompt"] = prompt
             return '["opening city", "middle office", "final sunset"]'
 
@@ -349,31 +358,15 @@ class TestLiteLLMProvider(unittest.TestCase):
         config.app.update(self.original_app_config)
 
     def test_current_default_model_names(self):
-        """WebUI 与服务层必须共享同一组默认模型，避免展示值和请求值漂移。"""
-        self.assertEqual(get_llm_provider("openai").default_model, "gpt-5.5")
-        anthropic = get_llm_provider("anthropic")
-        self.assertEqual(anthropic.default_model, "claude-sonnet-5")
-        self.assertEqual(anthropic.default_base_url, "https://api.anthropic.com/v1/")
-        self.assertEqual(anthropic.adapter, "openai_compatible")
-        self.assertTrue(anthropic.requires_api_key)
-        self.assertEqual(get_llm_provider("aimlapi").default_model, "openai/gpt-5-5")
+        """WebUI 与服务层必须共享同一组默认模型，避免展示值和请求值漂移。
+
+        2026-10-10 起国外 Provider 暂注释下线（f24aa4d），此处只断言在架
+        Provider；恢复注册后把对应断言加回来。
+        """
         self.assertEqual(get_llm_provider("deepseek").default_model, "deepseek-v4-pro")
         self.assertEqual(
             get_llm_provider("modelscope").default_model, "ZhipuAI/GLM-5.2"
         )
-        self.assertEqual(
-            get_llm_provider("gemini").default_model, "gemini-3.1-pro-preview"
-        )
-        openrouter = get_llm_provider("openrouter")
-        self.assertEqual(openrouter.default_model, "minimax/minimax-m3:free")
-        self.assertEqual(openrouter.default_base_url, "https://openrouter.ai/api/v1")
-        self.assertEqual(openrouter.adapter, "openai_compatible")
-        self.assertTrue(openrouter.requires_api_key)
-        api_route = get_llm_provider("api_route")
-        self.assertEqual(api_route.default_model, "gpt-5.4-mini")
-        self.assertEqual(api_route.default_base_url, "https://www.api-route.com/v1")
-        self.assertEqual(api_route.adapter, "openai_compatible")
-        self.assertTrue(api_route.requires_api_key)
         pollinations = get_llm_provider("pollinations")
         self.assertEqual(pollinations.default_model, "openai-fast")
         self.assertEqual(
@@ -407,46 +400,25 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertIn(DEFAULT_LLM_PROVIDER_ID, LLM_PROVIDERS)
 
     def test_provider_registry_preserves_product_group_order(self):
-        """下拉顺序按推荐、原厂、聚合平台、本地部署和其它服务排列。"""
+        """下拉顺序按推荐、原厂、聚合平台、本地部署和其它服务排列。
+
+        2026-10-10 起国外 Provider 暂注释下线（f24aa4d），期望顺序同步为
+        在架的 10 个；恢复注册后把对应项加回来。
+        """
         self.assertEqual(
             [provider.provider_id for provider in LLM_PROVIDER_REGISTRY],
             [
                 "moonshot",
-                "openai",
-                "anthropic",
-                "gemini",
                 "deepseek",
                 "qwen",
-                "azure",
                 "volcengine",
-                "grok",
                 "minimax",
                 "mimo",
                 "shengsuanyun",
-                "apimart",
-                "cloudflare",
                 "modelscope",
-                "aihubmix",
-                "aimlapi",
-                "evolink",
-                "openrouter",
-                "api_route",
-                "fluxionai",
                 "ollama",
-                "claude_code",
-                "oneapi",
-                "litellm",
-                "groq",
                 "pollinations",
             ],
-        )
-        self.assertEqual(
-            get_llm_provider("gemini").default_label,
-            "Google Gemini",
-        )
-        self.assertEqual(
-            get_llm_provider("azure").default_label,
-            "Microsoft Azure OpenAI",
         )
         shengsuanyun = get_llm_provider("shengsuanyun")
         # 引知智影自有商业产品，申请入口只保留官方裸链接，不带任何返利参数。
@@ -457,31 +429,6 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertEqual(
             shengsuanyun.default_model,
             "deepseek/deepseek-v4-flash",
-        )
-        apimart = get_llm_provider("apimart")
-        self.assertEqual(
-            apimart.api_key_url,
-            "https://apimart.ai/",
-        )
-        self.assertEqual(apimart.default_model, "gpt-5.6-terra")
-        self.assertEqual(apimart.default_base_url, "https://api.apimart.ai/v1")
-        openrouter = get_llm_provider("openrouter")
-        self.assertEqual(
-            openrouter.api_key_url,
-            "https://openrouter.ai/settings/keys",
-        )
-        self.assertEqual(openrouter.default_model, "minimax/minimax-m3:free")
-        self.assertEqual(openrouter.default_base_url, "https://openrouter.ai/api/v1")
-        api_route = get_llm_provider("api_route")
-        self.assertEqual(
-            api_route.api_key_url,
-            "https://www.api-route.com",
-        )
-        self.assertEqual(api_route.default_model, "gpt-5.4-mini")
-        self.assertEqual(api_route.default_base_url, "https://www.api-route.com/v1")
-        self.assertEqual(
-            api_route.model_docs_url,
-            "https://www.api-route.com/pricing",
         )
 
     def test_provider_registry_uses_conventional_locale_and_config_keys(self):
@@ -501,23 +448,11 @@ class TestLiteLLMProvider(unittest.TestCase):
             )
 
     def test_registry_replaces_deprecated_provider_models(self):
-        """历史默认模型应自动迁移，避免升级后继续使用已移除的接入语义。"""
-        cloudflare = get_llm_provider("cloudflare")
-        gemini = get_llm_provider("gemini")
+        """历史默认模型应自动迁移，避免升级后继续使用已移除的接入语义。
 
-        self.assertEqual(
-            cloudflare.resolve_model_name("@cf/meta/llama-3.1-8b-instruct"),
-            "openai/gpt-4.1-mini",
-        )
-        self.assertEqual(
-            gemini.resolve_model_name("gemini-pro"),
-            "gemini-3.1-pro-preview",
-        )
-        self.assertEqual(
-            cloudflare.resolve_model_name("anthropic/claude-sonnet-4-5"),
-            "anthropic/claude-sonnet-4-5",
-        )
-
+        2026-10-10 起国外 Provider 暂注释下线（f24aa4d），cloudflare/gemini
+        相关断言随之移除；恢复注册后加回来。
+        """
         pollinations = get_llm_provider("pollinations")
         self.assertEqual(
             pollinations.resolve_model_name("default"),
@@ -813,6 +748,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(result, "hello\npollinations")
 
+    @skip_if_provider_delisted("anthropic")
     def test_anthropic_uses_openai_compatible_chat_completions(self):
         """Claude 走 Anthropic 的 OpenAI 兼容端点，不需要额外适配器分支。"""
         config.app.update(
@@ -855,6 +791,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(result, "hello\nclaude")
 
+    @skip_if_provider_delisted("gemini")
     def test_gemini_uses_google_genai_client(self):
         """Gemini 适配器应通过新版 SDK 的统一 Client 发起内容生成请求。"""
         config.app.update(
@@ -896,6 +833,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertEqual(captured["config"].max_output_tokens, 2048)
         self.assertTrue(captured["closed"])
 
+    @skip_if_provider_delisted("cloudflare")
     def test_cloudflare_requires_account_id_before_request(self):
         """Cloudflare 缺少 Account ID 时应在本地失败，不发送无效请求。"""
         config.app.update(
@@ -913,6 +851,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         openai_client.assert_not_called()
         self.assertIn("account_id is not set", result)
 
+    @skip_if_provider_delisted("cloudflare")
     def test_cloudflare_uses_ai_gateway_openai_endpoint(self):
         """Cloudflare Provider 必须走 AI Gateway，不再调用 Workers AI 接口。"""
         config.app.update(
@@ -969,6 +908,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         config.app["llm_provider"] = "litellm"
         config.app["litellm_model_name"] = model_name
 
+    @skip_if_provider_delisted("litellm")
     def test_litellm_provider_returns_normalized_text(self):
         """
         验证 LiteLLM provider 的主路径不依赖真实网络和私有 API key。
@@ -998,6 +938,7 @@ class TestLiteLLMProvider(unittest.TestCase):
 
         self.assertEqual(result, "hello\nworld")
 
+    @skip_if_provider_delisted("litellm")
     def test_litellm_provider_uses_registry_default_model(self):
         self._use_litellm_provider(model_name="")
 
@@ -1016,6 +957,7 @@ class TestLiteLLMProvider(unittest.TestCase):
 
         self.assertEqual(result, "default model")
 
+    @skip_if_provider_delisted("litellm")
     def test_litellm_provider_handles_empty_response(self):
         self._use_litellm_provider()
 
@@ -1029,6 +971,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertIn("Error:", result)
         self.assertIn("returned empty response", result)
 
+    @skip_if_provider_delisted("litellm")
     def test_litellm_provider_handles_empty_message(self):
         """
         某些 OpenAI-compatible 网关在内容过滤或安全拦截时会返回
@@ -1067,6 +1010,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertNotIn("secret-key", result)
         self.assertNotIn("secret-token", result)
 
+    @skip_if_provider_delisted("groq")
     def test_openai_provider_error_redacts_embedded_base_url_credentials(self):
         """
         自定义 OpenAI-compatible base_url 可能包含代理网关的 user:pass。
@@ -1102,6 +1046,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertNotIn("mypassword", result)
         self.assertNotIn("secret-token", result)
 
+    @skip_if_provider_delisted("openai")
     def test_openai_provider_still_uses_existing_path(self):
         config.app["llm_provider"] = "openai"
         config.app["openai_api_key"] = ""
@@ -1197,6 +1142,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertIn("returned empty choices", result)
         self.assertNotIn("NoneType", result)
 
+    @skip_if_provider_delisted("apimart")
     def test_apimart_provider_uses_unwrapped_openai_compatible_endpoint(self):
         """
         APIMart 文档同时展示 `/api/v1` 和 `/v1` 两组入口。前者的示例响应
@@ -1239,6 +1185,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(result, "hello\napimart")
 
+    @skip_if_provider_delisted("aihubmix")
     def test_aihubmix_provider_uses_openai_compatible_client(self):
         """
         AIHubMix 是 OpenAI-compatible 网关。这里用 fake OpenAI client
@@ -1281,6 +1228,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(result, "hello\naihubmix")
 
+    @skip_if_provider_delisted("aimlapi")
     def test_aimlapi_provider_uses_openai_compatible_client(self):
         config.app["llm_provider"] = "aimlapi"
         config.app["aimlapi_api_key"] = "aimlapi-key"
@@ -1318,6 +1266,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(result, "hello\naimlapi")
 
+    @skip_if_provider_delisted("evolink")
     def test_evolink_provider_uses_openai_compatible_client(self):
         """
         EvoLink exposes OpenAI-compatible Chat Completions at direct.evolink.ai.
@@ -1360,6 +1309,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(result, "hello\nevolink")
 
+    @skip_if_provider_delisted("openrouter")
     def test_openrouter_provider_uses_openai_compatible_client(self):
         """
         OpenRouter exposes OpenAI-compatible Chat Completions through one
@@ -1402,6 +1352,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(result, "hello\nopenrouter")
 
+    @skip_if_provider_delisted("api_route")
     def test_api_route_provider_uses_openai_compatible_client(self):
         """
         API Route exposes OpenAI-compatible Chat Completions through one
@@ -1485,6 +1436,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(result, "hello\nvolcengine")
 
+    @skip_if_provider_delisted("grok")
     def test_grok_provider_still_uses_existing_path(self):
         config.app["llm_provider"] = "grok"
         config.app["grok_api_key"] = ""
@@ -1497,6 +1449,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertIn("api_key is not set", result)
         self.assertNotIn("litellm", result.lower())
 
+    @skip_if_provider_delisted("groq")
     def test_groq_provider_requires_api_key(self):
         config.app["llm_provider"] = "groq"
         config.app["groq_api_key"] = ""
@@ -1509,6 +1462,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertIn("api_key is not set", result)
         self.assertNotIn("litellm", result.lower())
 
+    @skip_if_provider_delisted("groq")
     def test_groq_provider_uses_default_base_url(self):
         config.app["llm_provider"] = "groq"
         config.app["groq_api_key"] = "groq-test-key"
@@ -1667,6 +1621,7 @@ class TestLiteLLMProvider(unittest.TestCase):
         )
         self.assertEqual(result, "hello\nmimo")
 
+    @skip_if_provider_delisted("azure")
     def test_azure_provider_uses_azure_client_directly(self):
         """
         Azure OpenAI 的鉴权、endpoint 和 api-version 都由 AzureOpenAI 客户端处理。
@@ -1754,6 +1709,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
         )
 
     # ------------------------------------------------------------- success
+    @skip_if_provider_delisted("claude_code")
     def test_successful_generation_returns_cli_result_text(self):
         """CLI 返回的 JSON 中只有 result 是正文，其余字段不应泄漏到脚本里。"""
         with (
@@ -1773,6 +1729,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
             run.call_args.kwargs["timeout"], llm.CLAUDE_CODE_DEFAULT_TIMEOUT
         )
 
+    @skip_if_provider_delisted("claude_code")
     def test_generation_disables_tools_and_user_customizations(self):
         """纯文本生成必须关闭全部工具和用户级定制，避免读写文件或加载 skills。"""
         with (
@@ -1795,6 +1752,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
             llm.CLAUDE_CODE_SYSTEM_PROMPT,
         )
 
+    @skip_if_provider_delisted("claude_code")
     def test_model_name_is_only_passed_when_configured(self):
         """模型名留空时应沿用 CLI 默认模型，而不是硬编码一个可能失效的 ID。"""
         with (
@@ -1910,6 +1868,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
         self.assertEqual(env, {"PATH": "/usr/bin"})
         self.assertEqual(removed, [])
 
+    @skip_if_provider_delisted("claude_code")
     def test_subprocess_receives_sanitized_environment(self):
         """适配器必须真的把清理后的环境传给子进程，而不只是计算一遍。"""
         with (
@@ -1960,6 +1919,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     llm.coerce_claude_code_timeout(invalid)
 
+    @skip_if_provider_delisted("claude_code")
     def test_integer_timeout_in_config_is_accepted(self):
         """回归测试：int 超时曾触发 'int' object has no attribute 'strip'。"""
         config.app["claude_code_timeout"] = 30
@@ -1974,6 +1934,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
             self.assertEqual(llm._generate_response("write something"), "ok")
         self.assertEqual(run.call_args.kwargs["timeout"], 30.0)
 
+    @skip_if_provider_delisted("claude_code")
     def test_zero_and_false_timeouts_are_rejected_not_defaulted(self):
         """0 / false 是无效取值，必须报错，而不是被默认值悄悄替换成 300 秒。"""
         for invalid in (0, False, "0", 0.0):
@@ -1993,6 +1954,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
         self.assertEqual(llm._resolve_provider_field_value(False, "300"), False)
         self.assertEqual(llm._resolve_provider_field_value("60", "300"), "60")
 
+    @skip_if_provider_delisted("claude_code")
     def test_invalid_timeout_reports_configuration_error(self):
         config.app["claude_code_timeout"] = "soon"
         with patch.object(llm.shutil, "which", return_value="/usr/bin/claude"):
@@ -2001,6 +1963,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
         self.assertTrue(response.startswith("Error:"), response)
 
     # -------------------------------------------------------- failure modes
+    @skip_if_provider_delisted("claude_code")
     def test_missing_cli_reports_actionable_error(self):
         with (
             patch.object(llm.shutil, "which", return_value=None),
@@ -2009,6 +1972,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
             response = llm._generate_response("write something")
         self.assertIn("claude CLI not found", response)
 
+    @skip_if_provider_delisted("claude_code")
     def test_missing_login_reports_setup_token_hint(self):
         """容器内无法执行交互式 /login，错误提示必须给出可用的替代方式。"""
         payload = self._cli_payload("Not logged in · Please run /login", is_error=True)
@@ -2025,6 +1989,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
         self.assertIn("setup-token", response)
         self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", response)
 
+    @skip_if_provider_delisted("claude_code")
     def test_exhausted_quota_surfaces_cli_message(self):
         """用量耗尽同样是 is_error + 非零退出码，需要原样透出可读原因。"""
         payload = self._cli_payload(
@@ -2041,6 +2006,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
             response = llm._generate_response("write something")
         self.assertIn("usage limit reached", response)
 
+    @skip_if_provider_delisted("claude_code")
     def test_timeout_is_reported_with_configured_seconds(self):
         config.app["claude_code_timeout"] = 12
         with (
@@ -2054,6 +2020,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
             response = llm._generate_response("write something")
         self.assertIn("timed out after 12s", response)
 
+    @skip_if_provider_delisted("claude_code")
     def test_malformed_output_is_reported_instead_of_crashing(self):
         with (
             patch.object(llm.shutil, "which", return_value="/usr/bin/claude"),
@@ -2076,6 +2043,7 @@ class TestClaudeCodeProvider(unittest.TestCase):
             response = llm._generate_response("write something")
         self.assertTrue(response.startswith("Error:"), response)
 
+    @skip_if_provider_delisted("claude_code")
     def test_unsupported_cli_version_reports_upgrade_hint(self):
         """旧版 CLI 没有 --tools / --safe-mode，应提示升级而不是丢出裸 stderr。"""
         with (
@@ -2410,7 +2378,7 @@ class TestRetryWarningBoundary(unittest.TestCase):
     def test_polish_script_returns_polished_text(self):
         """精写第二遍应返回模型输出，并保留停顿标记。"""
 
-        def fake_generate_response(prompt):
+        def fake_generate_response(prompt, **kwargs):
             self.assertIn("# Draft Script:", prompt)
             self.assertIn("工地巡检", prompt)
             return "开门见山 [pause: 0.5s] 说重点。\n\n第二段更口语。"
