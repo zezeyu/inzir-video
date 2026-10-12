@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Loader2, Send, CheckCircle2 } from "lucide-react";
+import { Loader2, Send } from "lucide-react";
 import { Button } from "./ui/button";
 import { get, post } from "../lib/api";
 
@@ -24,7 +24,7 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
   const { data: accounts } = useQuery({
     queryKey: ["publish-accounts"],
     queryFn: async () => {
-      const res = await get("/api/publish/accounts");
+      const res: any = await get("/api/publish/accounts");
       return (res.data as PublishAccount[]).filter((a) => a.connected);
     },
   });
