@@ -2655,6 +2655,19 @@ def generate_video(
         source_video_clip = clip_stack.enter_context(
             _open_video_clip_quietly(video_path)
         )
+        # 对齐：背景视频缩放到目标分辨率，否则覆盖层（按 aspect 分辨率渲染）
+        # 与背景尺寸不一致会导致 mask 合成时 numpy 广播报错。
+        if (int(source_video_clip.w), int(source_video_clip.h)) != (
+            video_width,
+            video_height,
+        ):
+            logger.info(
+                f"  resize background {int(source_video_clip.w)}x{int(source_video_clip.h)}"
+                f" -> {video_width}x{video_height}"
+            )
+            source_video_clip = source_video_clip.resized(
+                new_size=(video_width, video_height)
+            )
         voice_source_clip = clip_stack.enter_context(AudioFileClip(audio_path))
         video_clip = source_video_clip
         audio_clip = voice_source_clip.with_effects(
