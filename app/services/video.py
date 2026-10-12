@@ -636,14 +636,20 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
                 scale = 1.0 - (max_chars - 6) * 0.05  # 每多1字缩小5%
                 scale = max(0.6, scale)  # 最小不小于60%
                 font_size = int(font_size * scale)
-        # 宽度兜底：标题单行超出画面（如 8 字标题 @2.2 倍字号）时按最长行
-        # 收缩到 86% 画宽内——标题溢出比字号偏小严重得多。
+        # 宽度兜底：标题单行超出画面时按最长行收缩——标题溢出比字号偏小严重得多。
+        # 安全区：左右各留 5% 边距；左对齐时（x_ratio>0）右边界 = 100% - 5%
         if lines:
             probe = ImageFont.truetype(font_path, font_size)
             widest = max(
                 draw.textbbox((0, 0), line, font=probe)[2] for line in lines
             )
-            max_text_width = int(video_width * 0.86)
+            # 计算可用宽度：居中时 90%（左右各5%）；左对齐时从 x_left 到右5%
+            if x_ratio > 0:
+                x_left_px = int(video_width * x_ratio)
+                max_text_width = int(video_width * 0.95) - x_left_px
+            else:
+                max_text_width = int(video_width * 0.90)
+            max_text_width = max(max_text_width, int(video_width * 0.5))  # 保底50%
             if widest > max_text_width:
                 font_size = max(40, int(font_size * max_text_width / widest))
     else:
