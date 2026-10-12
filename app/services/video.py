@@ -624,6 +624,9 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
     img = Image.new("RGBA", (video_width, video_height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
+    # 标题水平定位比（0=居中，>0=左缘定位）：提前定义，宽度兜底要用
+    x_ratio = float(getattr(tpl, "x_ratio", 0.0) or 0.0)
+
     if getattr(tpl, "relative_size", None) and tpl.relative_size > 0:
         # 相对字号：包装模板按「标题 = 正文 1.6 倍」这类比例直接给出。
         font_size = max(40, int(short_side * tpl.relative_size))
@@ -665,8 +668,7 @@ def _plain_title_overlay_clip(params, tpl, video_size: tuple, duration: float):
 
     y_ratio = float(getattr(tpl, "y_ratio", 0.0) or 0.0) or 0.18
     y = int(video_height * y_ratio)
-    # 图纸§3.2：x_ratio>0时左缘定位（非居中），否则居中
-    x_ratio = float(getattr(tpl, "x_ratio", 0.0) or 0.0)
+    # 图纸§3.2：x_ratio>0时左缘定位（非居中），否则居中（x_ratio 已在上方定义）
     x_left = int(video_width * x_ratio) if x_ratio > 0 else None
     line_gap = int(font_size * 0.38)  # 行间距宽松，多行标题不挤在一起
 
