@@ -76,7 +76,7 @@ def _fake_quick_decision(**overrides):
     decision = {
         "industry_template": "general",
         "creation_style": "professional",
-        "packaging_template": "marketing",
+        "packaging_template": "home_vlog",
         "packaging_name_key": "Packaging Marketing",
         "voice_name": "zh-female",
         "video_source": "local",
@@ -331,9 +331,9 @@ def test_packaging_voice_falls_back_to_language_default_for_non_chinese():
     """模板音色是中文腔调，非中文界面必须回落到该语言的免费默认音色。"""
     session = _FakeSessionState({"ui_language": "en-US"})
     namespace = _decision_namespace(session)
-    assert namespace["_quick_packaging_voice"]("variety") == "zh-female"  # 桩返回值
-    assert namespace["_quick_packaging_voice"]("variety") != output_templates.get_voice_template(
-        packaging_templates.PACKAGING_TEMPLATES["variety"].voice_template
+    assert namespace["_quick_packaging_voice"]("beat_story") == "zh-female"  # 桩返回值
+    assert namespace["_quick_packaging_voice"]("beat_story") != output_templates.get_voice_template(
+        packaging_templates.PACKAGING_TEMPLATES["beat_story"].voice_template
     ).voice_name
 
 
@@ -341,9 +341,9 @@ def test_packaging_voice_uses_template_voice_for_chinese():
     session = _FakeSessionState({"ui_language": "zh-CN"})
     namespace = _decision_namespace(session)
     expected = output_templates.get_voice_template(
-        packaging_templates.PACKAGING_TEMPLATES["variety"].voice_template
+        packaging_templates.PACKAGING_TEMPLATES["beat_story"].voice_template
     ).voice_name
-    assert namespace["_quick_packaging_voice"]("variety") == expected
+    assert namespace["_quick_packaging_voice"]("beat_story") == expected
 
 
 def test_rotate_quick_choice_handles_empty_and_bad_rotation():
@@ -414,11 +414,11 @@ def _packaging_namespace(session):
 def test_select_packaging_template_syncs_subtitle_preset():
     session = _FakeSessionState()
     namespace = _packaging_namespace(session)
-    namespace["_select_packaging_template"]("variety")
+    namespace["_select_packaging_template"]("beat_story")
 
-    preset = packaging_templates.PACKAGING_TEMPLATES["variety"]
-    assert session["packaging_template"] == "variety"
-    assert ("ui", "packaging_template", "variety") in namespace["calls"]
+    preset = packaging_templates.PACKAGING_TEMPLATES["beat_story"]
+    assert session["packaging_template"] == "beat_story"
+    assert ("ui", "packaging_template", "beat_story") in namespace["calls"]
     # 字幕预设必须跟着包装走，否则用户看到的是综艺卡片 + 经典字幕
     assert ("subtitle", preset.subtitle_template) in namespace["calls"]
 
@@ -439,8 +439,8 @@ def test_current_packaging_template_normalizes_bad_state():
         packaging_templates.PACKAGING_ID_AUTO
     )
 
-    session["packaging_template"] = "tech"
-    assert namespace["_current_packaging_template"]() == "tech"
+    session["packaging_template"] = "knowledge"
+    assert namespace["_current_packaging_template"]() == "knowledge"
 
 
 def test_switch_quick_card_to_fine_mode_sets_subject_step_and_mode(monkeypatch):
@@ -916,7 +916,7 @@ def test_quick_mode_decision_accepts_subject_and_script_override():
     )
 
     assert decision["video_aspect"] == VideoAspect.landscape.value
-    assert decision["packaging_template"] == "quote"
+    assert decision["packaging_template"] == "price_crash"
 
 
 def test_quick_mode_decision_without_override_keeps_old_behavior():
@@ -924,7 +924,7 @@ def test_quick_mode_decision_without_override_keeps_old_behavior():
     namespace = _decision_namespace(session, style="professional")
     decision = namespace["_quick_mode_decision"]()
 
-    assert decision["packaging_template"] == "vlog"
+    assert decision["packaging_template"] == "home_vlog"
 
 
 # ---------------------------------------------------------------------------
@@ -991,14 +991,14 @@ def test_apply_restored_params_restores_packaging_and_marks_seed_manual():
             {
                 "video_subject": "拖车救援宣传",
                 "creation_style": "energetic",
-                "packaging_template": "quote",
+                "packaging_template": "price_crash",
             }
         )
         is True
     )
 
     assert session["creation_style"] == "energetic"
-    assert session["packaging_template"] == "quote"
+    assert session["packaging_template"] == "price_crash"
     assert session["fine_defaults_seed"] == {
         "subject": "拖车救援宣传",
         "style": "manual",

@@ -179,7 +179,9 @@ PACKAGING_ORDER: tuple[str, ...] = (
     "knowledge",
 )
 
-DEFAULT_PACKAGING_ID = "story"
+# 2026-10-13：下线 9 模板后默认指针悬空（原默认 "story" 已砍），改指
+# 「干净大方」——最通用、最不容易出错的幸存款。
+DEFAULT_PACKAGING_ID = "clean_news"
 
 # 内容类型关键词：命中的分数最高者优先。与 template_matcher 的品类判定
 # 同源（报价/种草/干货/故事），另外补充科技、Vlog、综艺三个风格向信号。
@@ -208,6 +210,21 @@ _STYLE_KEYWORDS: dict[str, tuple[str, ...]] = {
 # 画幅/平台信号：横屏长视频更偏纪实口播，不套用短平快的带货包装。
 _LONG_FORM_KEYWORDS = ("知识", "讲解", "课程", "访谈", "纪录片")
 
+# 2026-10-13：下线 9 模板后，关键词组名与幸存模板 ID 不再一一对应。
+# 命中已砍风格时就近映射到幸存模板，绝不返回已下线 ID。
+_CATEGORY_TO_TEMPLATE: dict[str, str] = {
+    "quote": "price_crash",
+    "marketing": "home_vlog",
+    "knowledge": "knowledge",
+    "tech": "knowledge",
+    "vlog": "home_vlog",
+    "variety": "beat_story",
+    "story": "beat_story",
+    "clean_news": "clean_news",
+    "beat_story": "beat_story",
+    "home_vlog": "home_vlog",
+}
+
 
 def packaging_option_ids(include_auto: bool = True) -> list[str]:
     """界面用的模板 ID 列表：自动匹配位在最前。"""
@@ -216,14 +233,27 @@ def packaging_option_ids(include_auto: bool = True) -> list[str]:
 
 
 def get_packaging_template(template_id: str | None) -> PackagingTemplate:
-    """按 ID 返回包装模板；未知 ID 回退到默认预设（不抛异常）。"""
+    """按 ID 返回包装模板；未知 ID 回退到默认预设（不抛异常）。
+
+    2026-10-13：已下线模板的旧 ID 兼容映射（历史任务参数/旧值可继续解析），
+    解析结果一律是幸存模板。
+    """
     key = str(template_id or "").strip().lower()
-    return PACKAGING_TEMPLATES.get(key, PACKAGING_TEMPLATES[DEFAULT_PACKAGING_ID])
+    key = _CATEGORY_TO_TEMPLATE.get(key, key)
+    return (
+        PACKAGING_TEMPLATES.get(key)
+        or PACKAGING_TEMPLATES.get(DEFAULT_PACKAGING_ID)
+        or next(iter(PACKAGING_TEMPLATES.values()))
+    )
 
 
 def is_valid_packaging_id(template_id: str | None) -> bool:
     key = str(template_id or "").strip().lower()
-    return key == PACKAGING_ID_AUTO or key in PACKAGING_TEMPLATES
+    return (
+        key == PACKAGING_ID_AUTO
+        or key in PACKAGING_TEMPLATES
+        or key in _CATEGORY_TO_TEMPLATE  # 已下线旧 ID 兼容（历史任务参数）
+    )
 
 
 def _score_categories(text: str) -> dict[str, int]:
@@ -255,7 +285,7 @@ def recommend_packaging_template(script: str = "", subject: str = "") -> str:
     best = max(scores, key=lambda name: scores[name])
     if scores[best] <= 0:
         return DEFAULT_PACKAGING_ID
-    return best
+    return _CATEGORY_TO_TEMPLATE.get(best, DEFAULT_PACKAGING_ID)
 
 
 def packaging_candidates(script: str = "", subject: str = "") -> list[str]:
@@ -313,6 +343,8 @@ def apply_packaging_template(
     * 封面标题：``title_locked=True`` 时不动（与既有智能模板包规则一致）。
     """
     key = str(template_id or "").strip().lower()
+    # 2026-10-13：已下线旧 ID 先映射到幸存模板，显式选择的意图不丢。
+    key = _CATEGORY_TO_TEMPLATE.get(key, key)
     if key == PACKAGING_ID_AUTO or key not in PACKAGING_TEMPLATES:
         key = recommend_packaging_template(
             str(getattr(params, "video_script", "") or ""),
@@ -372,7 +404,8 @@ def apply_packaging_template(
     params.sticker_style = template.sticker_style
 
     # 报价类：把文案里的数字（价格）圈进关键词，字幕自动高亮报价。
-    if key == "quote":
+    # 2026-10-13：quote 模板下线后该行为随迁到幸存的「价格冲击」。
+    if key == "price_crash":
         numbers = re.findall(r"\d{3,5}", str(getattr(params, "video_script", "") or ""))
         terms = getattr(params, "video_terms", None) or []
         if isinstance(terms, str):
