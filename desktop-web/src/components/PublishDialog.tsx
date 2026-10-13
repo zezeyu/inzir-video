@@ -32,9 +32,22 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
     },
   });
 
+  const { data: scheduledData, refetch: refetchScheduled } = useQuery({
+    queryKey: ["publish-scheduled"],
+    queryFn: async () => {
+      const res: any = await get("/api/publish/scheduled");
+      return res.data as any[];
+    },
+  });
+
   const publishOne = async (platform: string) => {
     setStatus((s) => ({ ...s, [platform]: "publishing" }));
-    setMessages((m) => ({ ...m, [platform]: "发布中…" }));
+    // 定时发布→后端入队，前端提示
+    if (scheduleTime) {
+      setMessages((m) => ({ ...m, [platform]: "定时中…" }));
+    } else {
+      setMessages((m) => ({ ...m, [platform]: "发布中…" }));
+    }
     try {
       const res: any = await post("/api/publish/publish", {
         platform,
@@ -44,15 +57,30 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
         tags: [],
         schedule_time: scheduleTime || null,
       });
-      setStatus((s) => ({ ...s, [platform]: "success" }));
-      setMessages((m) => ({ ...m, [platform]: "发布成功 ✓" }));
-      const url = res?.data?.work_url;
-      if (url) setWorkUrls((w) => ({ ...w, [platform]: url }));
+      if (scheduleTime) {
+        setStatus((s) => ({ ...s, [platform]: "success" }));
+        setMessages((m) => ({ ...m, [platform]: res.message || "已定时" }));
+        refetchScheduled();
+      } else {
+        setStatus((s) => ({ ...s, [platform]: "success" }));
+        setMessages((m) => ({ ...m, [platform]: "发布成功 ✓" }));
+        const url = res?.data?.work_url;
+        if (url) setWorkUrls((w) => ({ ...w, [platform]: url }));
+      }
     } catch (e: any) {
       setStatus((s) => ({ ...s, [platform]: "failed" }));
       // 后端已说人话，直接展示
       const msg = e?.response?.data?.message || e.message || "发布失败";
       setMessages((m) => ({ ...m, [platform]: msg }));
+    }
+  };
+
+  const cancelScheduled = async (id: string) => {
+    try {
+      await (await import("../lib/api")).del(`/api/publish/scheduled/${id}`);
+      refetchScheduled();
+    } catch (e: any) {
+      alert(e?.response?.data?.message || "取消失败");
     }
   };
 
@@ -138,6 +166,41 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
                 {scheduleTime ? "定时发布" : "立即发布"}
               </Button>
             </div>
+
+            {/* S6c：定时队列 */}
+            {scheduledData && scheduledData.length > 0 && (
+              <div className="mt-4 pt-4 border-t">
+                <h4 className="text-sm font-semibold mb-2">定时队列</h4>
+                <div className="space-y-2">
+                  {scheduledData.map((t: any) => (
+                    <div key={t.id} className="text-sm p-2 border rounded flex items-center gap-2">
+                      <span>{t.title?.slice(0, 12)}</span>
+                      <span className="text-gray-500">{t.platform}</span>
+                      <span className="text-gray-500">{t.schedule_time?.slice(5, 16)}</span>
+                      <span className={
+                        t.status === "done" ? "text-green-600"
+                        : t.status === "failed" ? "text-red-600"
+                        : t.status === "publishing" ? "text-blue-600"
+                        : "text-gray-500"
+                      }>
+                        {t.status === "waiting" ? "等待中" : t.status === "publishing" ? "发布中" : t.status === "done" ? "已发布 ✓" : `失败：${t.result}`}
+                      </span>
+                      {t.work_url && (
+                        <a href={t.work_url} target="_blank" rel="noreferrer" className="text-blue-600 underline">查看</a>
+                      )}
+                      {t.status === "waiting" && (
+                        <button
+                          onClick={() => cancelScheduled(t.id)}
+                          className="text-red-500 ml-auto text-xs"
+                        >
+                          取消
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>

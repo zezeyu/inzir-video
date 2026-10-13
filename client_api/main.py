@@ -93,6 +93,11 @@ def create_app() -> FastAPI:
     # S6 发布账号：router 自带 /api/publish 前缀
     from client_api.routers import publish as publish_router
     app.include_router(publish_router.router)
+    # S6c：启动定时发布调度（进程内）
+    try:
+        publish_router.start_scheduler()
+    except Exception:
+        pass
     # /media 挂在根下（浏览器 <video>/<img> 直接引用）
     app.include_router(media.router)
     return app

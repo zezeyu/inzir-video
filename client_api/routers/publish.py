@@ -2,12 +2,17 @@
 
 产品面：设置页「发布账号」卡片 + 结果页「发出去」。
 引擎：app/services/publish/sau_publisher.py（social-auto-upload）。
+S6c：定时发布（进程内调度）。
 """
 
 import os
 import json
+import uuid
+import threading
+import time
 from pathlib import Path
 from typing import Optional
+from datetime import datetime
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -23,6 +28,21 @@ def _account_dir() -> Path:
 
 def _account_file(platform: str) -> Path:
     return _account_dir() / f"{platform}.json"
+
+def _scheduled_file() -> Path:
+    return _account_dir() / "scheduled.json"
+
+def _load_scheduled() -> list:
+    f = _scheduled_file()
+    if not f.exists():
+        return []
+    try:
+        return json.loads(f.read_text())
+    except Exception:
+        return []
+
+def _save_scheduled(items: list):
+    _scheduled_file().write_text(json.dumps(items, ensure_ascii=False, indent=2))
 
 SUPPORTED = {
     "douyin": "抖音",
@@ -90,11 +110,39 @@ def publish(req: PublishRequest):
 
     S6b：先验登录态（过期→人话引导重扫码），再走 sau 发布，
     尽力从输出提取作品链接。
+    S6c：schedule_time 非空→存入定时队列，不立即发布。
     """
     if req.platform not in SUPPORTED:
         raise HTTPException(400, f"不支持的平台：{req.platform}")
     if not _account_file(req.platform).exists():
         raise HTTPException(400, f"{SUPPORTED[req.platform]}未连接，请先在设置页连接账号")
+
+    # S6c：定时发布→入队（用户点"定时发布"即为确认）
+    if req.schedule_time:
+        try:
+            dt = datetime.fromisoformat(req.schedule_time)
+        except Exception:
+            raise HTTPException(400, f"定时时间格式错误：{req.schedule_time}")
+        if dt <= datetime.now():
+            raise HTTPException(400, "定时时间必须在未来")
+        items = _load_scheduled()
+        task = {
+            "id": uuid.uuid4().hex[:12],
+            "platform": req.platform,
+            "video_path": req.video_path,
+            "title": req.title,
+            "description": req.description,
+            "tags": req.tags,
+            "account": req.account,
+            "schedule_time": dt.isoformat(),
+            "status": "waiting",  # waiting | publishing | done | failed
+            "created_at": datetime.now().isoformat(),
+            "result": "",
+            "work_url": "",
+        }
+        items.append(task)
+        _save_scheduled(items)
+        return {"code": 0, "message": f"已定时：{dt.strftime('%m-%d %H:%M')} 发布到{SUPPORTED[req.platform]}", "data": task}
 
     from app.services.publish.sau_publisher import publish_video, check_login
 
@@ -122,6 +170,101 @@ def publish(req: PublishRequest):
     # 尽力从输出提取作品链接（sau 不保证返回）
     work_url = _extract_work_url(result.get("message", ""), req.platform)
     return {"code": 0, "message": "发布成功", "data": {**result, "work_url": work_url}}
+
+
+@router.get("/scheduled")
+def list_scheduled():
+    """列出定时发布队列。"""
+    return {"code": 0, "message": "ok", "data": _load_scheduled()}
+
+
+@router.delete("/scheduled/{task_id}")
+def cancel_scheduled(task_id: str):
+    """取消定时发布（仅 waiting 可取消）。"""
+    items = _load_scheduled()
+    kept = []
+    found = False
+    for t in items:
+        if t["id"] == task_id:
+            found = True
+            if t["status"] != "waiting":
+                raise HTTPException(400, "该任务已开始/完成，不可取消")
+            continue
+        kept.append(t)
+    if not found:
+        raise HTTPException(404, "任务不存在")
+    _save_scheduled(kept)
+    return {"code": 0, "message": "已取消定时发布", "data": {}}
+
+
+# ============ S6c：进程内定时调度 ============
+_scheduler_started = False
+
+def _do_scheduled_publish(task: dict):
+    """执行一条到期的定时发布（后台线程）。"""
+    from app.services.publish.sau_publisher import publish_video, check_login
+    task["status"] = "publishing"
+    _save_scheduled(_load_scheduled())  # 占位，实际下面重写整表
+    try:
+        login = check_login(task["platform"], task.get("account", "default"))
+        if not login.get("ok"):
+            task["status"] = "failed"
+            task["result"] = f"{SUPPORTED.get(task['platform'], task['platform'])}登录已过期，请重扫码"
+        else:
+            result = publish_video(
+                platform=task["platform"],
+                video_path=task["video_path"],
+                title=task["title"],
+                description=task.get("description", ""),
+                tags=task.get("tags", []),
+                account=task.get("account", "default"),
+            )
+            if result.get("ok"):
+                task["status"] = "done"
+                task["result"] = "发布成功"
+                task["work_url"] = _extract_work_url(result.get("message", ""), task["platform"])
+            else:
+                task["status"] = "failed"
+                task["result"] = f"发布失败：{result.get('message', '')[:200]}"
+    except Exception as e:
+        task["status"] = "failed"
+        task["result"] = f"异常：{e}"
+    # 写回
+    items = [t if t["id"] != task["id"] else task for t in _load_scheduled()]
+    _save_scheduled(items)
+
+
+def _scheduler_loop():
+    """每 30 秒扫一次，到期就发。"""
+    while True:
+        try:
+            now = datetime.now()
+            items = _load_scheduled()
+            changed = False
+            for t in items:
+                if t["status"] != "waiting":
+                    continue
+                try:
+                    dt = datetime.fromisoformat(t["schedule_time"])
+                except Exception:
+                    continue
+                if dt <= now:
+                    # 起独立线程执行，不阻塞调度循环
+                    threading.Thread(target=_do_scheduled_publish, args=(t,), daemon=True).start()
+                    changed = True
+            # _do_scheduled_publish 内部会写回，这里不需要
+        except Exception:
+            pass
+        time.sleep(30)
+
+
+def start_scheduler():
+    """启动定时调度（进程内单例）。"""
+    global _scheduler_started
+    if _scheduler_started:
+        return
+    _scheduler_started = True
+    threading.Thread(target=_scheduler_loop, daemon=True).start()
 
 
 def _extract_work_url(output: str, platform: str) -> str:
