@@ -36,7 +36,9 @@ def test_home_page_renders_by_default_and_navigation_works(monkeypatch, tmp_path
         patch.object(voice, "get_all_azure_voices", return_value=[]),
     ):
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
-        app.session_state["ui_language"] = "zh-CN"
+        # 生产环境经 resolve_ui_language 归一化后存的是 "zh"（而非浏览器的 "zh-CN"），
+        # 测试直接写 session_state 时也要用归一化后的值，否则 tr() 取不到中文文案。
+        app.session_state["ui_language"] = "zh"
         app.run()
         assert [str(item.value) for item in app.exception] == []
 

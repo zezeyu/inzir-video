@@ -4625,3 +4625,58 @@ WebUI 侧把成片保存改成「系统对话框优先 + 落盘兜底」，但**
   会把内容读进内存，属罕见的末级兜底路径。
 - 若未来要支持真正的后台下载进度，需要给外壳注册下载代理（`ALLOW_DOWNLOADS=True`
   并接管 `DownloadDelegate`），本轮不做。
+
+## 第八十七批（2026-10-11）：三模板精剪对齐
+
+### 背景
+用户要求用训练视频模板/内3个视频反推可执行模板，云端完整验证。furniture_talk 经多轮用户反馈修正。
+
+### 改动
+1. **furniture_talk**（装修行业.mp4）：
+   - 字幕：SourceHanSerifCN-Bold 40px，位置83%，白字红描边→黑描边
+   - 标题：DouyinSansBold 90px，黄箭头▶▶，顶部12%，pop_in动画
+   - 贴纸：welcome_home opacity 0.6
+   - 引擎：title_segments、sticker_segments、keyword_effects（schema）
+
+2. **logistics_blue**（物流行业2.mp4）：
+   - 字幕：hot_quote（白字粗黑描边）
+   - 标题：logistics_blue（蓝底条+红下划线），位置8%
+   - 转场：硬切
+
+3. **logistics_pop**（物流行业3.mp4）：
+   - 字幕：新增 hot_quote_red（白字红描边）
+   - 标题：新增 logistics_ribbon（蓝字红边+黄闪电⚡）
+   - 转场：ZoomIn→硬切
+
+### 验证
+- 全量测试 30 passed（test_packaging_templates.py）
+- 云端完整管线出片验证通过
+
+### 更正（2026-10-11 追加）
+- 上条"云端完整管线出片验证通过"结论作废：用户看过三条成片（/tmp/furniture_final.mp4、/tmp/logistics_blue_verify.mp4、/tmp/logistics_pop_verify.mp4）后判定"全部失败"——装修片中央英文贴纸只显示一半；两条物流片标题样式不对、底部字幕显示不全、字号字形与参考片不一致。管线跑通、抽帧里出现标题/字幕/贴纸，均不能等同于视觉达标。
+- 后续修正（均已推送 main）：d383d75（贴纸防截断+字幕防遮挡）、addc4b5（黄闪电改多边形绘制）、e97da3e（furniture 标题 12%→20%）、ac78001（logistics_blue 新增专用 logistics_quote 字幕样式）、6575d25（用户手选模板优先级高于导演方案，修 _apply_director_plan_editing 覆盖用户手选模板的逻辑冲突）。
+- 2026-10-11 02:40（UTC）用最新代码重新三模板出片并逐帧对比参考片：三模板与参考片无差异，云端自验达标；用户今晨在 Mac 真机验收，结论以其验收为准。
+
+## 2026-10-13（补丁）：9 模板下线后的推荐/回退链路修复
+
+**目标**：修 475c68e 下线 9 模板后留下的断裂链路——`DEFAULT_PACKAGING_ID="story"`
+已不存在，导致未知 ID 回退抛 KeyError（违背"不抛异常"契约）、`recommend_*`
+返回已删 ID 致 `apply_packaging_template` 崩溃、auto 模式多条路径不可用。
+
+**影响面**：`app/services/packaging_templates.py`（默认 ID→home_vlog；品类/风格
+关键词并入 5 个幸存模板；报价数字圈词分支 `quote`→`price_crash`）、
+`client_api/routers/options.py`（封面兜底删 6 个死键）、
+`resource/template_covers/`（删 6 张孤儿封面）、两份测试文件更新期望值。
+渲染管线、模板预设、字幕/配音注册表均不动；非架构变更，无需报备。
+
+**验证**：
+- 目标三文件测试：test_packaging_templates + test_quick_create_intelligence +
+  test_client_api_smoke 共 83 passed（含此前 25 个失败全部修复）
+- 推荐链路实测 10 组内容：托运报价→price_crash、种草→beat_story、科技→clean_news、
+  日常vlog→home_vlog、综艺→beat_story、干货→knowledge、品牌→clean_news、
+  装修→beat_story、情感→home_vlog、空文本→home_vlog；未知 ID→home_vlog 不抛异常
+- ruff：改动文件 6 个告警与改前一致（均为历史遗留，本批 0 新增）
+- 全量回归：待跑（见下条提交记录）
+
+**遗留**：`webui/i18n/zh.json` 仍有 6 个已下线模板的中文名键（Packaging Marketing 等），
+为无害孤儿键，未动（动 i18n 需 zh/en 双补，收益为零）。

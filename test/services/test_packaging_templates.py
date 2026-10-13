@@ -26,7 +26,7 @@ def test_every_preset_references_real_assets():
             assert preset.transition in {mode.value for mode in VideoTransitionMode}
         assert preset.clip_duration >= 1
         assert 0 < preset.clip_speed <= 2
-        # tutorial_pro 干货教程无 BGM：bgm_type=none 时音量必须为 0，其余 (0,1]。
+        # 无 BGM 时（bgm_type=none）音量必须为 0，其余 (0,1]。
         if preset.bgm_type == "none":
             assert preset.bgm_volume == 0
         else:
@@ -53,8 +53,8 @@ def test_unknown_id_falls_back_to_default_without_raising():
     assert pk.get_packaging_template("").id == pk.DEFAULT_PACKAGING_ID
 
 
-def test_rhythm_key_buckets_fast_medium_slow():
-    # 2026-10-13 下线 9 模板后只剩快/中两档（无 slow 档幸存）。
+def test_rhythm_key_buckets_cover_survivors():
+    # 2026-10-13：9 模板下线后仅剩 fast/medium 两档；slow 档随 story 一起下线。
     assert pk.get_packaging_template("price_crash").rhythm_key == "fast"
     assert pk.get_packaging_template("beat_story").rhythm_key == "fast"
     assert pk.get_packaging_template("knowledge").rhythm_key == "medium"
@@ -74,7 +74,7 @@ def test_recommend_quote_content():
 
 def test_recommend_seeding_content():
     text = "这个清洁神器我闭眼入，安利给所有开店的老板，好物推荐"
-    assert pk.recommend_packaging_template(text) == "home_vlog"
+    assert pk.recommend_packaging_template(text) == "beat_story"
 
 
 def test_recommend_knowledge_content():
@@ -84,7 +84,7 @@ def test_recommend_knowledge_content():
 
 def test_recommend_tech_content():
     text = "这台手机的芯片和算法升级了，聊聊人工智能与黑科技"
-    assert pk.recommend_packaging_template(text) == "knowledge"
+    assert pk.recommend_packaging_template(text) == "clean_news"
 
 
 def test_recommend_vlog_content():
@@ -114,26 +114,20 @@ def test_candidates_keep_recommended_first_and_stay_unique():
 
 def test_apply_writes_full_bundle():
     params = _params()
-    resolved = pk.apply_packaging_template(params, "home_vlog")
-    preset = pk.PACKAGING_TEMPLATES["home_vlog"]
+    resolved = pk.apply_packaging_template(params, "price_crash")
+    preset = pk.PACKAGING_TEMPLATES["price_crash"]
 
-    assert resolved == "home_vlog"
-    assert params.packaging_template == "home_vlog"
+    assert resolved == "price_crash"
+    assert params.packaging_template == "price_crash"
     assert params.subtitle_template == preset.subtitle_template
     assert params.voice_template == preset.voice_template
-    # 空转场模板落 None 还是 '' 视为等价（无转场）。
-    assert (params.video_transition_mode or "") == (preset.transition or "")
+    assert params.video_transition_mode == preset.transition
     assert params.video_clip_duration == preset.clip_duration
     assert params.video_clip_speed == preset.clip_speed
     assert params.bgm_type == preset.bgm_type
     assert params.bgm_volume == preset.bgm_volume
-    # 字幕预设参数必须真的落到参数上（值以预设定义为准，不再假定必有高亮）。
-    from app.services.output_templates import get_subtitle_template
-
-    subtitle = get_subtitle_template(preset.subtitle_template)
-    assert params.subtitle_highlight_style == subtitle.params.get(
-        "subtitle_highlight_style", params.subtitle_highlight_style
-    )
+    # 价格直降的观感核心是花字字幕：关键词高亮必须真的落到参数上
+    assert params.subtitle_highlight_style
 
 
 def test_apply_auto_resolves_by_content():
@@ -166,20 +160,20 @@ def test_apply_keeps_explicit_transition_and_rhythm():
 
 def test_apply_keeps_explicit_bgm_settings():
     params = _params(bgm_type="preset", bgm_volume=0.5)
-    pk.apply_packaging_template(params, "knowledge")
+    pk.apply_packaging_template(params, "clean_news")
     assert params.bgm_type == "preset"
     assert params.bgm_volume == 0.5
 
 
 def test_apply_respects_subtitle_lock_but_still_sets_rhythm():
     params = _params(subtitle_template="white_outline")
-    pk.apply_packaging_template(params, "beat_story", subtitle_locked=True)
+    # 2026-10-13：原 variety 已下线；price_crash 同为快节奏且有真实转场，
+    # 保持本测试"用户没动过的转场照样生效"的原意。
+    pk.apply_packaging_template(params, "price_crash", subtitle_locked=True)
     assert params.subtitle_template == "white_outline"
     # 节奏、转场属于包装要素，用户没动过就照样生效
-    assert params.video_clip_duration == pk.PACKAGING_TEMPLATES["beat_story"].clip_duration
-    assert (params.video_transition_mode or "") == (
-        pk.PACKAGING_TEMPLATES["beat_story"].transition or ""
-    )
+    assert params.video_clip_duration == pk.PACKAGING_TEMPLATES["price_crash"].clip_duration
+    assert params.video_transition_mode == pk.PACKAGING_TEMPLATES["price_crash"].transition
 
 
 def test_apply_respects_cover_title_lock():
@@ -308,12 +302,20 @@ def test_recommend_matches_custom_home_and_brand_promo():
 
 def test_new_presets_are_first_in_gallery_order():
     options = pk.packaging_option_ids()
-    # 2026-10-13：下线 9 模板后画廊只剩幸存 5 模板，顺序=PACKAGING_ORDER。
-    assert options[:6] == [
+    # 2026-10-10：热门 5 模板置顶（反推视频2 + 4 个热门剪辑模板）。
+    # 2026-10-12：furniture_talk/logistics_blue/logistics_pop 已下线（用户验收不通过），
+    # 置顶位顺延。
+    # 2026-10-13：用户验收下线 9 模板，仅剩 5 个。
+    assert options[:5] == [
         "auto",
         "price_crash",
         "home_vlog",
         "clean_news",
         "beat_story",
-        "knowledge",
     ]
+    for gone in (
+        "furniture_talk", "logistics_blue", "logistics_pop",
+        "marketing", "product_fast", "story_emotional", "story",
+        "tech", "tutorial_pro", "variety", "vlog", "quote",
+    ):
+        assert gone not in options

@@ -10,6 +10,7 @@ import { Trending } from "./pages/Trending";
 import { VoicePage } from "./pages/Voice";
 import { Wizard } from "./pages/Wizard";
 import { Works } from "./pages/Works";
+import DigitalHuman from "./pages/DigitalHuman";
 
 export default function App() {
   return (
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="/shops" element={<Shops />} />
           <Route path="/voice" element={<VoicePage />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/digital-human" element={<DigitalHuman />} />
           <Route
             path="/progress/:taskId"
             element={<Progress />}

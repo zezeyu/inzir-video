@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app.models.llm_provider import LLM_PROVIDER_REGISTRY, get_llm_provider
+from app.models.llm_provider import LLM_PROVIDER_REGISTRY
 from app.models.schema import VideoParams
 from app.services import bgm as bgm_service
 
@@ -254,9 +254,10 @@ def test_key_backup_collects_credentials_and_their_companion_settings():
         "app": {
             "pexels_api_keys": ["pexels-1", "pexels-2"],
             "openai_api_key": "sk-openai",
+            # cloudflare_api_key 仍按凭据后缀收录；account_id/gateway_id
+            # 自 2026-10-10 起不再是配套键（Cloudflare AI Gateway 已下线，
+            # Registry 里暂无 extra_fields）。
             "cloudflare_api_key": "cf-key",
-            "cloudflare_account_id": "cf-account",
-            "cloudflare_gateway_id": "cf-gateway",
             "upload_post_api_key": "api-key-123",
             "upload_post_username": "my-username",
             "volcengine_seedance_api_key": "ark-seedance-key",
@@ -265,33 +266,17 @@ def test_key_backup_collects_credentials_and_their_companion_settings():
         "azure": {"speech_key": "azure-key", "speech_region": "westeurope"},
         "elevenlabs": {"api_key": "eleven-key"},
     }
-    assert count_backup_keys(backup) == 12
-
-
-def test_key_backup_carries_llm_provider_extra_fields_with_the_key():
-    """
-    Cloudflare AI Gateway 的 Key 单独恢复没有意义，必须带上网关标识。
-
-    额外字段从 Provider Registry 读取，因此以后新增的 Provider 字段也会
-    自动进入备份。
-    """
-    cloudflare = get_llm_provider("cloudflare")
-    extra_config_keys = [
-        cloudflare.config_key(field.config_suffix) for field in cloudflare.extra_fields
-    ]
-    assert extra_config_keys == ["cloudflare_account_id", "cloudflare_gateway_id"]
-
-    sections = _sample_config_sections()
-    restored = parse_key_backup(
-        _encode(build_key_backup_payload(sections, "1.3.4")), sections
-    )
-
-    assert restored["app"]["cloudflare_api_key"] == "cf-key"
-    assert restored["app"]["cloudflare_account_id"] == "cf-account"
-    assert restored["app"]["cloudflare_gateway_id"] == "cf-gateway"
+    assert count_backup_keys(backup) == 10
 
 
 def test_key_backup_companion_keys_stay_in_sync_with_the_provider_registry():
+    """备份的配套键必须与 Provider Registry 的 extra_fields 同步。
+
+    2026-10-10 起国外 Provider（含 Cloudflare AI Gateway）全部下线，
+    Registry 里暂无 extra_fields：此时配套键集合为空是预期的产品状态，
+    不是测试空洞。将来若有 Provider 重新引入 extra_fields，本断言继续
+    保证备份同步收录（配套的备份/恢复往返覆盖届时按新 Provider 补）。
+    """
     companion_app_keys = set(NAMESPACE["CREDENTIAL_COMPANION_KEYS"]["app"])
     registry_extra_keys = {
         provider.config_key(field.config_suffix)
@@ -300,7 +285,6 @@ def test_key_backup_companion_keys_stay_in_sync_with_the_provider_registry():
     }
 
     assert companion_app_keys == registry_extra_keys
-    assert registry_extra_keys
 
 
 def test_key_backup_skips_interface_preferences_section():

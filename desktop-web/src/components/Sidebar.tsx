@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   Mic,
   Store,
+  User,
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { cn } from "../lib/utils";
@@ -20,6 +21,7 @@ const groups = [
       { to: "/", icon: Home, key: "nav.home" },
       { to: "/create", icon: Clapperboard, key: "nav.createVideo" },
       { to: "/viral", icon: Flame, key: "nav.viral" },
+      { to: "/digital-human", icon: User, key: "nav.digitalHuman" },
     ],
   },
   {

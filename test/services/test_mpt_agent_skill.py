@@ -542,9 +542,11 @@ class TestMptAgentSkill(unittest.TestCase):
 
         self.assertEqual(mpt_agent.KEYLESS_LLM_PROVIDERS, registry_keyless)
 
-    def test_claude_code_subscription_provider_needs_no_api_key(self):
+    def test_legacy_claude_code_config_migrates_to_configured_provider(self):
         """
-        Claude Code 走本机订阅，辅助脚本不能再要求一把并不存在的 API Key。
+        claude_code 已于 2026-10-10 随国外 Provider 下线：残留的老配置不能
+        再被当作"免 Key 订阅"，辅助脚本应迁移到已配置 Key 的在架 Provider，
+        而不是索要一个并不存在的 API Key。
         """
         with tempfile.TemporaryDirectory() as temp_dir:
             config_path = Path(temp_dir) / "config.toml"
@@ -563,12 +565,12 @@ class TestMptAgentSkill(unittest.TestCase):
                 provider = mpt_agent.reuse_existing_llm_provider(config_path)
             active_provider, missing = mpt_agent.missing_config(config_path, [])
 
-            # 即使别的 Provider 已经配置了 Key，也不能悄悄把订阅用户切走。
-            self.assertEqual(provider, "claude_code")
-            self.assertEqual(active_provider, "claude_code")
+            # 老的 claude_code 配置被迁移到已配 Key 的 deepseek，不再索要 Key。
+            self.assertEqual(provider, "deepseek")
+            self.assertEqual(active_provider, "deepseek")
             self.assertEqual(missing, [])
             self.assertIn(
-                'llm_provider = "claude_code"',
+                'llm_provider = "deepseek"',
                 config_path.read_text(encoding="utf-8"),
             )
 

@@ -76,8 +76,8 @@ def _fake_quick_decision(**overrides):
     decision = {
         "industry_template": "general",
         "creation_style": "professional",
-        "packaging_template": "home_vlog",
-        "packaging_name_key": "Packaging Marketing",
+        "packaging_template": "price_crash",
+        "packaging_name_key": "Packaging Price Crash",
         "voice_name": "zh-female",
         "video_source": "local",
         "local_asset_count": 3,
@@ -419,7 +419,7 @@ def test_select_packaging_template_syncs_subtitle_preset():
     preset = packaging_templates.PACKAGING_TEMPLATES["beat_story"]
     assert session["packaging_template"] == "beat_story"
     assert ("ui", "packaging_template", "beat_story") in namespace["calls"]
-    # 字幕预设必须跟着包装走，否则用户看到的是综艺卡片 + 经典字幕
+    # 字幕预设必须跟着包装走，否则用户看到的是快剪卡片 + 经典字幕
     assert ("subtitle", preset.subtitle_template) in namespace["calls"]
 
 
@@ -439,8 +439,8 @@ def test_current_packaging_template_normalizes_bad_state():
         packaging_templates.PACKAGING_ID_AUTO
     )
 
-    session["packaging_template"] = "knowledge"
-    assert namespace["_current_packaging_template"]() == "knowledge"
+    session["packaging_template"] = "clean_news"
+    assert namespace["_current_packaging_template"]() == "clean_news"
 
 
 def test_switch_quick_card_to_fine_mode_sets_subject_step_and_mode(monkeypatch):

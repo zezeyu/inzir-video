@@ -96,6 +96,9 @@ def create_app() -> FastAPI:
     # P0 兑换码系统：router 自带 /api/license 前缀
     from client_api.routers import license as license_router
     app.include_router(license_router.router)
+    # S7a 数字人：router 自带 /api/digital-human 前缀
+    from client_api.routers import digital_human as dh_router
+    app.include_router(dh_router.router)
     # S6c：启动定时发布调度（进程内）
     try:
         publish_router.start_scheduler()

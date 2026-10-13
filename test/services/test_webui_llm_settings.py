@@ -20,14 +20,18 @@ def _widget_by_key(elements, key):
     )
 
 
-def test_fluxionai_settings_defaults_and_connection_button():
-    """真实运行 Streamlit 组件：检查默认值、配置覆盖及连接测试入口，不写用户配置。"""
+def test_deepseek_settings_defaults_and_connection_button():
+    """真实运行 Streamlit 组件：检查默认值、配置覆盖及连接测试入口，不写用户配置。
+
+    2026-10-10 起国外 Provider（含 FluxionAI）全部下线，本测试改用在架的
+    DeepSeek 覆盖"非默认 Provider 的默认值展示"场景。
+    """
     app_config = dict(
         config.app,
-        llm_provider="fluxionai",
-        fluxionai_api_key="",
-        fluxionai_base_url="",
-        fluxionai_model_name="",
+        llm_provider="deepseek",
+        deepseek_api_key="",
+        deepseek_base_url="",
+        deepseek_model_name="",
     )
     with (
         patch.object(config, "app", app_config),
@@ -41,30 +45,30 @@ def test_fluxionai_settings_defaults_and_connection_button():
         app.session_state["settings_dialog_open"] = True
         app.run()
         assert not app.exception
-        assert _widget_by_key(app.selectbox, "llm_provider_select").value == "fluxionai"
+        assert _widget_by_key(app.selectbox, "llm_provider_select").value == "deepseek"
         assert (
-            _widget_by_key(app.text_input, "fluxionai_base_url_custom_input").value
-            == "https://fluxionai.space/v1"
+            _widget_by_key(app.text_input, "deepseek_base_url_custom_input").value
+            == "https://api.deepseek.com"
         )
         assert (
-            _widget_by_key(app.text_input, "fluxionai_model_name_input").value
-            == "gpt-5.5"
+            _widget_by_key(app.text_input, "deepseek_model_name_input").value
+            == "deepseek-v4-pro"
         )
-        assert app_config["fluxionai_base_url"] == ""
-        assert app_config["fluxionai_model_name"] == ""
-        assert any("OpenAI 接口分组" in str(item.value) for item in app.info)
-        _widget_by_key(app.text_input, "fluxionai_api_key_input").set_value(
+        assert app_config["deepseek_base_url"] == ""
+        assert app_config["deepseek_model_name"] == ""
+        assert any("DeepSeek 配置说明" in str(item.value) for item in app.info)
+        _widget_by_key(app.text_input, "deepseek_api_key_input").set_value(
             "test-ui-key"
         ).run()
-        _widget_by_key(app.text_input, "fluxionai_model_name_input").set_value(
+        _widget_by_key(app.text_input, "deepseek_model_name_input").set_value(
             "custom-model"
         ).run()
-        _widget_by_key(app.text_input, "fluxionai_base_url_custom_input").set_value(
+        _widget_by_key(app.text_input, "deepseek_base_url_custom_input").set_value(
             "https://gateway.example.com/v1"
         ).run()
-        assert app_config["fluxionai_api_key"] == "test-ui-key"
-        assert app_config["fluxionai_model_name"] == "custom-model"
-        assert app_config["fluxionai_base_url"] == "https://gateway.example.com/v1"
+        assert app_config["deepseek_api_key"] == "test-ui-key"
+        assert app_config["deepseek_model_name"] == "custom-model"
+        assert app_config["deepseek_base_url"] == "https://gateway.example.com/v1"
         _widget_by_key(app.button, "test_llm_connection_button").click().run()
         test_connection.assert_called_once()
         assert not app.exception

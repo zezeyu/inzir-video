@@ -1,0 +1,167 @@
+import { useState, useRef } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Loader2, Upload, Trash2, User } from "lucide-react";
+import { Card, CardBody } from "../components/ui/card";
+import { Button } from "../components/ui/button";
+import { get, del } from "../lib/api";
+import { PageHeader } from "../components/PageHeader";
+
+interface Avatar {
+  id: string;
+  name: string;
+  status: string;
+  created_at: string;
+  error?: string;
+}
+
+export default function DigitalHuman() {
+  const queryClient = useQueryClient();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
+  const [uploadError, setUploadError] = useState("");
+
+  const { data: avatars, isLoading } = useQuery({
+    queryKey: ["dh-avatars"],
+    queryFn: async () => {
+      const res: any = await get("/api/digital-human/avatars");
+      return res.data as Avatar[];
+    },
+  });
+
+  const { data: dhStatus } = useQuery({
+    queryKey: ["dh-status"],
+    queryFn: async () => {
+      const res: any = await get("/api/digital-human/status");
+      return res.data;
+    },
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: async (formData: FormData) => {
+      const res = await fetch("/api/digital-human/avatars/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (data.code !== 0) throw new Error(data.message || "上传失败");
+      return data;
+    },
+    onSuccess: () => {
+      setUploadError("");
+      setName("");
+      if (fileRef.current) fileRef.current.value = "";
+      queryClient.invalidateQueries({ queryKey: ["dh-avatars"] });
+    },
+    onError: (e: any) => {
+      setUploadError(e.message || "上传失败");
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => del(`/api/digital-human/avatars/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["dh-avatars"] }),
+  });
+
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    // 前端校验：MP4/MOV，<50MB
+    if (!/\.(mp4|mov)$/i.test(file.name)) {
+      setUploadError("只支持 MP4/MOV 格式");
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      setUploadError("视频太大，请控制在50MB内");
+      return;
+    }
+    setUploadError("");
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("name", name);
+    uploadMutation.mutate(fd);
+  };
+
+  return (
+    <div className="p-6">
+      <PageHeader title="数字人" sub="上传10秒真人视频，克隆你的数字形象" />
+
+      {!dhStatus?.api_configured && (
+        <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded text-sm text-yellow-800">
+          Duix 云API 未配置（需实名申请），当前仅保存视频，配置后可发起克隆。
+        </div>
+      )}
+
+      <Card>
+        <CardBody>
+          <h3 className="text-lg font-semibold mb-4">上传形象视频</h3>
+          <div className="flex gap-2 mb-2">
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="形象名称（可选）"
+              className="p-2 border rounded w-48"
+            />
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".mp4,.mov"
+              onChange={handleFile}
+              className="hidden"
+            />
+            <Button
+              onClick={() => fileRef.current?.click()}
+              disabled={uploadMutation.isPending}
+              className="flex items-center gap-1"
+            >
+              {uploadMutation.isPending ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Upload size={14} />
+              )}
+              选择10秒视频
+            </Button>
+          </div>
+          {uploadError && <p className="text-sm text-red-600">{uploadError}</p>}
+          <p className="text-xs text-gray-500 mt-2">要求：真人出镜、10秒左右、MP4/MOV、50MB内</p>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardBody>
+          <h3 className="text-lg font-semibold mb-4">我的形象</h3>
+          {isLoading ? (
+            <div className="flex items-center gap-2"><Loader2 className="animate-spin" /> 加载中…</div>
+          ) : !avatars?.length ? (
+            <p className="text-sm text-gray-500">还没有形象，上传视频开始克隆</p>
+          ) : (
+            <div className="grid grid-cols-3 gap-4">
+              {avatars.map((a) => (
+                <div key={a.id} className="border rounded p-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <User size={20} className="text-gray-400" />
+                    <span className="font-medium truncate">{a.name}</span>
+                  </div>
+                  <div className="text-xs text-gray-500 mb-2">
+                    {a.status === "available" && <span className="text-green-600">可用 ✓</span>}
+                    {a.status === "cloning" && <span className="text-blue-600">克隆中…</span>}
+                    {a.status === "pending" && <span className="text-gray-500">等待中</span>}
+                    {a.status === "failed" && <span className="text-red-600">失败</span>}
+                  </div>
+                  {a.error && <p className="text-xs text-red-500 mb-2">{a.error}</p>}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => deleteMutation.mutate(a.id)}
+                    className="flex items-center gap-1"
+                  >
+                    <Trash2 size={12} /> 删除
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
