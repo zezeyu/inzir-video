@@ -406,3 +406,53 @@ home_vlog 已注册回 PACKAGING_TEMPLATES（一键/精细两路都可选）+ �
   缺自部署实测时延，无数据不估算）。
 - 下一步建议：先注册 app.guiji.cn 官方平台账号，跑一次 10 秒样本→
   30 秒合成的真实试用，按上表打分后再定路线。
+
+### E. 抖音BGM musicId挂载调研（2026-10-13）
+
+> 来源：产品负责人新线索立项。只调研不写码。查不到的写"待验证"，不编数。
+
+**背景**：抖音热门BGM走 musicId 挂载而非下载音频（版权走平台），调研能否接入我们的发布链。
+
+**① 热门音乐ID榜单的获取渠道**
+
+| 渠道 | 是否提供musicId | 费用 | 更新频率 | 备注 |
+|---|---|---|---|---|
+| 抖音热点宝（hot.douyin.com） | 待验证 | 免费（官方工具） | 实时 | 官方热点工具，有音乐榜单；是否开放API/提供musicId待验证 |
+| 飞瓜数据（feigua.cn） | 待验证 | 付费SaaS（年费制，具体待验证） | 日更 | 第三方抖音数据平台，有热门音乐榜 |
+| 蝉妈妈（chanmama.com） | 待验证 | 付费SaaS（年费制，具体待验证） | 日更 | 同上 |
+| 新抖（xdang.com） | 待验证 | 付费SaaS | 日更 | 同上 |
+| 聚合API（juhe.cn） | 否（仅视频榜） | 按次/套餐计费 | 日更 | 有"抖音热门视频榜单"API（http://apis.juhe.cn/fapig/douyin/billboard），返回视频标题/热度，无musicId |
+
+- 参考链接：https://www.juhe.cn/docs/download/pdf/573?aids=1520（聚合API文档）
+- 结论：公开渠道能拿到"热门音乐榜单"（歌名），但**musicId字段是否开放待验证**；第三方SaaS费用需商务询价。
+
+**② 发布链挂musicId的路径（哪个可行）**
+
+- **路径A：开放平台 video/create 接口** —— **不可行**
+  - 查多个SDK文档（uimeet/douyin、ruoxiao-zh/easydouyin、wulinyun/java-sdk-douyin、xopenapi/douyin-open-api-go），`video/create` 参数为：video_id、text、poi_id、micro_app_id、cover_tsp、at_users 等，**无 music_id / musicId 参数**。
+  - 参考：https://github.com/uimeet/douyin/blob/HEAD/docs/Model/VideoCreateBody.md
+  - 结论：官方开放平台当前不支持发布时指定音乐。
+
+- **路径B：浏览器自动化（social-auto-upload）发布页选音乐** —— **视频发布不可行**
+  - 查本地 vendored 代码 `vendor/social-auto-upload/uploader/douyin_uploader/main.py`：
+    - `select_bgm(page, bgm_name)` 仅用于**图文（upload_note）**发布，逻辑是点击"选择音乐"→文本搜索歌名→点第一条结果（按名称搜索，**非musicId**）。
+    - **视频上传路径（`upload`/`douyin_upload_video`）全程无音乐选择逻辑**，不支持挂BGM。
+  - 结论：视频发布挂音乐在当前sau代码中无实现；图文可用名称搜索（非musicId）。
+
+- **总结论**：两条路径目前都走不通 musicId 挂载。如需此能力，要么等官方开放平台新增音乐参数，要么在sau视频发布流程中逆向补"发布页选音乐"步骤（工作量待评估）。
+
+**③ 官方"代发布需用户感知"的合规要求对照**
+
+- 条款1（抖音生活服务-评价治理，2026-09）：平台明确"不得代消费者提交或撰写评价……即便消费者同意，商家也不得代其提交"（来源：https://finance.sina.cn/2026-09-16/detail-inirzmyz3803346.d.html）。——此条针对**评价**，不直接约束视频发布，但体现平台对"代操作"的收紧趋势。
+- 条款2（TechNode 2024-05-14 报道）：抖音曾叫停"第三方广告商代发到网红账号"（"stop third-party advertisers posting on influencers' channels"）。（来源：http://technode.com/2024/05/14/douyin-to-stop-third-party-advertisers-posting-on-influencers-channels/）——针对**广告代发**场景。
+- 条款3（抖音生活服务AIGC规范）：要求"保障消费者知情权""未经合法明确可追溯的授权不得使用他人肖像声音"等。（来源：https://www.xhby.net/content/s69e88b1ae4b0aa176c2a7c38.html）
+
+- **对照我们的发布流程**（social-auto-upload 浏览器自动化代发布）：
+  | 要求 | 我们的现状 | 风险 |
+  |---|---|---|
+  | 用户OAuth授权后代发布（官方video.create通道） | 我们用的是浏览器自动化（cookie登录），非官方API | ⚠️ 灰色地带：虽经用户扫码登录授权，但非官方开放平台通道，平台风控可能判定异常登录/批量操作 |
+  | 用户对发布内容知情 | S6产品面：用户在结果页点"发出去"、选平台、看进度，发布动作由用户触发 | ✅ 符合：用户感知明确 |
+  | 不得代写代发评价 | 我们只发视频，不涉及评价 | ✅ 无关 |
+  | 音乐版权 | 当前BGM走本地音频混流（版权自负）；musicId挂载可解但两条路径都不通（见②） | ⚠️ 现状有版权风险，musicId是解法但暂不可行 |
+
+- 待验证：抖音开放平台服务商协议中是否有更直接的"代发布"条款原文（本次未找到逐条原文）。
