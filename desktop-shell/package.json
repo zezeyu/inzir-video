@@ -1,1 +1,51 @@
-{"build":{"appId":"com.inzir.desktop","directories":{"output":"release"},"files":["main.js","preload.js","../desktop-web/dist/**/*","!../desktop-web/dist/**/*.map"],"mac":{"category":"public.app-category.video","target":["dmg"]},"productName":"引知智影","publish":[],"win":{"target":["nsis"]}},"dependencies":{"electron-updater":"^6.3.9"},"description":"引知智影桌面版","devDependencies":{"electron":"^33.2.1","electron-builder":"^25.1.8"},"main":"main.js","name":"inzir-desktop","scripts":{"dist":"electron-builder","predist":"node scripts/pre-dist-check.js","start":"electron ."},"version":"0.1.0"}
+{
+  "build": {
+    "appId": "com.inzir.desktop",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "../desktop-web/dist/**/*",
+      "!../desktop-web/dist/**/*.map"
+    ],
+    "mac": {
+      "category": "public.app-category.video",
+      "target": [
+        "dmg"
+      ],
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist",
+      "notarize": {
+        "teamId": "TEAM_ID_PLACEHOLDER"
+      },
+      "identity": "Developer ID Application"
+    },
+    "productName": "引知智影",
+    "publish": [],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    }
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "description": "引知智影桌面版",
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "main": "main.js",
+  "name": "inzir-desktop",
+  "scripts": {
+    "dist": "electron-builder",
+    "predist": "node scripts/pre-dist-check.js",
+    "start": "electron ."
+  },
+  "version": "0.1.0"
+}

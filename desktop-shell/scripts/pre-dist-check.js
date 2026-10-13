@@ -62,6 +62,14 @@ check("main.js 引用 desktop-web/dist/index.html", mainJs.includes(path.join("d
 // 8. scripts.dist
 check('scripts.dist = "electron-builder"', pkg.scripts && pkg.scripts.dist === "electron-builder");
 
+// 9. P0 签名/公证配置（2026-10-13）
+check("mac.hardenedRuntime", build.mac && build.mac.hardenedRuntime === true);
+check("mac.entitlements 存在", build.mac && build.mac.entitlements &&
+  fs.existsSync(path.join(SHELL, build.mac.entitlements)), build.mac && build.mac.entitlements);
+const teamId = build.mac && build.mac.notarize && build.mac.notarize.teamId;
+check("mac.notarize.teamId 已填（非占位符）", typeof teamId === "string" && teamId !== "TEAM_ID_PLACEHOLDER", teamId);
+check("SIGNING.md 存在", fs.existsSync(path.join(SHELL, "SIGNING.md")));
+
 console.log(fails.length ? `\n${fails.length} 项未通过：${fails.join(", ")}` : "\n全部通过：配置无误，构建前置检查通过。");
 console.log("下一步（Mac 真机）：cd desktop-shell && npm run dist  →  出 .dmg，装到 /Applications 冒烟。");
 process.exit(fails.length ? 1 : 0);
