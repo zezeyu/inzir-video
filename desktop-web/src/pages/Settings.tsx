@@ -28,6 +28,7 @@ import { ApiError, downloadFile, get, post, postForm, put } from "../lib/api";
 import { useI18n, type Lang } from "../lib/i18n";
 import { cn } from "../lib/utils";
 import { PublishAccounts } from "../components/PublishAccounts";
+import { LicenseCard } from "../components/LicenseCard";
 
 interface LlmProvider {
   id: string;
@@ -840,6 +841,9 @@ export function Settings() {
 
       <div className="text-[15px] font-extrabold mt-6 mb-3">AI 服务</div>
       <LlmCard />
+
+      <div className="text-[15px] font-extrabold mt-6 mb-3">软件授权</div>
+      <LicenseCard />
 
       <div className="text-[15px] font-extrabold mt-8 mb-3">发布账号</div>
       <PublishAccounts />
