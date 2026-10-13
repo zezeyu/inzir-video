@@ -161,11 +161,14 @@ def publish(req: PublishRequest):
     )
     if not result["ok"]:
         msg = result.get("message", "")
-        # 登录过期类错误→引导重扫码
-        lowered = msg.lower()
-        if any(k in lowered for k in ["cookie", "login", "登录", "过期", "expired", "invalid"]):
-            raise HTTPException(400, f"{SUPPORTED[req.platform]}登录已过期，发布失败。请去设置页重新扫码连接后再试。")
-        raise HTTPException(500, f"发布失败：{msg}")
+        category, human_msg = _classify_error(msg)
+        # 登录过期→400引导重扫码；其余→500带分类
+        status_code = 400 if category == "login_expired" else 500
+        raise HTTPException(status_code, detail={
+            "message": human_msg,
+            "category": category,
+            "raw": msg[:300],
+        })
 
     # 尽力从输出提取作品链接（sau 不保证返回）
     work_url = _extract_work_url(result.get("message", ""), req.platform)
@@ -265,6 +268,26 @@ def start_scheduler():
         return
     _scheduler_started = True
     threading.Thread(target=_scheduler_loop, daemon=True).start()
+
+
+def _classify_error(msg: str) -> tuple[str, str]:
+    """失败分类说人话。返回 (category, human_message)。
+    category: login_expired | platform_rejected | network | unknown
+    """
+    lowered = msg.lower()
+    # 登录过期
+    if any(k in lowered for k in ["cookie", "sessionid", "登录过期", "login expired",
+                                   "not logged in", "未登录", "invalid session"]):
+        return ("login_expired", "登录已过期，请去设置页重新扫码连接后再试。")
+    # 网络问题
+    if any(k in lowered for k in ["timeout", "超时", "network", "网络",
+                                   "connection", "econnrefused", "etimedout"]):
+        return ("network", f"网络问题：{msg[:150]}，可点重试。")
+    # 平台拒审/内容问题
+    if any(k in lowered for k in ["审核", "reject", "audit", "违规", "violation",
+                                   "sensitive", "敏感", "blocked", "forbidden"]):
+        return ("platform_rejected", f"平台拒审：{msg[:200]}")
+    return ("unknown", f"发布失败：{msg[:200]}")
 
 
 def _extract_work_url(output: str, platform: str) -> str:

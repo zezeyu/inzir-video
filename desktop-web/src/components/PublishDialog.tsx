@@ -23,6 +23,8 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
   const [status, setStatus] = useState<Record<string, "publishing" | "success" | "failed">>({});
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [workUrls, setWorkUrls] = useState<Record<string, string>>({});
+  // S6b：失败分类（login_expired | platform_rejected | network | unknown），network 可重试
+  const [errorCat, setErrorCat] = useState<Record<string, string>>({});
 
   const { data: accounts } = useQuery({
     queryKey: ["publish-accounts"],
@@ -69,9 +71,12 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
       }
     } catch (e: any) {
       setStatus((s) => ({ ...s, [platform]: "failed" }));
-      // 后端已说人话，直接展示
-      const msg = e?.response?.data?.message || e.message || "发布失败";
+      // 后端返回 {message, category} 说人话
+      const detail = e?.response?.data?.detail;
+      const msg = typeof detail === "object" ? detail.message : (e?.response?.data?.message || e.message || "发布失败");
+      const cat = typeof detail === "object" ? detail.category : "unknown";
       setMessages((m) => ({ ...m, [platform]: msg }));
+      setErrorCat((c) => ({ ...c, [platform]: cat }));
     }
   };
 
@@ -138,6 +143,15 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
                         >
                           查看作品
                         </a>
+                      )}
+                      {/* S6b：网络失败给重试按钮 */}
+                      {status[acc.platform] === "failed" && errorCat[acc.platform] === "network" && (
+                        <button
+                          onClick={() => publishOne(acc.platform)}
+                          className="text-blue-600 ml-2 underline"
+                        >
+                          重试
+                        </button>
                       )}
                     </div>
                   )}
