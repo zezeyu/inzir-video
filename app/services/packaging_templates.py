@@ -70,52 +70,6 @@ class PackagingTemplate:
 
 # 预设顺序即界面展示顺序：推荐位在最前，其后按商家高频场景排列。
 PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
-    "marketing": PackagingTemplate(
-        id="marketing",
-        name_key="Packaging Marketing",
-        desc_key="Packaging Marketing Desc",
-        icon="🛍️",
-        accent="#E60023",
-        subtitle_template="viral_seeding",
-        voice_template="energetic_seeding",
-        transition="ZoomIn",
-        clip_duration=3,
-        clip_speed=1.05,
-        bgm_type="random",
-        bgm_volume=0.22,
-        # 带货片必须有标题条：旧版留空，用户拿到的是"没有标题"的裸片。
-        title_style="hot_red",
-    ),
-    "tech": PackagingTemplate(
-        id="tech",
-        name_key="Packaging Tech",
-        desc_key="Packaging Tech Desc",
-        icon="🚀",
-        accent="#4F46E5",
-        subtitle_template="tech_neon",
-        voice_template="pro_narrator",
-        transition="SlideIn",
-        clip_duration=3,
-        clip_speed=1.0,
-        bgm_type="random",
-        bgm_volume=0.16,
-        title_style="outline_cyan",
-    ),
-    "vlog": PackagingTemplate(
-        id="vlog",
-        name_key="Packaging Vlog",
-        desc_key="Packaging Vlog Desc",
-        icon="☕",
-        accent="#2E9E5B",
-        subtitle_template="classic",
-        voice_template="friendly_owner",
-        transition="FadeIn",
-        clip_duration=5,
-        clip_speed=1.0,
-        bgm_type="random",
-        bgm_volume=0.16,
-        title_style="cream_sweet",
-    ),
     # ===== 2026-10-10 新增热门模板（用户要求多整理几个）=====
     "price_crash": PackagingTemplate(
         id="price_crash",
@@ -138,69 +92,6 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
     # 底部白字黑描边字幕，专业高对比
     # 2026-10-10 反推：训练视频模板/物流行业3.mp4
     # 泡泡风标题（"国庆用车新思路"白字蓝红粗描边），抓眼球
-    "story_emotional": PackagingTemplate(
-        id="story_emotional",
-        name_key="Packaging Story Emotional",
-        desc_key="Packaging Story Emotional Desc",
-        icon="💧",
-        accent="#6366F1",
-        subtitle_template="emotional",  # 居中字幕，情绪感
-        voice_template="friendly_owner",  # 亲切讲述
-        transition="FadeIn",
-        clip_duration=5,  # 慢节奏，娓娓道来
-        clip_speed=0.95,
-        bgm_type="random",
-        bgm_volume=0.15,
-        title_style="cream_sweet",  # 温暖标题
-        cover_file="",
-    ),
-    "product_fast": PackagingTemplate(
-        id="product_fast",
-        name_key="Packaging Product Fast",
-        desc_key="Packaging Product Fast Desc",
-        icon="⚡",
-        accent="#F59E0B",
-        subtitle_template="marketing",  # 红描边+弹跳，抓眼球
-        voice_template="energetic_seeding",
-        transition="",
-        clip_duration=2,  # 快剪
-        clip_speed=1.15,
-        bgm_type="random",
-        bgm_volume=0.2,
-        title_style="blue_bubble",
-        cover_file="",
-    ),
-    "tutorial_pro": PackagingTemplate(
-        id="tutorial_pro",
-        name_key="Packaging Tutorial Pro",
-        desc_key="Packaging Tutorial Pro Desc",
-        icon="📚",
-        accent="#0EA5E9",
-        subtitle_template="furniture_bottom",  # 底部干净字幕，不挡操作
-        voice_template="pro_narrator",
-        transition="",
-        clip_duration=4,
-        clip_speed=1.0,
-        bgm_type="none",
-        bgm_volume=0.0,  # 教程不加 BGM，干净
-        title_style="furniture_title",
-        cover_file="",
-    ),
-    "variety": PackagingTemplate(
-        id="variety",
-        name_key="Packaging Variety",
-        desc_key="Packaging Variety Desc",
-        icon="🎉",
-        accent="#F59E0B",
-        subtitle_template="bold_pop",
-        voice_template="hot_pitch",
-        transition="Shuffle",
-        clip_duration=3,
-        clip_speed=1.1,
-        bgm_type="random",
-        bgm_volume=0.24,
-        title_style="",
-    ),
     "knowledge": PackagingTemplate(
         id="knowledge",
         name_key="Packaging Knowledge",
@@ -215,36 +106,6 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         bgm_type="random",
         bgm_volume=0.12,
         title_style="blue_bubble",
-    ),
-    "quote": PackagingTemplate(
-        id="quote",
-        name_key="Packaging Quote",
-        desc_key="Packaging Quote Desc",
-        icon="💰",
-        accent="#D97706",
-        subtitle_template="hot_quote",
-        voice_template="hot_pitch",
-        transition="ZoomIn",
-        clip_duration=3,
-        clip_speed=1.05,
-        bgm_type="random",
-        bgm_volume=0.18,
-        title_style="hot_red",
-    ),
-    "story": PackagingTemplate(
-        id="story",
-        name_key="Packaging Story",
-        desc_key="Packaging Story Desc",
-        icon="🌙",
-        accent="#475569",
-        subtitle_template="emotional",
-        voice_template="calm_boss",
-        transition="FadeIn",
-        clip_duration=6,
-        clip_speed=0.95,
-        bgm_type="random",
-        bgm_volume=0.14,
-        title_style="ink_cloud",
     ),
     "clean_news": PackagingTemplate(
         # 干净大方（模板一，按用户规格直译）：思源黑体白字细边、底部安全区
@@ -312,19 +173,10 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
 # 2026-10-10：热门 5 模板置顶（反推视频2 + 4 个热门剪辑模板）。
 PACKAGING_ORDER: tuple[str, ...] = (
     "price_crash",
-    "story_emotional",
-    "product_fast",
-    "tutorial_pro",
     "home_vlog",  # 2026-10-10：第八十六批注册，热门 5 模板之后
     "clean_news",
     "beat_story",
-    "marketing",
-    "tech",
-    "vlog",
-    "variety",
     "knowledge",
-    "quote",
-    "story",
 )
 
 DEFAULT_PACKAGING_ID = "story"
