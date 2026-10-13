@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Loader2, Send } from "lucide-react";
 import { Button } from "./ui/button";
 import { get, post } from "../lib/api";
@@ -19,7 +19,10 @@ interface Props {
 export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [scheduleTime, setScheduleTime] = useState("");
-  const [results, setResults] = useState<Record<string, string>>({});
+  // S6b：逐平台状态 idle | publishing | success | failed
+  const [status, setStatus] = useState<Record<string, "publishing" | "success" | "failed">>({});
+  const [messages, setMessages] = useState<Record<string, string>>({});
+  const [workUrls, setWorkUrls] = useState<Record<string, string>>({});
 
   const { data: accounts } = useQuery({
     queryKey: ["publish-accounts"],
@@ -29,9 +32,11 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
     },
   });
 
-  const publishMutation = useMutation({
-    mutationFn: async (platform: string) => {
-      await post("/api/publish/publish", {
+  const publishOne = async (platform: string) => {
+    setStatus((s) => ({ ...s, [platform]: "publishing" }));
+    setMessages((m) => ({ ...m, [platform]: "发布中…" }));
+    try {
+      const res: any = await post("/api/publish/publish", {
         platform,
         video_path: videoPath,
         title: videoTitle,
@@ -39,22 +44,26 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
         tags: [],
         schedule_time: scheduleTime || null,
       });
-      return { platform, ok: true };
-    },
-    onSuccess: ({ platform }) => {
-      setResults((r) => ({ ...r, [platform]: "发布成功 ✓" }));
-    },
-    onError: (e: any, platform) => {
-      setResults((r) => ({ ...r, [platform]: `失败：${e.message}` }));
-    },
-  });
+      setStatus((s) => ({ ...s, [platform]: "success" }));
+      setMessages((m) => ({ ...m, [platform]: "发布成功 ✓" }));
+      const url = res?.data?.work_url;
+      if (url) setWorkUrls((w) => ({ ...w, [platform]: url }));
+    } catch (e: any) {
+      setStatus((s) => ({ ...s, [platform]: "failed" }));
+      // 后端已说人话，直接展示
+      const msg = e?.response?.data?.message || e.message || "发布失败";
+      setMessages((m) => ({ ...m, [platform]: msg }));
+    }
+  };
 
   const toggle = (p: string) => {
     setSelected((s) => (s.includes(p) ? s.filter((x) => x !== p) : [...s, p]));
   };
 
+  const publishing = Object.values(status).some((v) => v === "publishing");
+
   const handlePublish = () => {
-    selected.forEach((p) => publishMutation.mutate(p));
+    selected.forEach((p) => publishOne(p));
   };
 
   return (
@@ -70,17 +79,41 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
           <>
             <div className="space-y-2 mb-4">
               {accounts.map((acc) => (
-                <label key={acc.platform} className="flex items-center gap-2 p-2 border rounded cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(acc.platform)}
-                    onChange={() => toggle(acc.platform)}
-                  />
-                  <span>{acc.name}</span>
-                  {results[acc.platform] && (
-                    <span className="text-sm text-green-600 ml-auto">{results[acc.platform]}</span>
+                <div key={acc.platform} className="p-2 border rounded">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(acc.platform)}
+                      onChange={() => toggle(acc.platform)}
+                      disabled={status[acc.platform] === "publishing"}
+                    />
+                    <span>{acc.name}</span>
+                    {status[acc.platform] === "publishing" && (
+                      <Loader2 size={14} className="animate-spin ml-auto" />
+                    )}
+                  </label>
+                  {messages[acc.platform] && (
+                    <div className="text-sm mt-1 ml-6">
+                      <span className={
+                        status[acc.platform] === "success" ? "text-green-600"
+                        : status[acc.platform] === "failed" ? "text-red-600"
+                        : "text-gray-500"
+                      }>
+                        {messages[acc.platform]}
+                      </span>
+                      {workUrls[acc.platform] && (
+                        <a
+                          href={workUrls[acc.platform]}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-blue-600 ml-2 underline"
+                        >
+                          查看作品
+                        </a>
+                      )}
+                    </div>
                   )}
-                </label>
+                </div>
               ))}
             </div>
 
@@ -98,10 +131,10 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
               <Button variant="outline" onClick={onClose}>取消</Button>
               <Button
                 onClick={handlePublish}
-                disabled={!selected.length || publishMutation.isPending}
+                disabled={!selected.length || publishing}
                 className="flex items-center gap-1"
               >
-                {publishMutation.isPending ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}
+                {publishing ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}
                 {scheduleTime ? "定时发布" : "立即发布"}
               </Button>
             </div>

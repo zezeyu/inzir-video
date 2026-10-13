@@ -86,13 +86,23 @@ def disconnect(platform: str):
 
 @router.post("/publish")
 def publish(req: PublishRequest):
-    """发布视频到指定平台（仅已连接平台可调）。"""
+    """发布视频到指定平台（仅已连接平台可调）。
+
+    S6b：先验登录态（过期→人话引导重扫码），再走 sau 发布，
+    尽力从输出提取作品链接。
+    """
     if req.platform not in SUPPORTED:
         raise HTTPException(400, f"不支持的平台：{req.platform}")
     if not _account_file(req.platform).exists():
         raise HTTPException(400, f"{SUPPORTED[req.platform]}未连接，请先在设置页连接账号")
 
-    from app.services.publish.sau_publisher import publish_video
+    from app.services.publish.sau_publisher import publish_video, check_login
+
+    # 先验登录：失败直接人话返回，不浪费时间起浏览器
+    login = check_login(req.platform, req.account)
+    if not login.get("ok"):
+        raise HTTPException(400, f"{SUPPORTED[req.platform]}登录已过期，请去设置页重新扫码连接（{login.get('message', '')}）")
+
     result = publish_video(
         platform=req.platform,
         video_path=req.video_path,
@@ -102,5 +112,35 @@ def publish(req: PublishRequest):
         account=req.account,
     )
     if not result["ok"]:
-        raise HTTPException(500, f"发布失败：{result['message']}")
-    return {"code": 0, "message": "发布成功", "data": result}
+        msg = result.get("message", "")
+        # 登录过期类错误→引导重扫码
+        lowered = msg.lower()
+        if any(k in lowered for k in ["cookie", "login", "登录", "过期", "expired", "invalid"]):
+            raise HTTPException(400, f"{SUPPORTED[req.platform]}登录已过期，发布失败。请去设置页重新扫码连接后再试。")
+        raise HTTPException(500, f"发布失败：{msg}")
+
+    # 尽力从输出提取作品链接（sau 不保证返回）
+    work_url = _extract_work_url(result.get("message", ""), req.platform)
+    return {"code": 0, "message": "发布成功", "data": {**result, "work_url": work_url}}
+
+
+def _extract_work_url(output: str, platform: str) -> str:
+    """从 sau 输出里抠作品链接，抠不到返回空。"""
+    import re
+    if not output:
+        return ""
+    # 通用 URL 提取
+    urls = re.findall(r"https?://[^\s\"']+", output)
+    # 按平台过滤创作者/作品域
+    domains = {
+        "douyin": ["douyin.com"],
+        "kuaishou": ["kuaishou.com"],
+        "xiaohongshu": ["xiaohongshu.com"],
+        "bilibili": ["bilibili.com"],
+        "tencent": ["channels.weixin.qq.com"],
+    }
+    want = domains.get(platform, [])
+    for u in urls:
+        if any(d in u for d in want):
+            return u
+    return urls[0] if urls else ""
