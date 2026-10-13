@@ -12,11 +12,38 @@
 const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, ipcMain, session } = require("electron");
 
 const API_HEALTH = "http://127.0.0.1:8765/api/health";
 const REPO_ROOT = path.join(__dirname, "..");
 const DIST_INDEX = path.join(REPO_ROOT, "desktop-web", "dist", "index.html");
+
+// S6a：各平台创作者登录页 + 登录态判定 cookie
+const PUBLISH_LOGIN_PAGES = {
+  xiaohongshu: {
+    url: "https://creator.xiaohongshu.com/login",
+    // 小红书登录态：a1 / web_session 等
+    loginCookieNames: ["a1", "web_session"],
+    domain: ".xiaohongshu.com",
+  },
+  douyin: {
+    url: "https://creator.douyin.com/",
+    loginCookieNames: ["sessionid", "sessionid_ss"],
+    domain: ".douyin.com",
+  },
+  kuaishou: {
+    url: "https://cp.kuaishou.com/",
+    loginCookieNames: ["kuaishou.api_st", "did"],
+    domain: ".kuaishou.com",
+  },
+};
+
+// cookie 存应用数据目录，格式照抄 sau 的 Playwright storage_state
+function getPublishCookieDir() {
+  const dir = path.join(app.getPath("userData"), "publish_cookies");
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
 
 let apiProc = null;
 let mainWin = null;
@@ -149,5 +176,106 @@ app.on("before-quit", () => {
       /* 忽略 */
     }
     apiProc = null;
+  }
+});
+
+// ============ S6a：发布账号真登录（IPC） ============
+// renderer: window.inzir.publish.openLogin(platform) -> Promise<{ok, nickname?, error?}>
+// 登录成功判定 = 指定 domain 下出现登录态 cookie；3 分钟超时关窗。
+ipcMain.handle("publish:open-login", async (_event, platform) => {
+  const cfg = PUBLISH_LOGIN_PAGES[platform];
+  if (!cfg) return { ok: false, error: `未知平台: ${platform}` };
+
+  const partition = `persist:publish-${platform}`;
+  const ses = session.fromPartition(partition);
+
+  const loginWin = new BrowserWindow({
+    width: 1100,
+    height: 800,
+    title: `连接${platform}账号 - 扫码登录`,
+    webPreferences: {
+      session: ses,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  // 关窗即结束等待，不挂死
+  let settled = false;
+  const finish = (result) => {
+    if (settled) return;
+    settled = true;
+    try { if (!loginWin.isDestroyed()) loginWin.close(); } catch {}
+    return result;
+  };
+  loginWin.on("closed", () => {
+    if (!settled) {
+      settled = true;
+      // 关窗时若还没判定，按未登录处理（由轮询的 reject 兜底）
+    }
+  });
+
+  await loginWin.loadURL(cfg.url);
+
+  const deadline = Date.now() + 3 * 60 * 1000;
+  try {
+    while (Date.now() < deadline) {
+      if (loginWin.isDestroyed()) {
+        return { ok: false, error: "用户关闭了登录窗口" };
+      }
+      const cookies = await ses.cookies.get({ domain: cfg.domain });
+      const hit = cookies.find(
+        (c) => cfg.loginCookieNames.includes(c.name) && c.value,
+      );
+      if (hit) {
+        // 抓到登录态：按 sau 的 Playwright storage_state 格式存盘
+        const allCookies = await ses.cookies.get({});
+        const storageState = {
+          cookies: allCookies.map((c) => ({
+            name: c.name,
+            value: c.value,
+            domain: c.domain,
+            path: c.path,
+            expires: c.expirationDate ?? -1,
+            httpOnly: c.httpOnly,
+            secure: c.secure,
+            sameSite: c.sameSite === "no_restriction" ? "None"
+              : c.sameSite === "lax" ? "Lax"
+              : c.sameSite === "strict" ? "Strict" : "Lax",
+          })),
+          origins: [],
+        };
+        const cookieFile = path.join(
+          getPublishCookieDir(), `${platform}_default.json`,
+        );
+        fs.writeFileSync(cookieFile, JSON.stringify(storageState, null, 2));
+        return finish({ ok: true, cookieFile });
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    return finish({ ok: false, error: "3分钟内未完成扫码登录，已关闭窗口" });
+  } catch (err) {
+    return finish({ ok: false, error: `登录过程异常: ${err.message}` });
+  }
+});
+
+// renderer 查询某平台是否已有可用登录态（读存盘 cookie 里有没有登录态字段）
+ipcMain.handle("publish:check-login", async (_event, platform) => {
+  const cfg = PUBLISH_LOGIN_PAGES[platform];
+  if (!cfg) return { ok: false, connected: false, error: `未知平台: ${platform}` };
+  const cookieFile = path.join(
+    getPublishCookieDir(), `${platform}_default.json`,
+  );
+  if (!fs.existsSync(cookieFile)) {
+    return { ok: true, connected: false };
+  }
+  try {
+    const state = JSON.parse(fs.readFileSync(cookieFile, "utf8"));
+    const cookies = state.cookies || [];
+    const hit = cookies.find(
+      (c) => cfg.loginCookieNames.includes(c.name) && c.value,
+    );
+    return { ok: true, connected: !!hit };
+  } catch (err) {
+    return { ok: false, connected: false, error: `读取登录态失败: ${err.message}` };
   }
 });

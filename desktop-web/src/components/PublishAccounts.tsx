@@ -14,14 +14,6 @@ interface PublishAccount {
   nickname?: string;
 }
 
-const PLATFORM_URLS: Record<string, string> = {
-  douyin: "https://creator.douyin.com/",
-  kuaishou: "https://cp.kuaishou.com/",
-  xiaohongshu: "https://creator.xiaohongshu.com/",
-  bilibili: "https://member.bilibili.com/",
-  tencent: "https://channels.weixin.qq.com/",
-};
-
 export function PublishAccounts() {
   const queryClient = useQueryClient();
   const [connecting, setConnecting] = useState<string | null>(null);
@@ -36,22 +28,27 @@ export function PublishAccounts() {
 
   const connectMutation = useMutation({
     mutationFn: async (platform: string) => {
-      // Electron 弹窗打开登录页，用户扫码
-      const url = PLATFORM_URLS[platform];
-      if ((window as any).electronAPI?.openPublishLogin) {
-        await (window as any).electronAPI.openPublishLogin(url, platform);
-      } else {
-        // 降级：新窗口打开
-        window.open(url, "_blank", "width=800,height=600");
+      // S6a：走 Electron 真弹窗 + 主进程 cookie 判定，不许"窗口打开就标已连接"
+      const inzir = (window as any).inzir;
+      if (inzir?.publish?.openLogin) {
+        const result = await inzir.publish.openLogin(platform);
+        if (!result.ok) {
+          throw new Error(result.error || "登录未完成");
+        }
+        // 真登录成功才调后端标记
+        return post(`/api/publish/accounts/${platform}/connect`, { nickname: "" });
       }
-      // 假设用户已扫码，标记连接（实际应由 Electron 回调确认）
-      return post(`/api/publish/accounts/${platform}/connect`, { nickname: "" });
+      // 非 Electron 环境：提示用户去桌面端操作
+      throw new Error("请在桌面客户端中使用扫码连接功能");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["publish-accounts"] });
       setConnecting(null);
     },
-    onError: () => setConnecting(null),
+    onError: (err: any) => {
+      setConnecting(null);
+      alert(err.message || "连接失败");
+    },
   });
 
   const disconnectMutation = useMutation({
