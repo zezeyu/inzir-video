@@ -1091,6 +1091,17 @@ def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float)
     if not lines or not style:
         return None
 
+    if style == "logistics_red_blue":
+        from app.services import logistics_template
+
+        # 末尾三秒留给独立品牌卡，标题在实拍段持续显示。
+        return logistics_template.title_clip(
+            lines[:2], video_size,
+            max(0.1, duration - 3.0)
+            if str(getattr(params, "packaging_template", "") or "") == "logistics_route"
+            else duration,
+        )
+
     tpl = get_text_template(style)
     from PIL import Image, ImageDraw, ImageFont
 
@@ -1778,6 +1789,7 @@ def combine_videos(
     source_groups: dict[str, str] | None = None,
     used_video_paths: List[str] | None = None,
     clip_durations: List[float] | None = None,
+    allow_long_clips: bool = False,
     on_progress=None,
 ) -> str:
     audio_clip = AudioFileClip(audio_file)
@@ -1940,7 +1952,11 @@ def combine_videos(
             target_duration = max_clip_duration
             if clip_durations:
                 target_duration = max(
-                    2.0, min(clip_durations[i % len(clip_durations)], 9.0)
+                    2.0,
+                    min(
+                        clip_durations[i % len(clip_durations)],
+                        max_clip_duration if allow_long_clips else 9.0,
+                    ),
                 )
             if clip.duration > target_duration:
                 clip = clip.subclipped(0, target_duration)
@@ -2826,6 +2842,32 @@ def generate_video(
                     f"sticker overlay applied (style={params.sticker_style}, "
                     f"size={video_width}x{video_height})"
                 )
+
+        from app.services import logistics_template
+
+        ai_generated = logistics_template.uses_ai_footage(params)
+        is_logistics_route = (
+            str(getattr(params, "packaging_template", "") or "") == "logistics_route"
+        )
+        if is_logistics_route:
+            card_duration = min(3.0, video_clip.duration)
+            card = logistics_template.end_card_clip(
+                logistics_template.merchant_name(
+                    getattr(params, "merchant_profile_id", None)
+                ),
+                (video_width, video_height), card_duration,
+                ai_generated=ai_generated,
+            ).with_start(video_clip.duration - card_duration)
+            video_clip = CompositeVideoClip([video_clip, card])
+            clip_stack.callback(video_clip.close)
+        if ai_generated:
+            badge_duration = video_clip.duration - (card_duration if is_logistics_route else 0)
+            if badge_duration > 0:
+                badge = logistics_template.ai_badge_clip(
+                    (video_width, video_height), badge_duration
+                )
+                video_clip = CompositeVideoClip([video_clip, badge])
+                clip_stack.callback(video_clip.close)
 
         bgm_enabled = bgm_service.should_use_bgm(
             params.bgm_type, params.bgm_volume

@@ -125,7 +125,14 @@ def _zh_table() -> dict:
 
 def zh(key: str) -> str:
     """i18n 键 → 中文文案；缺键时去掉 markdown 符号后原样返回。"""
-    text = _zh_table().get(key, key)
+    # 新模板的显示文案放在现行接口，避免修改冻结的旧客户端目录。
+    current_labels = {
+        "Packaging Logistics Route": "物流实拍",
+        "Packaging Logistics Route Desc": "红蓝双层标题、清晰大字字幕和稳节奏实拍，适合运输服务展示。",
+        "Subtitle Template Logistics Route Caption": "物流实拍字幕",
+        "Text Template Logistics Red Blue": "物流红蓝标题",
+    }
+    text = current_labels.get(key, _zh_table().get(key, key))
     return str(text).replace("**", "")
 
 

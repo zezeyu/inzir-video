@@ -46,6 +46,7 @@ def test_template_ids_are_stable_business_ids():
         # 2026-10-11 物流模板：logistics_quote（蓝）、hot_quote_red（爆款）
         "logistics_quote",
         "hot_quote_red",
+        "logistics_route_caption",
     }
     assert set(output_templates.VOICE_TEMPLATES) == {
         "friendly_owner",

@@ -28,6 +28,25 @@ class VoiceTemplate:
 
 
 SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
+    "logistics_route_caption": SubtitleTemplate(
+        id="logistics_route_caption",
+        name_key="Subtitle Template Logistics Route Caption",
+        params={
+            "subtitle_enabled": True,
+            "font_name": "SourceHanSansCN-Bold.otf",
+            "subtitle_position": "custom",
+            "custom_position": 79,
+            "subtitle_display_mode": "sentence",
+            "subtitle_animation": "none",
+            "subtitle_emphasis_grading": False,
+            "text_fore_color": "#FFFFFF",
+            "font_size": 88,
+            "stroke_color": "#000000",
+            "stroke_width": 6,
+            "text_background_color": False,
+            "rounded_subtitle_background": False,
+        },
+    ),
     "viral_seeding": SubtitleTemplate(
         id="viral_seeding",
         name_key="Subtitle Template Viral Seeding",

@@ -33,6 +33,20 @@ class TextTemplate:
 
 
 TEXT_TEMPLATES: dict[str, TextTemplate] = {
+    "logistics_red_blue": TextTemplate(
+        id="logistics_red_blue",
+        name_key="Text Template Logistics Red Blue",
+        font="SourceHanSansCN-Bold.otf",
+        banner="logistics_double",
+        bg_start="#DE160C",
+        bg_end="#B91016",
+        text_color="#FFFFFF",
+        stroke_color="#A10B0B",
+        stroke_width=2,
+        accent="#08A8E8",
+        decorations=("blue_chevrons", "red_flag", "star"),
+        animation="none",
+    ),
     "hot_red": TextTemplate(
         # 爆款红条：报价/促销的招牌款（对照参考片）
         id="hot_red",

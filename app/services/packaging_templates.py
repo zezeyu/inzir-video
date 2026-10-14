@@ -6,8 +6,8 @@
 
 设计要点：
 
-* 模板只描述「包装要素」，落到既有 :class:`VideoParams` 字段上，不新增渲染
-  分支，因此完全复用现有花字引擎、字幕渲染、转场与配乐链路。
+* 模板优先复用既有字幕、转场与配乐链路；有图纸约束的物流双层标题和片尾卡
+  使用专用绘制层，仍由统一合成入口叠加。
 * 落参遵守「用户显式选择优先」：用户动过的要素（配音、转场、单镜时长、倍速、
   配乐、封面标题）不再被模板覆盖，见 :func:`apply_packaging_template`。
 * 自动匹配完全离线可用：关键词启发式兜底，有大模型时才做一次精判。
@@ -57,6 +57,8 @@ class PackagingTemplate:
     # 关键词特效字幕：[{"keyword": "相辅相成", "style": "effect_yellow_quote"}]
     # 当字幕中出现关键词时，在屏幕中央显示大号装饰文字
     keyword_effects: list = field(default_factory=list)
+    # 只用于有参考片逐镜实测节奏的模板；普通模板仍按字幕分句。
+    shot_durations: tuple[float, ...] = ()
 
     @property
     def rhythm_key(self) -> str:
@@ -167,6 +169,23 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         title_style="open_headline",      # 宋体白字短窗口，参考片同款
         cover_file="home_vlog.jpg",
     ),
+    "logistics_route": PackagingTemplate(
+        id="logistics_route",
+        name_key="Packaging Logistics Route",
+        desc_key="Packaging Logistics Route Desc",
+        icon="🚚",
+        accent="#DE160C",
+        subtitle_template="logistics_route_caption",
+        voice_template="pro_narrator",
+        transition="",
+        clip_duration=22,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.12,
+        title_style="logistics_red_blue",
+        cover_file="logistics_route.jpg",
+        shot_durations=(5.4, 21.5, 4.3, 3.8, 9.2, 3.3),
+    ),
 }
 
 # 界面展示顺序（自动匹配位由 :func:`packaging_option_ids` 单独拼在最前）。
@@ -177,6 +196,7 @@ PACKAGING_ORDER: tuple[str, ...] = (
     "clean_news",
     "beat_story",
     "knowledge",
+    "logistics_route",
 )
 
 # 2026-10-13：下线 9 模板后默认指针悬空（原默认 "story" 已砍），改指
@@ -188,6 +208,7 @@ DEFAULT_PACKAGING_ID = "clean_news"
 # 2026-10-13：下线模板的关键词并入幸存模板；键必须是 PACKAGING_TEMPLATES
 # 中存在的 ID（recommend 直接返回键，键失效会导致 apply 崩溃）。
 _CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "logistics_route": ("汽车托运", "轿车托运", "物流运输", "汽车运输", "托运汽车", "运车"),
     # 价格直降：报价/价格/促销类（原 quote 模板关键词；另从 marketing 并入优惠/特价）。
     "price_crash": ("报价", "价格", "多少钱", "运费", "费用", "价目", "成本", "元起",
                     "优惠", "特价", "降价", "直降", "促销"),
@@ -218,6 +239,7 @@ _LONG_FORM_KEYWORDS = ("知识", "讲解", "课程", "访谈", "纪录片")
 # 2026-10-13：下线 9 模板后，关键词组名与幸存模板 ID 不再一一对应。
 # 命中已砍风格时就近映射到幸存模板，绝不返回已下线 ID。
 _CATEGORY_TO_TEMPLATE: dict[str, str] = {
+    "logistics_route": "logistics_route",
     "quote": "price_crash",
     "price_crash": "price_crash",
     "marketing": "home_vlog",
@@ -287,6 +309,10 @@ def recommend_packaging_template(script: str = "", subject: str = "") -> str:
     # 长视频口播不适合套用快节奏带货包装，轻微加权知识风。
     if any(keyword in text for keyword in _LONG_FORM_KEYWORDS):
         scores["knowledge"] = scores.get("knowledge", 0) + 1
+
+    # 运车报价仍优先走报价模板；物流实拍只承接服务介绍类内容。
+    if scores.get("logistics_route", 0) and scores.get("price_crash", 0):
+        return "price_crash"
 
     best = max(scores, key=lambda name: scores[name])
     if scores[best] <= 0:
@@ -399,7 +425,12 @@ def apply_packaging_template(
         params.bgm_type = template.bgm_type
         params.bgm_volume = template.bgm_volume
 
-    if not title_locked:
+    if key == "logistics_route":
+        # 模板标题只使用不含路线、价格和商家名称的通用文字。商家事实不可
+        # 从主题或用户自由输入中猜测；品牌名仅由片尾卡读取已绑定档案。
+        params.title_style = template.title_style
+        params.title_lines = ["汽车托运服务介绍", "车辆运输服务展示"]
+    elif not title_locked:
         params.title_style = template.title_style
         if template.title_style and not list(getattr(params, "title_lines", None) or []):
             params.title_lines = _heuristic_title_lines(

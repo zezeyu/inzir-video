@@ -1336,10 +1336,19 @@ def generate_final_videos(
             phrase_durations = video.phrase_durations_from_srt(
                 path.join(utils.task_dir(task_id), "subtitle.srt")
             )
+            from app.services import packaging_templates
+
+            preset = packaging_templates.PACKAGING_TEMPLATES.get(
+                str(getattr(params, "packaging_template", "") or "")
+            )
+            reference_durations = tuple(getattr(preset, "shot_durations", ()) or ())
+            if reference_durations:
+                phrase_durations = list(reference_durations)
             shot_ceiling = int(params.video_clip_duration or 5)
             if phrase_durations:
                 shot_ceiling = max(
-                    shot_ceiling, min(9, math.ceil(max(phrase_durations)))
+                    shot_ceiling,
+                    min(22 if reference_durations else 9, math.ceil(max(phrase_durations))),
                 )
             video.combine_videos(
                 combined_video_path=combined_video_path,
@@ -1353,6 +1362,7 @@ def generate_final_videos(
                 threads=params.n_threads,
                 clip_speed=params.video_clip_speed,
                 clip_durations=phrase_durations,
+                allow_long_clips=bool(reference_durations),
                 on_progress=(
                     (lambda done, total, _index=index: on_combine_progress(_index, done, total))
                     if on_combine_progress
@@ -1515,7 +1525,6 @@ def _run_pipeline(
     if not getattr(params, "director_plan", None) and (params.video_script or "").strip():
         try:
             from app.services import director as director_svc
-            from app.services import llm as llm_svc
 
             plan = director_svc.generate_director_plan(
                 params.video_subject or params.video_script,
@@ -1656,6 +1665,17 @@ def _run_pipeline(
     video_script = polish_script(task_id, params, video_script)
     # P3 合规 pass：自动生成的文案（用户没手填过）成片前过一遍违禁词改写。
     video_script = apply_script_compliance(task_id, params, video_script)
+    if str(getattr(params, "packaging_template", "") or "") == "logistics_route":
+        from app.services.logistics_template import unverified_business_claims
+
+        if unverified_business_claims(
+            video_script, getattr(params, "merchant_profile_id", None)
+        ):
+            return _mark_task_failed(
+                task_id,
+                "script",
+                "文案中的报价或联系方式未在商家档案中找到，请核对档案后重试",
+            )
 
     sm.state.update_task(
         task_id,
