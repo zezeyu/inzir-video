@@ -334,6 +334,7 @@ def _build_director_prompt(
     subject: str,
     merchant_text: str,
     tone: str,
+    packaging_id: str,
     packaging_desc: str,
     has_local_materials: bool,
     title_styles: tuple[str, ...],
@@ -345,8 +346,27 @@ def _build_director_prompt(
         if has_local_materials
         else "没有实拍素材，visuals 用 stock 或 ai。"
     )
+    logistics_rules = ""
+    if packaging_id == "logistics_route":
+        logistics_rules = (
+            "## 物流实拍模板专用\n"
+            "画面上方已有持续显示的两排红蓝标题，不再安排 title_segments、"
+            "sticker_segments 或 keyword_effects，三者输出空数组。"
+            "口播一小句只讲一个意思，建议每句 6~10 个汉字，最长 16 个；"
+            "用逗号、句号按自然停顿断句，不写一口气读完的长段。"
+            "字幕通常一排，最多两排；不要让文字遮住上方两排标题。"
+            "路线、报价、店名、电话只可逐字使用商家档案中已有的信息，"
+            "档案没有就不写；不写点赞、关注、收藏、私信等引导。\n"
+        )
+    system_prompt = _DIRECTOR_SYSTEM_PROMPT
+    if packaging_id == "logistics_route":
+        system_prompt = system_prompt.replace(
+            "口播文案口语化、像真人说话：4~6 句，第一句是钩子，最后一句引导互动。",
+            "口播文案口语化、像真人说话；按自然停顿拆成短句，结尾自然收束。",
+        )
     return (
-        f"{_DIRECTOR_SYSTEM_PROMPT}\n"
+        f"{system_prompt}\n"
+        f"{logistics_rules}"
         f"## 输入\n"
         f"- 主题：{subject}\n"
         f"- 这家店：{merchant_text or '通用'}\n"
@@ -405,6 +425,7 @@ def generate_director_plan(
         subject=subject,
         merchant_text=merchant_text,
         tone=tone,
+        packaging_id=packaging_id,
         packaging_desc=packaging_desc,
         has_local_materials=has_local_materials,
         title_styles=title_styles,
@@ -433,5 +454,20 @@ def generate_director_plan(
             logger.warning(f"director plan has no sentences (attempt {attempt + 1})")
             continue
         plan.packaging_id = str(packaging_id or "").strip()
+        if plan.packaging_id == "logistics_route":
+            if any(
+                len(sentence.text) > 16
+                or re.search(r"点赞|关注|收藏|私信|加微信|限时", sentence.text)
+                for sentence in plan.sentences
+            ):
+                logger.warning(
+                    f"logistics director script needs short compliant sentences "
+                    f"(attempt {attempt + 1})"
+                )
+                continue
+            # 双排标题是模板的固定视觉结构，不允许导演方案再叠加文字卡。
+            plan.title_segments = []
+            plan.sticker_segments = []
+            plan.keyword_effects = []
         return plan
     return None

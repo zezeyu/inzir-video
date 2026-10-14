@@ -493,11 +493,20 @@ def generate_script(task_id, params):
         )
         if script_meta:
             _TASK_SCRIPT_META[task_id] = script_meta
+        script_prompt = params.video_script_prompt
+        if str(getattr(params, "packaging_template", "") or "") == "logistics_route":
+            script_prompt = (
+                f"{script_prompt}\n"
+                "物流实拍模板：上方已有两排固定标题，口播每小句只讲一个意思，"
+                "建议每句6到10个汉字、最长16个，用逗号或句号按停顿断开；"
+                "底部字幕通常一排、最多两排。只写商家档案有据可查的"
+                "店名、路线、报价和电话；没有就省略。不要写点赞、关注、收藏、私信等引导。"
+            ).strip()
         video_script = llm.generate_script(
             video_subject=_script_subject_anchor(params),
             language=params.video_language,
             paragraph_number=params.paragraph_number,
-            video_script_prompt=params.video_script_prompt,
+            video_script_prompt=script_prompt,
             custom_system_prompt=params.custom_system_prompt,
             viral_reference=getattr(params, "viral_reference", ""),
             hook_style=hook_style,
@@ -1946,12 +1955,15 @@ def _apply_director_plan_editing(params) -> None:
         params.video_transition_mode = plan.transition
     # 分段标题卡 & 贴纸分段：导演意图赢过模板默认（时序信息，模板不提供）
     if plan.title_segments:
-        params.title_segments = plan.title_segments
+        if str(getattr(params, "packaging_template", "") or "") != "logistics_route":
+            params.title_segments = plan.title_segments
     if plan.sticker_segments:
-        params.sticker_segments = plan.sticker_segments
+        if str(getattr(params, "packaging_template", "") or "") != "logistics_route":
+            params.sticker_segments = plan.sticker_segments
     # 关键词特效：AI从文案提取，优先级高于模板默认值
     if getattr(plan, "keyword_effects", None):
-        params.keyword_effects = plan.keyword_effects
+        if str(getattr(params, "packaging_template", "") or "") != "logistics_route":
+            params.keyword_effects = plan.keyword_effects
     if plan.voice_template_id and not user_picked:
         try:
             from app.services import output_templates

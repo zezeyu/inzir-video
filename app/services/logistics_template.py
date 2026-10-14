@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
@@ -75,6 +76,43 @@ def title_image(lines: list[str], size: tuple[int, int]) -> Image.Image:
 
 def title_clip(lines: list[str], size: tuple[int, int], duration: float) -> ImageClip:
     return ImageClip(np.array(title_image(lines, size)), transparent=True).with_duration(duration)
+
+
+def split_caption_cues(cues: list[tuple[list[float], str]]) -> list[tuple[list[float], str]]:
+    """把长口播字幕按短语顺序展示，保留原文和原始时间区间。"""
+    result = []
+    for timing, raw_text in cues:
+        text = str(raw_text or "").replace("\r", "").replace("\n", " ")
+        if not text.strip():
+            continue
+        phrases = []
+        cursor = 0
+        for match in re.finditer(r"[，。！？；、,.!?;]", text):
+            phrases.append(text[cursor:match.end()])
+            cursor = match.end()
+        if cursor < len(text):
+            phrases.append(text[cursor:])
+        pieces = []
+        for phrase in phrases:
+            count = max(1, math.ceil(len(phrase) / 10))
+            base, extra = divmod(len(phrase), count)
+            offset = 0
+            for index in range(count):
+                length = base + (1 if index < extra else 0)
+                pieces.append(phrase[offset:offset + length])
+                offset += length
+        if not pieces:
+            continue
+        start, end = float(timing[0]), float(timing[1])
+        span = max(0.0, end - start)
+        total = sum(len(piece) for piece in pieces)
+        elapsed = 0
+        for index, piece in enumerate(pieces):
+            cue_start = start + span * elapsed / total
+            elapsed += len(piece)
+            cue_end = end if index == len(pieces) - 1 else start + span * elapsed / total
+            result.append(([cue_start, cue_end], piece))
+    return result
 
 
 def unverified_business_claims(script: str, profile_id: str | None) -> list[str]:

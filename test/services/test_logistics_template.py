@@ -2,6 +2,7 @@
 
 from app.models.schema import VideoParams
 from app.services.logistics_template import (
+    split_caption_cues,
     title_image,
     unverified_business_claims,
     uses_ai_footage,
@@ -39,3 +40,57 @@ def test_unverified_price_and_phone_do_not_reach_video():
         "2000元", "13800138000"
     ]
     assert unverified_business_claims("实拍车辆运输服务", None) == []
+
+
+def test_long_subtitle_is_split_into_short_timed_cues():
+    from app.services.video import wrap_text
+
+    content = "从华北到华南的长途干线每天发车全程都有专人跟进车辆到达之后第一时间电话通知提车"
+    cues = split_caption_cues([([1.0, 7.0], content)])
+    assert len(cues) >= 4
+    assert "".join(text for _, text in cues) == content
+    assert all(len(text) <= 10 for _, text in cues)
+    assert cues[0][0][0] == 1.0
+    assert cues[-1][0][1] == 7.0
+    assert all(left[0][1] == right[0][0] for left, right in zip(cues, cues[1:]))
+    assert all(
+        wrap_text(text, 1080 * 0.8, "resource/fonts/SourceHanSansCN-Bold.otf", 82)[0].count("\n") <= 1
+        for _, text in cues
+    )
+    bilingual = "ABC Logistics，车辆正在装载"
+    assert "".join(text for _, text in split_caption_cues([([0.0, 2.0], bilingual)])) == bilingual
+
+
+def test_logistics_director_keeps_two_row_title_clear():
+    from app.services import director
+
+    prompts = []
+    def fake_llm(prompt):
+        prompts.append(prompt)
+        return ('{"sentences":[{"id":"s1","text":"车辆正在装载"}],'
+                '"title_segments":[{"start_sec":1,"lines":["额外标题"]}],'
+                '"sticker_segments":[{"start_sec":1,"end_sec":3}],'
+                '"keyword_effects":[{"keyword":"装载","style":"effect_yellow_quote"}]}')
+
+    plan = director.generate_director_plan(
+        "车辆运输服务", packaging_id="logistics_route", llm_fn=fake_llm,
+        max_attempts=1,
+    )
+    assert plan is not None
+    assert (plan.title_segments, plan.sticker_segments, plan.keyword_effects) == ([], [], [])
+    assert "上方已有持续显示的两排红蓝标题" in prompts[0]
+
+
+def test_logistics_director_retries_long_sentence():
+    from app.services import director
+
+    responses = iter([
+        '{"sentences":[{"text":"这是一段完全没有断句而且超过十六个汉字的口播文案"}]}',
+        '{"sentences":[{"text":"车辆正在装载"}]}',
+    ])
+    plan = director.generate_director_plan(
+        "车辆运输服务", packaging_id="logistics_route",
+        llm_fn=lambda _prompt: next(responses), max_attempts=2,
+    )
+    assert plan is not None
+    assert [sentence.text for sentence in plan.sentences] == ["车辆正在装载"]

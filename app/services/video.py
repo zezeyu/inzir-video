@@ -2401,6 +2401,8 @@ def generate_video(
         str(getattr(params, "packaging_template", "") or "").strip().lower()
         == "logistics_route"
     )
+    from app.services import logistics_template
+
     subtitle_choice = str(getattr(params, "subtitle_template", "") or "").strip().lower()
     if logistics_route and subtitle_choice in ("", "auto"):
         # 直调合成入口也应兑现模板字幕规格；显式选择其他样式时尊重用户选择。
@@ -2670,8 +2672,8 @@ def generate_video(
             max_y = video_height - _clip.h - margin
             min_y = margin
             if logistics_route:
-                # 底边不超过画面高度的 84%，避开平台底部操作区。
-                max_y = min(max_y, video_height * 0.84 - _clip.h)
+                # 比前版略低，但底边仍不超过 86%，避开平台操作区。
+                max_y = min(max_y, video_height * 0.86 - _clip.h)
             custom_y = (video_height - _clip.h) * (params.custom_position / 100)
             custom_y = max(
                 min_y, min(custom_y, max_y)
@@ -2723,7 +2725,11 @@ def generate_video(
                 )
             )
             text_clips = []
-            for item in sub.subtitles:
+            subtitle_items = (
+                logistics_template.split_caption_cues(sub.subtitles)
+                if logistics_route else sub.subtitles
+            )
+            for item in subtitle_items:
                 clip = create_text_clip(subtitle_item=item)
                 text_clips.append(clip)
             video_clip = CompositeVideoClip([video_clip, *text_clips])
@@ -2859,8 +2865,6 @@ def generate_video(
                     f"sticker overlay applied (style={params.sticker_style}, "
                     f"size={video_width}x{video_height})"
                 )
-
-        from app.services import logistics_template
 
         ai_generated = logistics_template.uses_ai_footage(params)
         if ai_generated:

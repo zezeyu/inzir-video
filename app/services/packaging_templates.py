@@ -6,7 +6,7 @@
 
 设计要点：
 
-* 模板优先复用既有字幕、转场与配乐链路；有图纸约束的物流双层标题和片尾卡
+* 模板优先复用既有字幕、转场与配乐链路；有图纸约束的物流双层标题
   使用专用绘制层，仍由统一合成入口叠加。
 * 落参遵守「用户显式选择优先」：用户动过的要素（配音、转场、单镜时长、倍速、
   配乐、封面标题）不再被模板覆盖，见 :func:`apply_packaging_template`。
@@ -427,7 +427,7 @@ def apply_packaging_template(
 
     if key == "logistics_route":
         # 模板标题只使用不含路线、价格和商家名称的通用文字。商家事实不可
-        # 从主题或用户自由输入中猜测；品牌名仅由片尾卡读取已绑定档案。
+        # 从主题或用户自由输入中猜测；品牌信息仅可读取已绑定档案。
         params.title_style = template.title_style
         params.title_lines = ["汽车托运服务介绍", "车辆运输服务展示"]
     elif not title_locked:
