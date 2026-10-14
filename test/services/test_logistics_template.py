@@ -2,7 +2,6 @@
 
 from app.models.schema import VideoParams
 from app.services.logistics_template import (
-    end_card_image,
     title_image,
     unverified_business_claims,
     uses_ai_footage,
@@ -23,12 +22,10 @@ def test_logistics_template_uses_profile_safe_headline():
     )
 
 
-def test_logistics_title_and_card_are_full_frame():
+def test_logistics_title_is_full_frame():
     title = title_image(["汽车托运", "运输服务"], (540, 960))
-    card = end_card_image("", (540, 960), ai_generated=True)
-    assert title.size == card.size == (540, 960)
+    assert title.size == (540, 960)
     assert title.getpixel((0, 0))[3] == 0
-    assert card.getpixel((0, 0)) == (0, 0, 0)
 
 
 def test_ai_footage_detection():

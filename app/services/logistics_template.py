@@ -1,4 +1,4 @@
-"""物流长镜头模板的双层标题和品牌收尾卡。坐标来自物流行业设计图纸。"""
+"""物流长镜头模板的双层标题与画面标记。坐标来自物流行业设计图纸。"""
 
 from __future__ import annotations
 
@@ -75,50 +75,6 @@ def title_image(lines: list[str], size: tuple[int, int]) -> Image.Image:
 
 def title_clip(lines: list[str], size: tuple[int, int], duration: float) -> ImageClip:
     return ImageClip(np.array(title_image(lines, size)), transparent=True).with_duration(duration)
-
-
-def end_card_image(name: str, size: tuple[int, int], *, ai_generated: bool) -> Image.Image:
-    """无档案时仅显示通用行业词，绝不构造商家名称或联系方式。"""
-    w, h = size
-    img = Image.new("RGB", size, "#000000")
-    draw = ImageDraw.Draw(img)
-    cx, cy, radius = w//2, int(.385*h), int(.25*w)
-    draw.ellipse((cx-radius,cy-radius,cx+radius,cy+radius),
-                 fill="#0763AF", outline="#FFFFFF", width=max(4,int(.013*w)))
-    safe_name = (name or "物流服务").strip()
-    lines = [safe_name[i:i+12] for i in range(0, len(safe_name), 12)] or ["物流服务"]
-    target_size = min(int(.06*h), int(.24*h/max(len(lines), 1)))
-    line_height = int(target_size*1.1)
-    top = cy - line_height*len(lines)//2
-    for index, line in enumerate(lines):
-        font = _fit(draw, line, int(.43*w), target_size)
-        _centered_text(draw, line, cx, top + index*line_height, font)
-    draw.rounded_rectangle((int(.44*w),int(.492*h),int(.56*w),int(.555*h)),
-                           radius=int(.03*w), fill="#FF1655")
-    _centered_text(draw, "✓", cx, int(.496*h), _font(int(.043*h)))
-    caption = "服务展示"
-    _centered_text(draw, caption, cx, int(.57*h), _font(int(.052*h)))
-    if ai_generated:
-        _centered_text(draw, "AI 生成", cx, int(.88*h), _font(int(.032*h)))
-    return img
-
-
-def end_card_clip(name: str, size: tuple[int, int], duration: float,
-                  *, ai_generated: bool) -> ImageClip:
-    return ImageClip(np.array(end_card_image(name, size, ai_generated=ai_generated)),
-                     transparent=False).with_duration(duration)
-
-
-def merchant_name(profile_id: str | None) -> str:
-    if not profile_id:
-        return ""
-    from app.services.local_library import LocalLibrary
-
-    try:
-        profile = LocalLibrary().get_merchant_profile(profile_id)
-    except Exception:
-        return ""
-    return profile.name if profile else ""
 
 
 def unverified_business_claims(script: str, profile_id: str | None) -> list[str]:
