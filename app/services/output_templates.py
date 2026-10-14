@@ -40,7 +40,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_animation": "none",
             "subtitle_emphasis_grading": False,
             "text_fore_color": "#FFFFFF",
-            "font_size": 88,
+            "font_size": 86,
             "stroke_color": "#000000",
             "stroke_width": 6,
             "text_background_color": False,

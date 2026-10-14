@@ -2397,6 +2397,20 @@ def generate_video(
     BGM 但加载、特效或混合失败时返回 False。即使 BGM 失败仍会继续输出只有
     旁白的视频，让任务编排层决定是否向用户展示降级警告。
     """
+    logistics_route = (
+        str(getattr(params, "packaging_template", "") or "").strip().lower()
+        == "logistics_route"
+    )
+    subtitle_choice = str(getattr(params, "subtitle_template", "") or "").strip().lower()
+    if logistics_route and subtitle_choice in ("", "auto"):
+        # 直调合成入口也应兑现模板字幕规格；显式选择其他样式时尊重用户选择。
+        from app.services.output_templates import get_subtitle_template
+
+        subtitle = get_subtitle_template("logistics_route_caption")
+        for field_name, value in subtitle.params.items():
+            setattr(params, field_name, value)
+        params.subtitle_template = subtitle.id
+
     aspect = VideoAspect(params.video_aspect)
     video_width, video_height = aspect.to_resolution()
 
@@ -2462,7 +2476,8 @@ def generate_video(
 
     def _create_text_clip_impl(subtitle_item):
         phrase = subtitle_item[1]
-        max_width = video_width * 0.9
+        # 物流字幕横向各留 10% 安全边界。
+        max_width = video_width * (0.8 if logistics_route else 0.9)
         bg_color = resolve_subtitle_background_color()
         rounded_bg_enabled = bool(
             getattr(params, "rounded_subtitle_background", False) and bg_color
@@ -2611,6 +2626,9 @@ def generate_video(
                 size=size,
                 text_align="center",
             )
+        if logistics_route and _clip.h > video_height * 0.34:
+            # 长句也只能占中下部的安全高度，避免字幕压住顶部标题。
+            _clip = _clip.resized(video_height * 0.34 / _clip.h)
         # 2026-10-11：应用字幕延迟微调，确保与音频对应
         delay = float(getattr(params, "subtitle_delay_sec", 0.0) or 0.0)
         start_sec = subtitle_item[0][0] + delay
@@ -2629,7 +2647,8 @@ def generate_video(
             _clip = _apply_subtitle_fade_animation(_clip, duration)
 
         if params.subtitle_position == "bottom":
-            _clip = _clip.with_position(("center", video_height * 0.95 - _clip.h))
+            bottom_fraction = 0.84 if logistics_route else 0.95
+            _clip = _clip.with_position(("center", video_height * bottom_fraction - _clip.h))
         elif params.subtitle_position in (
             "safe_bottom",
             "safe-area-bottom",
@@ -2637,7 +2656,8 @@ def generate_video(
         ):
             # 底部安全区：字幕底边距画面底边 10%（规格 8-12% 的中值），
             # 不贴底边，也给平台 UI / 进度条留空间。
-            _clip = _clip.with_position(("center", video_height * 0.90 - _clip.h))
+            bottom_fraction = 0.84 if logistics_route else 0.90
+            _clip = _clip.with_position(("center", video_height * bottom_fraction - _clip.h))
         elif params.subtitle_position == "top":
             _clip = _clip.with_position(("center", video_height * 0.05))
         elif params.subtitle_position in ("two_thirds_bottom", "two_thirds", "2/3_bottom"):
@@ -2649,6 +2669,9 @@ def generate_video(
             margin = 10  # Additional margin, in pixels
             max_y = video_height - _clip.h - margin
             min_y = margin
+            if logistics_route:
+                # 底边不超过画面高度的 84%，避开平台底部操作区。
+                max_y = min(max_y, video_height * 0.84 - _clip.h)
             custom_y = (video_height - _clip.h) * (params.custom_position / 100)
             custom_y = max(
                 min_y, min(custom_y, max_y)
