@@ -219,6 +219,7 @@ _LONG_FORM_KEYWORDS = ("知识", "讲解", "课程", "访谈", "纪录片")
 # 命中已砍风格时就近映射到幸存模板，绝不返回已下线 ID。
 _CATEGORY_TO_TEMPLATE: dict[str, str] = {
     "quote": "price_crash",
+    "price_crash": "price_crash",
     "marketing": "home_vlog",
     "knowledge": "knowledge",
     "tech": "knowledge",
@@ -409,11 +410,7 @@ def apply_packaging_template(
     params.sticker_style = template.sticker_style
 
     # 报价类：把文案里的数字（价格）圈进关键词，字幕自动高亮报价。
-<<<<<<< Updated upstream
-    # 2026-10-13：quote 模板下线后该行为随迁到幸存的「价格冲击」。
-=======
     # 2026-10-13：原 quote 模板已下线，由幸存的价格直降模板 price_crash 承接。
->>>>>>> Stashed changes
     if key == "price_crash":
         numbers = re.findall(r"\d{3,5}", str(getattr(params, "video_script", "") or ""))
         terms = getattr(params, "video_terms", None) or []
