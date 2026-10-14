@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Upload, Trash2, User } from "lucide-react";
 import { Card, CardBody } from "../components/ui/card";
 import { Button } from "../components/ui/button";
-import { get, del } from "../lib/api";
+import { get, post, del } from "../lib/api";
 import { PageHeader } from "../components/PageHeader";
 
 interface Avatar {
@@ -25,6 +25,11 @@ export default function DigitalHuman() {
     queryFn: async () => {
       const res: any = await get("/api/digital-human/avatars");
       return res.data as Avatar[];
+    },
+    // S7a：有克隆中任务时每3秒轮询
+    refetchInterval: (query) => {
+      const data = query.state.data as Avatar[] | undefined;
+      return data?.some((a) => a.status === "cloning" || a.status === "pending") ? 3000 : false;
     },
   });
 
@@ -59,6 +64,11 @@ export default function DigitalHuman() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => del(`/api/digital-human/avatars/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["dh-avatars"] }),
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: string) => post(`/api/digital-human/avatars/${id}/cancel`, {}),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["dh-avatars"] }),
   });
 
@@ -148,14 +158,25 @@ export default function DigitalHuman() {
                     {a.status === "failed" && <span className="text-red-600">失败</span>}
                   </div>
                   {a.error && <p className="text-xs text-red-500 mb-2">{a.error}</p>}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => deleteMutation.mutate(a.id)}
-                    className="flex items-center gap-1"
-                  >
-                    <Trash2 size={12} /> 删除
-                  </Button>
+                  <div className="flex gap-2">
+                    {(a.status === "cloning" || a.status === "pending") && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => cancelMutation.mutate(a.id)}
+                      >
+                        取消
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => deleteMutation.mutate(a.id)}
+                      className="flex items-center gap-1"
+                    >
+                      <Trash2 size={12} /> 删除
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

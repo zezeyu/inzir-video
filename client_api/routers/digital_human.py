@@ -54,6 +54,22 @@ def _get_duix_config() -> dict:
         return {}
 
 
+def _get_video_duration(video_path: Path) -> Optional[float]:
+    """用 ffprobe 取视频时长（秒），取不到返回 None。"""
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(video_path)],
+            capture_output=True, text=True, timeout=10,
+        )
+        if result.returncode == 0:
+            return float(result.stdout.strip())
+    except Exception:
+        pass
+    return None
+
+
 @router.get("/avatars")
 def list_avatars():
     """形象列表。"""
@@ -89,6 +105,16 @@ async def upload_avatar(
     if size_mb > 50:
         save_path.unlink()
         raise HTTPException(400, f"视频太大（{size_mb:.1f}MB），请控制在50MB内")
+
+    # 时长硬校验：5~30秒，過短過长拒收并说人话
+    duration = _get_video_duration(save_path)
+    if duration is not None:
+        if duration < 5:
+            save_path.unlink()
+            raise HTTPException(400, f"视频太短（{duration:.1f}秒），请上传5~30秒的真人出镜视频")
+        if duration > 30:
+            save_path.unlink()
+            raise HTTPException(400, f"视频太长（{duration:.1f}秒），请上传5~30秒的真人出镜视频，太长克隆慢且贵")
 
     # 调 Duix 云API（凭证未配置→明确提示，不编造成功）
     cfg = _get_duix_config()
@@ -138,6 +164,29 @@ def delete_avatar(avatar_id: str):
                 pass
     _save_avatars(kept)
     return {"code": 0, "message": "已删除", "data": {}}
+
+
+@router.post("/avatars/{avatar_id}/cancel")
+def cancel_cloning(avatar_id: str):
+    """取消克隆中任务（S7a：仅状态流转；真实API轮询并入S7b）。
+
+    说明：Duix 云API 未配置前，克隆不会进入真正的"cloning"轮询。
+    本接口预留，S7b 接入真实 API 后实现轮询+超时+取消。
+    """
+    avatars = _load_avatars()
+    found = False
+    for a in avatars:
+        if a["id"] == avatar_id:
+            found = True
+            if a["status"] not in ("pending", "cloning"):
+                raise HTTPException(400, f"当前状态 {a['status']} 不可取消")
+            a["status"] = "failed"
+            a["error"] = "用户取消"
+            break
+    if not found:
+        raise HTTPException(404, "形象不存在")
+    _save_avatars(avatars)
+    return {"code": 0, "message": "已取消", "data": {}}
 
 
 @router.get("/status")
