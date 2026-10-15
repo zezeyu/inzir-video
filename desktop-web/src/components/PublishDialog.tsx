@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { Loader2, Send } from "lucide-react";
 import { Button } from "./ui/button";
 import { get, post } from "../lib/api";
@@ -17,6 +18,7 @@ interface Props {
 }
 
 export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
+  const nav = useNavigate();
   const [selected, setSelected] = useState<string[]>([]);
   const [scheduleTime, setScheduleTime] = useState("");
   // S6b：逐平台状态 idle | publishing | success | failed
@@ -106,7 +108,11 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
 
         {!accounts?.length ? (
           <p className="text-sm text-gray-500">
-            还没连接发布账号，去 <a href="/settings" className="text-blue-600">设置页</a> 连接。
+            还没连接发布账号，去{" "}
+            <button onClick={() => { onClose(); nav("/settings"); }} className="text-blue-600 underline">
+              设置页
+            </button>{" "}
+            连接。
           </p>
         ) : (
           <>
