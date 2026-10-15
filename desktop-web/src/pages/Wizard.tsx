@@ -27,6 +27,7 @@ import { useI18n } from "../lib/i18n";
 import { useWizard } from "../lib/wizard";
 import { voiceAvatar, voiceNickname } from "../lib/voiceMeta";
 import { cn } from "../lib/utils";
+import { CloneStudio } from "./Voice";
 
 interface VideoSource {
   id: string;
@@ -532,7 +533,8 @@ function BgmPicker() {
 /* ---------------- 克隆声音卡片（向导第③步） ---------------- */
 function CloneVoiceCard() {
   const wiz = useWizard();
-  const nav = useNavigate();
+  const qc = useQueryClient();
+  const [studioOpen, setStudioOpen] = useState(false);
   const q = useQuery({
     queryKey: ["cloned-voices"],
     queryFn: () => get<{ items: Array<{ id: string; name: string }> }>("/api/voices/cloned"),
@@ -541,21 +543,47 @@ function CloneVoiceCard() {
   const selectedId = wiz.voiceName.startsWith("clone:") ? wiz.voiceName.slice(6) : "";
   const selected = items.find((c) => c.id === selectedId);
 
+  // 克隆完成：关弹窗、刷新列表、自动选中新声音
+  const handleCloned = (voiceId: string) => {
+    setStudioOpen(false);
+    qc.invalidateQueries({ queryKey: ["cloned-voices"] });
+    wiz.set({ voiceName: `clone:${voiceId}` });
+  };
+
   // 没选克隆声音时，只给一个"我的声音"入口卡
   if (!selectedId) {
     return (
-      <button
-        onClick={() => nav("/voice")}
-        className="w-full mb-3 rounded-2xl border-[1.5px] border-dashed border-line p-4 flex items-center gap-3 text-left transition-all bg-white hover:border-primary/50"
-      >
-        <div className="w-10 h-10 rounded-full bg-primary-tint flex items-center justify-center shrink-0">
-          <Mic size={18} className="text-primary" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="font-bold text-sm">我的声音</div>
-          <div className="text-ink-mute text-xs truncate">录 10~30 秒，克隆你自己的声音配音</div>
-        </div>
-      </button>
+      <>
+        <button
+          onClick={() => setStudioOpen(true)}
+          className="w-full mb-3 rounded-2xl border-[1.5px] border-dashed border-line p-4 flex items-center gap-3 text-left transition-all bg-white hover:border-primary/50"
+        >
+          <div className="w-10 h-10 rounded-full bg-primary-tint flex items-center justify-center shrink-0">
+            <Mic size={18} className="text-primary" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="font-bold text-sm">我的声音</div>
+            <div className="text-ink-mute text-xs truncate">录 10~30 秒，克隆你自己的声音配音</div>
+          </div>
+        </button>
+        {studioOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-black/50" onClick={() => setStudioOpen(false)} />
+            <div className="relative bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-bold text-lg">我的声音</h3>
+                <button
+                  onClick={() => setStudioOpen(false)}
+                  className="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center text-xl"
+                >
+                  ×
+                </button>
+              </div>
+              <CloneStudio onCloned={handleCloned} />
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 

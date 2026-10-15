@@ -103,7 +103,7 @@ function usePreviewPlayer() {
 }
 
 /* ---------------- 我的声音（克隆） ---------------- */
-function CloneStudio() {
+export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: string) => void }) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [defaultVoice, setDefaultVoice] = useState(
@@ -212,9 +212,19 @@ function CloneStudio() {
       setCloneStage("克隆完成，已加入「我的声音」");
       setUpFile(null);
       setRecBlob(null);
+      const clonedName = name.trim() || "我的声音";
       setName("");
       if (fileRef.current) fileRef.current.value = "";
       qc.invalidateQueries({ queryKey: ["cloned-voices"] });
+      // 弹窗模式：通知父组件克隆完成，由父组件决定后续（关弹窗/选中）
+      if (onCloned) {
+        // 取最新列表找到刚克隆的（按名称匹配）
+        try {
+          const list = await get<{ items: Array<{ id: string; name: string }> }>("/api/voices/cloned");
+          const found = list.items.find((v) => v.name === clonedName);
+          if (found) onCloned(found.id, found.name);
+        } catch { /* 忽略，父组件会刷新列表 */ }
+      }
     } catch (e) {
       setSaveError(e instanceof ApiError ? e.message : "克隆失败，请检查网络后重试");
       setCloneStage(null);
@@ -429,12 +439,14 @@ function CloneStudio() {
           </div>
         </CardBody>
       </Card>
-      <div className="hint mt-2">
-        设为默认后，做视频第③步会自动用这个声音。也可以点"用这个声音"直接去做视频。
-        <button className="text-primary font-bold ml-1" onClick={() => nav("/create")}>
-          去做视频
-        </button>
-      </div>
+      {!onCloned && (
+        <div className="hint mt-2">
+          设为默认后，做视频第③步会自动用这个声音。也可以点"用这个声音"直接去做视频。
+          <button className="text-primary font-bold ml-1" onClick={() => nav("/create")}>
+            去做视频
+          </button>
+        </div>
+      )}
     </div>
   );
 }
