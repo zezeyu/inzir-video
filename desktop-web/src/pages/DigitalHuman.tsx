@@ -22,10 +22,7 @@ export default function DigitalHuman() {
 
   const { data: avatars, isLoading } = useQuery({
     queryKey: ["dh-avatars"],
-    queryFn: async () => {
-      const res: any = await get("/api/digital-human/avatars");
-      return res.data as Avatar[];
-    },
+    queryFn: () => get<Avatar[]>("/api/digital-human/avatars"),
     // S7a：有克隆中任务时每3秒轮询
     refetchInterval: (query) => {
       const data = query.state.data as Avatar[] | undefined;
@@ -35,10 +32,7 @@ export default function DigitalHuman() {
 
   const { data: dhStatus } = useQuery({
     queryKey: ["dh-status"],
-    queryFn: async () => {
-      const res: any = await get("/api/digital-human/status");
-      return res.data;
-    },
+    queryFn: () => get<{ api_configured: boolean; provider: string }>("/api/digital-human/status"),
   });
 
   const uploadMutation = useMutation({

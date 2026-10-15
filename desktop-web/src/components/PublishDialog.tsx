@@ -31,17 +31,14 @@ export function PublishDialog({ videoPath, videoTitle, onClose }: Props) {
   const { data: accounts } = useQuery({
     queryKey: ["publish-accounts"],
     queryFn: async () => {
-      const res: any = await get("/api/publish/accounts");
-      return (res.data as PublishAccount[]).filter((a) => a.connected);
+      const all = await get<PublishAccount[]>("/api/publish/accounts");
+      return all.filter((a) => a.connected);
     },
   });
 
   const { data: scheduledData, refetch: refetchScheduled } = useQuery({
     queryKey: ["publish-scheduled"],
-    queryFn: async () => {
-      const res: any = await get("/api/publish/scheduled");
-      return res.data as any[];
-    },
+    queryFn: () => get<any[]>("/api/publish/scheduled"),
   });
 
   const publishOne = async (platform: string) => {

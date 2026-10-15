@@ -19,10 +19,7 @@ export function LicenseCard() {
 
   const { data, isLoading } = useQuery({
     queryKey: ["license-status"],
-    queryFn: async () => {
-      const res: any = await get("/api/license/status");
-      return res.data as LicenseStatus;
-    },
+    queryFn: () => get<LicenseStatus>("/api/license/status"),
   });
 
   const redeemMutation = useMutation({

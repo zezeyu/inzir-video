@@ -20,10 +20,7 @@ export function PublishAccounts() {
 
   const { data, isLoading } = useQuery({
     queryKey: ["publish-accounts"],
-    queryFn: async () => {
-      const res: any = await get("/api/publish/accounts");
-      return res.data as PublishAccount[];
-    },
+    queryFn: () => get<PublishAccount[]>("/api/publish/accounts"),
   });
 
   const connectMutation = useMutation({
