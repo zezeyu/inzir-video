@@ -426,10 +426,17 @@ def apply_packaging_template(
         params.bgm_volume = template.bgm_volume
 
     if key == "logistics_route":
-        # 模板标题只使用不含路线、价格和商家名称的通用文字。商家事实不可
-        # 从主题或用户自由输入中猜测；品牌信息仅可读取已绑定档案。
+        # 物流标题：从视频主题/文案生成内容相关的标题（不含路线、价格、商家名）。
+        # 硬编码通用标题会导致"标题与内容脱节"（如内容讲过路费标题却是服务介绍）。
+        # 商家事实（价格/路线/店名/电话）不可猜测，仅用主题关键词。
         params.title_style = template.title_style
-        params.title_lines = ["汽车托运服务介绍", "车辆运输服务展示"]
+        subject = str(getattr(params, "video_subject", "") or "").strip()
+        script = str(getattr(params, "video_script", "") or "").strip()
+        title_source = subject or script[:50]
+        if title_source:
+            params.title_lines = _heuristic_title_lines(title_source)
+        if not params.title_lines:
+            params.title_lines = ["汽车托运服务介绍", "车辆运输服务展示"]
     elif not title_locked:
         params.title_style = template.title_style
         if template.title_style and not list(getattr(params, "title_lines", None) or []):

@@ -156,7 +156,7 @@ class VideoParams(BaseModel):
 
     voice_name: Optional[str] = ""
     voice_volume: Optional[float] = 1.0
-    voice_rate: Optional[float] = 1.0
+    voice_rate: Optional[float] = 1.25
     bgm_type: Optional[str] = "random"
     bgm_file: Optional[str] = ""
     # BGM 是衬底音乐，默认音量保持克制，避免抢人声与画面。

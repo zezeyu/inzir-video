@@ -247,13 +247,17 @@ export function Trending() {
                     }}
                     disabled={rewriting}
                     className={cn(
-                      "text-[12px] px-3 py-1.5 rounded-full border transition-colors",
+                      "text-[12px] px-3 py-1.5 rounded-full border transition-colors flex items-center gap-1",
                       selected.has(p.id) && draft
                         ? "border-primary bg-primary-tint text-primary font-bold"
                         : "border-line text-ink-soft hover:border-primary/50",
+                      rewriting && "opacity-60",
                     )}
                     title={p.title}
                   >
+                    {rewriting && selected.has(p.id) ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : null}
                     {p.title.slice(0, 10)}{p.title.length > 10 ? "…" : ""}
                   </button>
                 ))}
