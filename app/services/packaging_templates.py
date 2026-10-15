@@ -426,17 +426,25 @@ def apply_packaging_template(
         params.bgm_volume = template.bgm_volume
 
     if key == "logistics_route":
-        # 物流标题：从视频主题/文案生成内容相关的标题（不含路线、价格、商家名）。
-        # 硬编码通用标题会导致"标题与内容脱节"（如内容讲过路费标题却是服务介绍）。
-        # 商家事实（价格/路线/店名/电话）不可猜测，仅用主题关键词。
+        # 物流双标题：优先用导演方案的 title_text（内容相关、12-20字钩子），
+        # 按语义切成两行。导演没给才用主题启发式，兜底通用标题。
+        # 禁止硬编码"汽车托运服务介绍"这种与内容脱节的傻标题。
         params.title_style = template.title_style
-        subject = str(getattr(params, "video_subject", "") or "").strip()
-        script = str(getattr(params, "video_script", "") or "").strip()
-        title_source = subject or script[:50]
-        if title_source:
-            params.title_lines = _heuristic_title_lines(title_source)
+        title_text = ""
+        plan_data = getattr(params, "director_plan", None) or {}
+        if isinstance(plan_data, dict):
+            title_text = str(plan_data.get("title_text") or "").strip()
+        if title_text:
+            # 导演标题切两行：优先按语义断句，每行≤8字
+            params.title_lines = _heuristic_title_lines(title_text)
+        else:
+            subject = str(getattr(params, "video_subject", "") or "").strip()
+            script = str(getattr(params, "video_script", "") or "").strip()
+            title_source = subject or script[:50]
+            if title_source:
+                params.title_lines = _heuristic_title_lines(title_source)
         if not params.title_lines:
-            params.title_lines = ["汽车托运服务介绍", "车辆运输服务展示"]
+            params.title_lines = ["汽车托运", "三种方式讲解"]
     elif not title_locked:
         params.title_style = template.title_style
         if template.title_style and not list(getattr(params, "title_lines", None) or []):
