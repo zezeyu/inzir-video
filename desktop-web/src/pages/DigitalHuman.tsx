@@ -315,7 +315,8 @@ function VendorConfigForm({ vendorId, onSaved }: { vendorId: string; onSaved: ()
     return (
       <div className="space-y-2">
         <p className="text-xs text-gray-600">
-          腾讯云控制台 → 访问管理 → API 密钥管理，开通后填入。Key 仅存本机 600 权限文件。
+          腾讯云控制台搜索「智影」开通 → 访问管理 → API 密钥管理获取 SecretId/SecretKey。
+          Key 仅存本机 600 权限文件。
         </p>
         <input
           value={secretId}

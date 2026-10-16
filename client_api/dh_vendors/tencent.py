@@ -50,7 +50,8 @@ def save_config(secret_id: str, secret_key: str, region: str = "") -> None:
 class TencentVendor(DHVendor):
     vendor_id = "tencent"
     label = "腾讯智影（自助开通 · 照片可生成）"
-    api_key_url = "https://cloud.tencent.com/product/iv"
+    # 官网产品页链接待用户在控制台确认后补；当前走控制台搜索"智影"
+    api_key_url = ""
 
     def is_configured(self) -> bool:
         cfg = load_config()
