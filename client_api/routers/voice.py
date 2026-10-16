@@ -357,7 +357,16 @@ def list_cloned_voices() -> dict:
     from .. import clone_provider
 
     items = [_clone_meta_view(m) for m in clone_voices.list_clone_voices()]
-    return ok({"items": items, "clone_configured": clone_provider.is_clone_configured()})
+    # 返回当前选择的克隆服务商，前端显示对应文案（不硬编码 VoxCPM）
+    from app.config import config as _cfg
+    _provider_id = str(_cfg.app.get("clone_provider", "voxcpm") or "voxcpm")
+    _provider_label = {"voxcpm": "VoxCPM 云", "mimo": "Mimo"}.get(_provider_id, _provider_id)
+    return ok({
+        "items": items,
+        "clone_configured": clone_provider.is_clone_configured(),
+        "clone_provider": _provider_id,
+        "clone_provider_label": _provider_label,
+    })
 
 
 @router.post("/cloned", summary="克隆音色：上传 10~30 秒样本并保存")

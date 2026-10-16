@@ -111,10 +111,11 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
   );
   const q = useQuery({
     queryKey: ["cloned-voices"],
-    queryFn: () => get<{ items: CloneVoice[]; clone_configured: boolean }>("/api/voices/cloned"),
+    queryFn: () => get<{ items: CloneVoice[]; clone_configured: boolean; clone_provider?: string; clone_provider_label?: string }>("/api/voices/cloned"),
   });
   const items = q.data?.items ?? [];
   const configured = q.data?.clone_configured ?? false;
+  const providerLabel = q.data?.clone_provider_label ?? "云端";
 
   // 录音
   const [recording, setRecording] = useState(false);
@@ -197,7 +198,7 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
       return;
     }
     // 付费铁律：云端合成按量计费，先确认再扣费
-    if (!window.confirm("开始克隆将调用 VoxCPM 云端服务（按量计费，约分/毛级），确定继续吗？")) {
+    if (!window.confirm(`开始克隆将调用 ${providerLabel} 云端服务（按量计费，约分/毛级），确定继续吗？`)) {
       return;
     }
     setSaving(true);
@@ -270,7 +271,7 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
         <CardBody>
           {!configured && (
             <div className="rounded-xl bg-amber-50 text-amber-700 text-[13px] px-4 py-3 mb-4 leading-relaxed">
-              克隆走云端（VoxCPM，成本约分/毛级），不占你电脑资源。
+              克隆走云端（{providerLabel}，成本约分/毛级），不占你电脑资源。
               需要先在设置 → 声音引擎 → 声音克隆服务里填好口令。
             </div>
           )}
@@ -423,7 +424,7 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
             </div>
             <div className="flex gap-2.5">
               <div className="flex-1 rounded-2xl border-[1.5px] border-line p-3.5">
-                <div className="text-sm font-bold">VoxCPM 云</div>
+                <div className="text-sm font-bold">{providerLabel}</div>
                 <div className="text-[11px] text-green-600 mt-1">当前在用 · 分/毛级</div>
               </div>
               {["Fish Audio", "MiniMax"].map((p) => (
