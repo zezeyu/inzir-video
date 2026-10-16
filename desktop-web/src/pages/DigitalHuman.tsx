@@ -32,7 +32,20 @@ export default function DigitalHuman() {
 
   const { data: dhStatus } = useQuery({
     queryKey: ["dh-status"],
-    queryFn: () => get<{ api_configured: boolean; provider: string }>("/api/digital-human/status"),
+    queryFn: () => get<{ api_configured: boolean; provider: string; api_key_masked?: string; api_base?: string }>("/api/digital-human/status"),
+  });
+  const [showConfig, setShowConfig] = useState(false);
+  const [apiKey, setApiKey] = useState("");
+  const [apiBase, setApiBase] = useState("");
+
+  const saveConfigMutation = useMutation({
+    mutationFn: () => post("/api/digital-human/config", { api_key: apiKey, api_base: apiBase }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["dh-status"] });
+      setShowConfig(false);
+      setApiKey("");
+      setApiBase("");
+    },
   });
 
   const uploadMutation = useMutation({
@@ -91,7 +104,85 @@ export default function DigitalHuman() {
 
       {!dhStatus?.api_configured && (
         <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded text-sm text-yellow-800">
-          Duix 云API 未配置（需实名申请），当前仅保存视频，配置后可发起克隆。
+          <div className="flex items-center justify-between">
+            <span>Duix 云API 未配置（需实名申请），当前仅保存视频，配置后可发起克隆。</span>
+            <Button size="sm" variant="outline" onClick={() => setShowConfig(!showConfig)}>
+              {showConfig ? "收起" : "去配置"}
+            </Button>
+          </div>
+          {showConfig && (
+            <div className="mt-3 pt-3 border-t border-yellow-200 space-y-3">
+              <div>
+                <label className="text-xs font-medium">API Key</label>
+                <input
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="实名申请后获得的 API Key"
+                  className="w-full mt-1 p-2 border rounded text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium">API 地址（可选）</label>
+                <input
+                  value={apiBase}
+                  onChange={(e) => setApiBase(e.target.value)}
+                  placeholder="https://api.duix.com（留空用默认）"
+                  className="w-full mt-1 p-2 border rounded text-sm"
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  disabled={!apiKey.trim() || saveConfigMutation.isPending}
+                  onClick={() => saveConfigMutation.mutate()}
+                >
+                  {saveConfigMutation.isPending ? "保存中…" : "保存"}
+                </Button>
+                <span className="text-xs text-yellow-700 self-center">
+                  Key 仅存本机 600 权限文件，不上传
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {dhStatus?.api_configured && (
+        <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded text-sm text-green-800 flex items-center justify-between">
+          <span>Duix 云API 已配置（{dhStatus.api_key_masked}）</span>
+          <Button size="sm" variant="outline" onClick={() => setShowConfig(!showConfig)}>
+            {showConfig ? "收起" : "修改"}
+          </Button>
+        </div>
+      )}
+      {showConfig && dhStatus?.api_configured && (
+        <div className="mb-4 p-3 bg-white border rounded text-sm space-y-3">
+          <div>
+            <label className="text-xs font-medium">API Key（留空不改）</label>
+            <input
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="不改请留空"
+              className="w-full mt-1 p-2 border rounded text-sm"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-medium">API 地址</label>
+            <input
+              value={apiBase}
+              onChange={(e) => setApiBase(e.target.value)}
+              placeholder={dhStatus.api_base || "https://api.duix.com"}
+              className="w-full mt-1 p-2 border rounded text-sm"
+            />
+          </div>
+          <Button
+            size="sm"
+            disabled={saveConfigMutation.isPending}
+            onClick={() => saveConfigMutation.mutate()}
+          >
+            {saveConfigMutation.isPending ? "保存中…" : "保存"}
+          </Button>
         </div>
       )}
 

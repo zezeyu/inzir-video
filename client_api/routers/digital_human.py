@@ -193,11 +193,44 @@ def cancel_cloning(avatar_id: str):
 def dh_status():
     """数字人服务状态（API是否配置）。"""
     cfg = _get_duix_config()
+    api_key = cfg.get("api_key", "")
     return {
         "code": 0,
         "message": "ok",
         "data": {
-            "api_configured": bool(cfg.get("api_key")),
+            "api_configured": bool(api_key),
+            "api_key_masked": f"{api_key[:4]}****{api_key[-4:]}" if len(api_key) > 8 else ("****" if api_key else ""),
+            "api_base": cfg.get("api_base", ""),
             "provider": "duix",
         },
     }
+
+
+class DuixConfigRequest(BaseModel):
+    api_key: str = ""
+    api_base: str = ""
+
+
+@router.post("/config")
+def save_duix_config(body: DuixConfigRequest):
+    """保存 Duix 云API 配置（600权限文件，客户在设置页填写）。"""
+    cfg_file = Path(os.environ.get("INZIR_DATA_DIR") or os.path.expanduser("~/.config/inzir-video")) / "duix_api.json"
+    cfg_file.parent.mkdir(parents=True, exist_ok=True)
+    # 读现有配置，空字段不覆盖
+    existing = _get_duix_config()
+    if body.api_key.strip():
+        existing["api_key"] = body.api_key.strip()
+    if body.api_base.strip():
+        existing["api_base"] = body.api_base.strip()
+    # 清空 key = 删除配置
+    if not body.api_key.strip() and not body.api_base.strip():
+        if cfg_file.exists():
+            cfg_file.unlink()
+        return {"code": 0, "message": "已清除配置", "data": {}}
+    cfg_file.write_text(json.dumps(existing, ensure_ascii=False, indent=2))
+    # 600 权限：仅所有者可读写
+    try:
+        os.chmod(cfg_file, 0o600)
+    except Exception:
+        pass
+    return {"code": 0, "message": "已保存", "data": {"api_configured": bool(existing.get("api_key"))}}
