@@ -323,6 +323,11 @@ function VoiceEngineCard() {
   const [cloneBaseUrl, setCloneBaseUrl] = useState("");
   const [cloneProvider, setCloneProvider] = useState("");
   const [cloneDirty, setCloneDirty] = useState(false);
+  // 当前选中的克隆服务商短名（占位文案用，从引擎注册表动态取，不硬编码）
+  const cloneSelShortLabel =
+    ((ve?.clone?.providers ?? []).find((p) => p.id === (cloneProvider || ve?.clone?.provider))?.label || "")
+      .replace(/（.*$/, "")
+      .trim() || "克隆服务";
   const audioRef = useRef<HTMLAudioElement>(null);
 
   const saveM = useMutation({
@@ -507,7 +512,7 @@ function VoiceEngineCard() {
                   setCloneKey(e.target.value);
                   setCloneDirty(true);
                 }}
-                placeholder={ve.clone.has_api_key ? (ve.clone.api_key_masked || "已保存，留空不修改") : "粘贴 VoxCPM 服务口令"}
+                placeholder={ve.clone.has_api_key ? (ve.clone.api_key_masked || "已保存，留空不修改") : `粘贴 ${cloneSelShortLabel} 服务口令`}
               />
             </div>
             <div>
