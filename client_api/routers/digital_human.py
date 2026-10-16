@@ -202,6 +202,7 @@ def dh_status():
             "api_key_masked": f"{api_key[:4]}****{api_key[-4:]}" if len(api_key) > 8 else ("****" if api_key else ""),
             "api_base": cfg.get("api_base", ""),
             "provider": "duix",
+            "api_key_url": "https://duix.com/",
         },
     }
 

@@ -32,7 +32,7 @@ export default function DigitalHuman() {
 
   const { data: dhStatus } = useQuery({
     queryKey: ["dh-status"],
-    queryFn: () => get<{ api_configured: boolean; provider: string; api_key_masked?: string; api_base?: string }>("/api/digital-human/status"),
+    queryFn: () => get<{ api_configured: boolean; provider: string; api_key_masked?: string; api_base?: string; api_key_url?: string }>("/api/digital-human/status"),
   });
   const [showConfig, setShowConfig] = useState(false);
   const [apiKey, setApiKey] = useState("");
@@ -113,7 +113,18 @@ export default function DigitalHuman() {
           {showConfig && (
             <div className="mt-3 pt-3 border-t border-yellow-200 space-y-3">
               <div>
-                <label className="text-xs font-medium">API Key</label>
+                <label className="text-xs font-medium">
+                  API Key
+                  {dhStatus?.api_key_url && (
+                    <button
+                      type="button"
+                      onClick={() => window.open(dhStatus.api_key_url, "_blank", "noopener")}
+                      className="ml-2 text-xs font-normal text-primary hover:underline"
+                    >
+                      去官网申请 ↗
+                    </button>
+                  )}
+                </label>
                 <input
                   type="password"
                   value={apiKey}

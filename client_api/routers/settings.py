@@ -125,6 +125,15 @@ def _voice_engine_view() -> dict:
     valid = [e["id"] for e in voice.get_tts_engine_options()]
     if current not in valid:
         current = "azure-tts-v1"
+    # 各 TTS 服务商官网（获取 Key 入口）
+    _tts_urls = {
+        "mimo": "https://platform.mi.mo/",
+        "minimax": "https://platform.minimax.io/",
+        "siliconflow": "https://cloud.siliconflow.cn/",
+        "azure-tts-v2": "https://portal.azure.com/",
+        "fish_audio": "https://fish.audio/",
+        "elevenlabs": "https://elevenlabs.io/",
+    }
     engines = []
     for opt in voice.get_tts_engine_options():
         # 标签：就绪的直接显示；未就绪的提示需配置（不是"即将开放"，都已实现）
@@ -141,6 +150,7 @@ def _voice_engine_view() -> dict:
                 "free": opt["free"],
                 "enabled": True,  # 注册表里的都能选，选完再配
                 "ready": opt["ready"],
+                "api_key_url": _tts_urls.get(opt["id"], ""),
             }
         )
     return {
@@ -152,10 +162,10 @@ def _voice_engine_view() -> dict:
         "clone": {
             "provider": str(config.app.get("clone_provider", "voxcpm") or "voxcpm"),
             "providers": [
-                {"id": "voxcpm", "label": "VoxCPM 云（分/毛级）", "enabled": True},
-                {"id": "mimo", "label": "小米 MiMo（与配音同一 key）", "enabled": True},
-                {"id": "fish_audio", "label": "Fish Audio（备份档，即将开放）", "enabled": False},
-                {"id": "minimax", "label": "MiniMax（备份档，即将开放）", "enabled": False},
+                {"id": "voxcpm", "label": "VoxCPM 云（分/毛级）", "enabled": True, "api_key_url": "https://www.modelbest.cn/"},
+                {"id": "mimo", "label": "小米 MiMo（与配音同一 key）", "enabled": True, "api_key_url": "https://platform.mi.mo/"},
+                {"id": "fish_audio", "label": "Fish Audio（备份档，即将开放）", "enabled": False, "api_key_url": "https://fish.audio/"},
+                {"id": "minimax", "label": "MiniMax（备份档，即将开放）", "enabled": False, "api_key_url": "https://platform.minimax.io/"},
             ],
             "has_api_key": _has(config.voxcpm.get("api_key", "")),
             "api_key_tail": _tail(config.voxcpm.get("api_key", "")),

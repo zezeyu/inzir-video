@@ -59,11 +59,11 @@ interface SettingsData {
   };
   voice_engine: {
     engine: string;
-    engines: Array<{ id: string; label: string; free: boolean; enabled: boolean; ready: boolean }>;
+    engines: Array<{ id: string; label: string; free: boolean; enabled: boolean; ready: boolean; api_key_url?: string }>;
     api_key_masked: string;
     clone: {
       provider: string;
-      providers: Array<{ id: string; label: string; enabled: boolean }>;
+      providers: Array<{ id: string; label: string; enabled: boolean; api_key_url?: string }>;
       has_api_key: boolean;
       api_key_tail: string;
       api_key_masked: string;
@@ -414,6 +414,15 @@ function VoiceEngineCard() {
                     已填 {ve.api_key_masked}
                   </span>
                 )}
+                {sel.api_key_url && (
+                  <button
+                    type="button"
+                    onClick={() => window.open(sel.api_key_url, "_blank", "noopener")}
+                    className="ml-2 text-xs font-normal text-primary hover:underline"
+                  >
+                    去官网获取口令 ↗
+                  </button>
+                )}
               </FieldLabel>
               <input
                 type="password"
@@ -477,6 +486,18 @@ function VoiceEngineCard() {
                     已填 {ve.clone.api_key_masked || `尾号 ${ve.clone.api_key_tail}`}，不改请留空
                   </span>
                 )}
+                {(() => {
+                  const sel = ve.clone.providers.find((p) => p.id === (cloneProvider || ve.clone.provider));
+                  return sel?.api_key_url ? (
+                    <button
+                      type="button"
+                      onClick={() => window.open(sel.api_key_url, "_blank", "noopener")}
+                      className="ml-2 text-xs font-normal text-primary hover:underline"
+                    >
+                      去官网获取口令 ↗
+                    </button>
+                  ) : null;
+                })()}
               </FieldLabel>
               <Input
                 type="password"
