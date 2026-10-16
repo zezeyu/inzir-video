@@ -286,6 +286,101 @@ export default function DigitalHuman() {
   );
 }
 
+/* ---------------- 供应商配置表单（Duix / 腾讯智影） ---------------- */
+function VendorConfigForm({ vendorId, onSaved }: { vendorId: string; onSaved: () => void }) {
+  const [apiKey, setApiKey] = useState("");
+  const [apiBase, setApiBase] = useState("");
+  const [secretId, setSecretId] = useState("");
+  const [secretKey, setSecretKey] = useState("");
+  const [region, setRegion] = useState("");
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      if (vendorId === "tencent") {
+        return post("/api/digital-human/config/tencent", {
+          secret_id: secretId,
+          secret_key: secretKey,
+          region,
+        });
+      }
+      return post("/api/digital-human/config", { api_key: apiKey, api_base: apiBase });
+    },
+    onSuccess: () => {
+      setApiKey(""); setApiBase(""); setSecretId(""); setSecretKey(""); setRegion("");
+      onSaved();
+    },
+  });
+
+  if (vendorId === "tencent") {
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-gray-600">
+          腾讯云控制台 → 访问管理 → API 密钥管理，开通后填入。Key 仅存本机 600 权限文件。
+        </p>
+        <input
+          value={secretId}
+          onChange={(e) => setSecretId(e.target.value)}
+          placeholder="SecretId"
+          className="w-full p-2 border rounded text-sm"
+        />
+        <input
+          type="password"
+          value={secretKey}
+          onChange={(e) => setSecretKey(e.target.value)}
+          placeholder="SecretKey"
+          className="w-full p-2 border rounded text-sm"
+        />
+        <input
+          value={region}
+          onChange={(e) => setRegion(e.target.value)}
+          placeholder="地域（可选，如 ap-guangzhou，留空用默认）"
+          className="w-full p-2 border rounded text-sm"
+        />
+        <Button
+          size="sm"
+          disabled={(!secretId.trim() || !secretKey.trim()) || saveMutation.isPending}
+          onClick={() => saveMutation.mutate()}
+        >
+          {saveMutation.isPending ? "保存中…" : "保存配置"}
+        </Button>
+        {saveMutation.isError && (
+          <p className="text-xs text-red-500">{(saveMutation.error as any)?.message}</p>
+        )}
+      </div>
+    );
+  }
+
+  // Duix
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-gray-600">实名申请后获得 API Key。Key 仅存本机 600 权限文件，不上传。</p>
+      <input
+        type="password"
+        value={apiKey}
+        onChange={(e) => setApiKey(e.target.value)}
+        placeholder="API Key"
+        className="w-full p-2 border rounded text-sm"
+      />
+      <input
+        value={apiBase}
+        onChange={(e) => setApiBase(e.target.value)}
+        placeholder="API 地址（可选，留空用默认）"
+        className="w-full p-2 border rounded text-sm"
+      />
+      <Button
+        size="sm"
+        disabled={!apiKey.trim() || saveMutation.isPending}
+        onClick={() => saveMutation.mutate()}
+      >
+        {saveMutation.isPending ? "保存中…" : "保存配置"}
+      </Button>
+      {saveMutation.isError && (
+        <p className="text-xs text-red-500">{(saveMutation.error as any)?.message}</p>
+      )}
+    </div>
+  );
+}
+
 /* ---------------- S7b：合成面板（双供应商） ---------------- */
 function SynthesizePanel({ avatars }: { avatars: Avatar[] }) {
   const queryClient = useQueryClient();
@@ -374,17 +469,23 @@ function SynthesizePanel({ avatars }: { avatars: Avatar[] }) {
             ))}
           </div>
           {vendor && !vendor.configured && (
-            <p className="text-xs text-orange-600 mt-2">
-              {vendor.label} 未配置
-              {vendor.api_key_url && (
-                <button
-                  className="ml-1 text-primary underline"
-                  onClick={() => openExternalUrl(vendor.api_key_url)}
-                >
-                  去官网申请 ↗
-                </button>
-              )}
-            </p>
+            <div className="mt-2 p-3 bg-orange-50 border border-orange-200 rounded">
+              <p className="text-xs text-orange-700 mb-2">
+                {vendor.label} 未配置
+                {vendor.api_key_url && (
+                  <button
+                    className="ml-1 text-primary underline"
+                    onClick={() => openExternalUrl(vendor.api_key_url)}
+                  >
+                    去官网申请 ↗
+                  </button>
+                )}
+              </p>
+              <VendorConfigForm
+                vendorId={vendor.id}
+                onSaved={() => queryClient.invalidateQueries({ queryKey: ["dh-vendors"] })}
+              />
+            </div>
           )}
         </div>
 
