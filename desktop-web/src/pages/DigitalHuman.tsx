@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Upload, Trash2, User } from "lucide-react";
 import { Card, CardBody } from "../components/ui/card";
@@ -280,6 +280,238 @@ export default function DigitalHuman() {
           )}
         </CardBody>
       </Card>
+
+      <SynthesizePanel avatars={avatars ?? []} />
     </div>
+  );
+}
+
+/* ---------------- S7b：合成面板（双供应商） ---------------- */
+function SynthesizePanel({ avatars }: { avatars: Avatar[] }) {
+  const queryClient = useQueryClient();
+  const [avatarId, setAvatarId] = useState("");
+  const [vendorId, setVendorId] = useState("duix");
+  const [text, setText] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [confirming, setConfirming] = useState(false);
+
+  const { data: vendors } = useQuery({
+    queryKey: ["dh-vendors"],
+    queryFn: () => get<Array<{ id: string; label: string; api_key_url: string; configured: boolean; masked_key: string }>>("/api/digital-human/vendors"),
+  });
+  const { data: tasks, refetch: refetchTasks } = useQuery({
+    queryKey: ["dh-tasks"],
+    queryFn: () => get<any[]>("/api/digital-human/tasks"),
+  });
+  // 合成中轮询
+  const { data: live } = useQuery({
+    queryKey: ["dh-task", sessionId],
+    queryFn: () => get<any>(`/api/digital-human/tasks/${sessionId}`),
+    enabled: !!sessionId,
+    refetchInterval: (q) => {
+      const s = (q.state.data as any)?.status;
+      return s === "processing" || s === "pending" ? 3000 : false;
+    },
+  });
+  useEffect(() => {
+    if (live && (live.status === "done" || live.status === "failed" || live.status === "cancelled")) {
+      refetchTasks();
+    }
+  }, [live?.status]);
+
+  const synthMutation = useMutation({
+    mutationFn: () => post<{ session_id: string }>("/api/digital-human/synthesize", {
+      avatar_id: avatarId,
+      avatar_name: avatars.find((a) => a.id === avatarId)?.name ?? "",
+      vendor_id: vendorId,
+      text,
+    }),
+    onSuccess: (res) => {
+      setSessionId(res.session_id);
+      setConfirming(false);
+      refetchTasks();
+    },
+  });
+
+  const cancelSynth = useMutation({
+    mutationFn: () => post(`/api/digital-human/tasks/${sessionId}/cancel`, {}),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["dh-task", sessionId] }),
+  });
+
+  const vendor = vendors?.find((v) => v.id === vendorId);
+  const availableAvatars = avatars.filter((a) => a.status === "available");
+  // 字数↔时长联动：约 3.3 字/秒
+  const estSec = text.trim() ? Math.round((text.trim().length / 3.3) * 10) / 10 : 0;
+  const overLimit = text.trim().length > 150;
+  const canSubmit = avatarId && text.trim() && !overLimit && vendor?.configured && !synthMutation.isPending;
+
+  // 界面明示：声音来源
+  return (
+    <Card className="mt-6">
+      <CardBody>
+        <h3 className="text-lg font-semibold mb-1">生成口播视频</h3>
+        <p className="text-xs text-gray-500 mb-4">
+          数字人声音来自上传视频原声，暂不支持"我的声音"音色（S7b1 拆解②查证结论）。
+        </p>
+
+        {/* 供应商选择 */}
+        <div className="mb-4">
+          <label className="text-sm font-medium">供应商</label>
+          <div className="flex gap-2 mt-2">
+            {vendors?.map((v) => (
+              <button
+                key={v.id}
+                onClick={() => setVendorId(v.id)}
+                className={`px-4 py-2 rounded-lg border text-sm transition-all ${
+                  vendorId === v.id
+                    ? "border-primary bg-primary-tint font-bold"
+                    : "border-line hover:border-primary/50"
+                }`}
+              >
+                {v.label}
+                {!v.configured && <span className="ml-1 text-xs text-orange-500">(未配置)</span>}
+              </button>
+            ))}
+          </div>
+          {vendor && !vendor.configured && (
+            <p className="text-xs text-orange-600 mt-2">
+              {vendor.label} 未配置
+              {vendor.api_key_url && (
+                <button
+                  className="ml-1 text-primary underline"
+                  onClick={() => openExternalUrl(vendor.api_key_url)}
+                >
+                  去官网申请 ↗
+                </button>
+              )}
+            </p>
+          )}
+        </div>
+
+        {/* 选形象 */}
+        <div className="mb-4">
+          <label className="text-sm font-medium">选择形象</label>
+          <select
+            value={avatarId}
+            onChange={(e) => setAvatarId(e.target.value)}
+            className="w-full mt-2 p-2 border rounded"
+          >
+            <option value="">请选择…</option>
+            {availableAvatars.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+          {!availableAvatars.length && (
+            <p className="text-xs text-gray-500 mt-1">暂无可用形象，请先上传并等待克隆完成</p>
+          )}
+        </div>
+
+        {/* 文案 */}
+        <div className="mb-4">
+          <label className="text-sm font-medium">
+            口播文案
+            <span className="ml-2 text-xs font-normal text-gray-500">
+              {text.trim().length}/150 字 · 约 {estSec} 秒
+            </span>
+          </label>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={4}
+            placeholder="输入口播文案，150字内，约45秒"
+            className="w-full mt-2 p-2 border rounded text-sm"
+          />
+          {overLimit && (
+            <p className="text-xs text-red-500 mt-1">超 {text.trim().length - 150} 字，请精简到150字内</p>
+          )}
+        </div>
+
+        {/* 确认生成（红线） */}
+        {!confirming ? (
+          <Button disabled={!canSubmit} onClick={() => setConfirming(true)}>
+            确认生成
+          </Button>
+        ) : (
+          <div className="p-3 bg-gray-50 rounded border">
+            <p className="text-sm mb-2">
+              确认用 <b>{vendor?.label}</b> 为 <b>{availableAvatars.find((a) => a.id === avatarId)?.name}</b> 生成约 {estSec} 秒口播？
+            </p>
+            <p className="text-xs text-gray-500 mb-3">点确认后才调用合成接口，费用按实际合成时长结算。</p>
+            <div className="flex gap-2">
+              <Button
+                disabled={synthMutation.isPending}
+                onClick={() => synthMutation.mutate()}
+              >
+                {synthMutation.isPending ? "提交中…" : "确认，开始合成"}
+              </Button>
+              <Button variant="outline" onClick={() => setConfirming(false)}>返回修改</Button>
+            </div>
+            {synthMutation.isError && (
+              <p className="text-xs text-red-500 mt-2">{(synthMutation.error as any)?.message}</p>
+            )}
+          </div>
+        )}
+
+        {/* 进度 */}
+        {live && (live.status === "processing" || live.status === "pending") && (
+          <div className="mt-4 p-3 border rounded">
+            <div className="flex items-center gap-2 text-sm">
+              <Loader2 size={16} className="animate-spin" />
+              合成中… {Math.round(live.progress ?? 0)}%
+            </div>
+            <div className="w-full bg-gray-200 rounded-full h-2 mt-2">
+              <div
+                className="bg-primary h-2 rounded-full transition-all"
+                style={{ width: `${live.progress ?? 0}%` }}
+              />
+            </div>
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => cancelSynth.mutate()}>
+              取消
+            </Button>
+          </div>
+        )}
+        {live?.status === "done" && live.takes?.length > 0 && (
+          <div className="mt-4 p-3 border rounded bg-green-50">
+            <p className="text-sm text-green-700 mb-2">合成完成 ✓</p>
+            {live.takes[live.takes.length - 1]?.video_path && (
+              <video
+                src={live.takes[live.takes.length - 1].video_path}
+                controls
+                className="w-full max-w-md rounded"
+              />
+            )}
+          </div>
+        )}
+        {live?.status === "failed" && (
+          <div className="mt-4 p-3 border rounded bg-red-50">
+            <p className="text-sm text-red-600">合成失败：{live.error || "未知错误"}</p>
+          </div>
+        )}
+
+        {/* 任务历史 */}
+        {tasks && tasks.length > 0 && (
+          <div className="mt-6 pt-4 border-t">
+            <h4 className="text-sm font-semibold mb-2">历史任务</h4>
+            <div className="space-y-2">
+              {tasks.map((t: any) => (
+                <div key={t.id} className="text-sm p-2 border rounded flex items-center gap-2">
+                  <span className="font-medium">{t.avatar_name || "—"}</span>
+                  <span className="text-gray-500 truncate max-w-[200px]">{t.text_preview}</span>
+                  <span className="text-gray-500">{t.vendor_label}</span>
+                  <span className={
+                    t.status === "done" ? "text-green-600"
+                    : t.status === "failed" ? "text-red-600"
+                    : "text-blue-600"
+                  }>
+                    {t.status === "done" ? "完成 ✓" : t.status === "failed" ? "失败" : t.status === "cancelled" ? "已取消" : "进行中"}
+                  </span>
+                  <span className="text-gray-400 text-xs ml-auto">{t.created_at?.slice(5, 16)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </CardBody>
+    </Card>
   );
 }

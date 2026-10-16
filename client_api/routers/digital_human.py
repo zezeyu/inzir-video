@@ -235,3 +235,89 @@ def save_duix_config(body: DuixConfigRequest):
     except Exception:
         pass
     return {"code": 0, "message": "已保存", "data": {"api_configured": bool(existing.get("api_key"))}}
+
+
+# ---------------- S7b：双供应商合成 ----------------
+
+@router.get("/vendors")
+def list_dh_vendors():
+    """供应商列表（双供应商：Duix / 腾讯智影）+ 配置状态。"""
+    from ..dh_vendors import list_vendors
+    return {"code": 0, "message": "ok", "data": list_vendors()}
+
+
+class TencentConfigRequest(BaseModel):
+    secret_id: str = ""
+    secret_key: str = ""
+    region: str = ""
+
+
+@router.post("/config/tencent")
+def save_tencent_config(body: TencentConfigRequest):
+    """保存腾讯智影配置（600权限文件）。"""
+    from ..dh_vendors import tencent as t_mod
+    if not body.secret_id.strip() and not body.secret_key.strip():
+        f = t_mod._cfg_file()
+        if f.exists():
+            f.unlink()
+        return {"code": 0, "message": "已清除配置", "data": {}}
+    t_mod.save_config(body.secret_id, body.secret_key, body.region)
+    v = t_mod.TencentVendor()
+    return {"code": 0, "message": "已保存", "data": {"api_configured": v.is_configured()}}
+
+
+class SynthesizeRequest(BaseModel):
+    avatar_id: str
+    avatar_name: str = ""
+    vendor_id: str = "duix"
+    text: str = ""
+    vendor_avatar_id: str = ""
+
+
+@router.post("/synthesize")
+def synthesize(body: SynthesizeRequest):
+    """发起合成（红线：前端"确认生成"后才调这里）。"""
+    from .. import dh_pipeline
+    try:
+        session = dh_pipeline.create_session(
+            avatar_id=body.avatar_id,
+            avatar_name=body.avatar_name,
+            vendor_id=body.vendor_id,
+            text=body.text,
+            vendor_avatar_id=body.vendor_avatar_id,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"code": 0, "message": "已提交合成", "data": {"session_id": session["id"]}}
+
+
+@router.get("/tasks")
+def list_tasks():
+    """合成任务历史（30天）。"""
+    from .. import dh_pipeline
+    return {"code": 0, "message": "ok", "data": dh_pipeline.list_sessions()}
+
+
+@router.get("/tasks/{session_id}")
+def task_status(session_id: str):
+    """轮询任务状态（前端 3s 一次）。"""
+    from .. import dh_pipeline
+    try:
+        session = dh_pipeline.poll_session(session_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    # 脱敏：不下发完整文案
+    session = dict(session)
+    session["text"] = (session.get("text") or "")[:60]
+    return {"code": 0, "message": "ok", "data": session}
+
+
+@router.post("/tasks/{session_id}/cancel")
+def cancel_task(session_id: str):
+    """取消合成。"""
+    from .. import dh_pipeline
+    try:
+        dh_pipeline.cancel_session(session_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"code": 0, "message": "已取消", "data": {}}
