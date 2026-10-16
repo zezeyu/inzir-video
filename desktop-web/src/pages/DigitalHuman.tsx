@@ -4,6 +4,7 @@ import { Loader2, Upload, Trash2, User } from "lucide-react";
 import { Card, CardBody } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { get, post, del } from "../lib/api";
+import { openExternalUrl } from "../lib/openExternal";
 import { PageHeader } from "../components/PageHeader";
 
 interface Avatar {
@@ -105,7 +106,7 @@ export default function DigitalHuman() {
       {!dhStatus?.api_configured && (
         <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded text-sm text-yellow-800">
           <div className="flex items-center justify-between">
-            <span>Duix 云API 未配置（需实名申请），当前仅保存视频，配置后可发起克隆。</span>
+            <span>Duix 云API（口播视频克隆 · 批量出片）未配置（需实名申请），当前仅保存视频，配置后可发起克隆。</span>
             <Button size="sm" variant="outline" onClick={() => setShowConfig(!showConfig)}>
               {showConfig ? "收起" : "去配置"}
             </Button>
@@ -118,7 +119,7 @@ export default function DigitalHuman() {
                   {dhStatus?.api_key_url && (
                     <button
                       type="button"
-                      onClick={() => window.open(dhStatus.api_key_url, "_blank", "noopener")}
+                      onClick={() => openExternalUrl(dhStatus.api_key_url ?? "")}
                       className="ml-2 text-xs font-normal text-primary hover:underline"
                     >
                       去官网申请 ↗
@@ -160,7 +161,7 @@ export default function DigitalHuman() {
       )}
       {dhStatus?.api_configured && (
         <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded text-sm text-green-800 flex items-center justify-between">
-          <span>Duix 云API 已配置（{dhStatus.api_key_masked}）</span>
+          <span>Duix 云API（口播视频克隆 · 批量出片）已配置（{dhStatus.api_key_masked}）</span>
           <Button size="sm" variant="outline" onClick={() => setShowConfig(!showConfig)}>
             {showConfig ? "收起" : "修改"}
           </Button>

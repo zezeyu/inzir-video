@@ -4,6 +4,10 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("inzir", {
   version: "0.1.0",
   platform: process.platform,
+  // 外链：系统默认浏览器打开
+  shell: {
+    openExternal: (url) => ipcRenderer.invoke("shell:open-external", url),
+  },
   // S6a：发布账号真登录（走主进程 BrowserWindow + session cookie 判定）
   publish: {
     // 打开平台登录弹窗，用户扫码；resolve {ok, cookieFile?, error?}

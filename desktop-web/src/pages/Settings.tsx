@@ -25,6 +25,7 @@ import { Card, CardBody } from "../components/ui/card";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { ApiError, downloadFile, get, post, postForm, put } from "../lib/api";
+import { openExternalUrl } from "../lib/openExternal";
 import { useI18n, type Lang } from "../lib/i18n";
 import { cn } from "../lib/utils";
 import { PublishAccounts } from "../components/PublishAccounts";
@@ -191,7 +192,7 @@ function LlmCard() {
                 {spec.api_key_url && (
                   <button
                     type="button"
-                    onClick={() => window.open(spec.api_key_url, "_blank", "noopener")}
+                    onClick={() => openExternalUrl(spec.api_key_url)}
                     className="ml-2 text-xs font-normal text-primary hover:underline"
                   >
                     去官网获取口令 ↗
@@ -417,7 +418,7 @@ function VoiceEngineCard() {
                 {sel.api_key_url && (
                   <button
                     type="button"
-                    onClick={() => window.open(sel.api_key_url, "_blank", "noopener")}
+                    onClick={() => openExternalUrl(sel.api_key_url ?? "")}
                     className="ml-2 text-xs font-normal text-primary hover:underline"
                   >
                     去官网获取口令 ↗
@@ -491,7 +492,7 @@ function VoiceEngineCard() {
                   return sel?.api_key_url ? (
                     <button
                       type="button"
-                      onClick={() => window.open(sel.api_key_url, "_blank", "noopener")}
+                      onClick={() => openExternalUrl(sel.api_key_url ?? "")}
                       className="ml-2 text-xs font-normal text-primary hover:underline"
                     >
                       去官网获取口令 ↗
