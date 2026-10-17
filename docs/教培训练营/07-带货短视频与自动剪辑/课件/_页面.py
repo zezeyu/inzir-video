@@ -1,0 +1,28 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 07 带货短视频与自动剪辑"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 07 课",
+     "title": "带货短视频与自动剪辑", "sub": "60 秒，钩子+卖点+行动"},
+    {"type": "cards", "dark": False, "title": "60 秒三段",
+     "cards": [("0-5 秒钩子", "留人"), ("5-45 秒卖点", "种草"),
+               ("45-60 秒行动", "下单")]},
+    {"type": "quote", "dark": True, "title": "钩子 5 秒\n留不住人一切白搭",
+     "sub": "开场直奔主题，别铺垫"},
+    {"type": "steps", "dark": False, "title": "脚本四步",
+     "steps": ["写钩子：3 个备选", "列卖点：只说 3 个",
+               "加行动：明确指令", "掐时长：读一遍"]},
+    {"type": "cards", "dark": False, "title": "剪辑三键",
+     "cards": [("卡点", "重音落画面"), ("字幕", "白字黑边看清"),
+               ("配乐", "音量别盖人声")]},
+    {"type": "quote", "dark": True, "title": "不编数据\n不夸大功效",
+     "sub": "编的销量，是定时炸弹"},
+    {"type": "compare", "dark": False, "title": "剪前 vs 剪后",
+     "sides": [("剪前", "长镜头+口水话"), ("剪后", "卡点+字幕+配乐")]},
+    {"type": "steps", "dark": True, "title": "发布前三查",
+     "steps": ["字幕错别字", "数字有源头", "音乐有版权"]},
+    {"type": "cards", "dark": False, "title": "数据复盘",
+     "cards": [("完播率", "看到底了吗"), ("转化率", "下单了吗"),
+               ("评论", "问啥最多")]},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "60 秒带货视频", "sub": "下一节：08 个人知识库"},
+]

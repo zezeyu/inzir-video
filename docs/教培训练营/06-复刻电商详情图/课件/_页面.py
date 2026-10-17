@@ -1,0 +1,27 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 06 复刻电商详情图"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 06 课",
+     "title": "复刻电商详情图", "sub": "先仿后创"},
+    {"type": "quote", "dark": True, "title": "仿 = 结构\n创 = 内容",
+     "sub": "版式是骨架，文案是血肉"},
+    {"type": "cards", "dark": False, "title": "结构四要素",
+     "cards": [("排版", "大图+卖点条"), ("字号层级", "大中小三级"),
+               ("配色", "主色+辅色"), ("卖点位置", "卖点在上半屏")]},
+    {"type": "steps", "dark": False, "title": "拆解四步",
+     "steps": ["截全屏", "分几块", "标字号色", "数卖点"]},
+    {"type": "compare", "dark": True, "title": "仿 vs 抄",
+     "sides": [("仿", "学版式，换自己的字"), ("抄", "连字都照搬，不行")]},
+    {"type": "cards", "dark": False, "title": "文案三查",
+     "cards": [("数字有源头", "别编"), ("卖点对人说", "别自嗨"),
+               ("无违规词", "搜一遍")]},
+    {"type": "quote", "dark": False, "title": "数据没有源头\n等于编造",
+     "sub": "编的卖点，是定时炸弹"},
+    {"type": "steps", "dark": True, "title": "复刻三步",
+     "steps": ["套结构：按拆解图摆", "换文案：自己的卖点",
+               "调细节：字号色对齐"]},
+    {"type": "compare", "dark": False, "title": "发布前检查",
+     "sides": [("手机看", "字看清吗"), ("离远看", "卖点跳出来吗")]},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "5 张电商详情图", "sub": "下一节：07 带货短视频"},
+]

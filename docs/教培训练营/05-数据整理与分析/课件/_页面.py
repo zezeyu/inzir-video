@@ -1,0 +1,26 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 05 数据整理与分析"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 05 课",
+     "title": "数据整理与分析", "sub": "乱表→报告，四步"},
+    {"type": "cards", "dark": False, "title": "三类脏数据",
+     "cards": [("重复行", "一模一样两行"), ("空值", "销量没填"),
+               ("格式乱", "日期两种写法")]},
+    {"type": "quote", "dark": True, "title": "拿到表\n先找脏再动手",
+     "sub": "找脏是分析师的本能"},
+    {"type": "steps", "dark": False, "title": "清洗三步",
+     "steps": ["删重复行", "空值按 0 填", "日期统一格式"]},
+    {"type": "cards", "dark": False, "title": "关键指标三件",
+     "cards": [("总额", "单价×销量加总"), ("环比", "和上月比"),
+               ("TOP3", "销量前三名")]},
+    {"type": "quote", "dark": True, "title": "AI 算数\n要抽查",
+     "sub": "随机挑 1 个，手算验证"},
+    {"type": "compare", "dark": False, "title": "结论 vs 假设",
+     "sides": [("结论", "有数据支撑，能指着说"), ("假设", "标待验证，想好怎么验")]},
+    {"type": "quote", "dark": False, "title": "结论只从数据来",
+     "sub": "答不上依据的，删掉"},
+    {"type": "steps", "dark": True, "title": "报告四部分",
+     "steps": ["数据说明：示例+清洗动作", "关键指标", "图表", "结论"]},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "分析报告 + 图表", "sub": "下一节：06 复刻电商详情图"},
+]

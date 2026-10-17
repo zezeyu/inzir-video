@@ -1,0 +1,28 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 04 一键生成可编辑 PPT"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 04 课",
+     "title": "一键生成可编辑 PPT", "sub": "大纲→生成→改→导出"},
+    {"type": "quote", "dark": True, "title": "先大纲\n后 PPT",
+     "sub": "大纲是灵魂，直接生成是碰运气"},
+    {"type": "steps", "dark": False, "title": "四步流程",
+     "steps": ["列大纲：10 页标题+要点", "改大纲：合并新增到满意",
+               "一键生成：指定风格等 1-3 分钟", "改精修：换数字换图调排版"]},
+    {"type": "cards", "dark": False, "title": "大纲三查",
+     "cards": [("页数", "10 页齐了吗"), ("逻辑", "顺吗，有重复吗"),
+               ("要点", "每页 3 个要点")]},
+    {"type": "compare", "dark": True, "title": "毛坯 vs 精装",
+     "sides": [("AI 给的", "毛坯：套话+占位图"), ("你改的", "精装：你的数字+你的图")]},
+    {"type": "quote", "dark": False, "title": "数字是最好的文案",
+     "sub": "「显著成效」→「退货降 20%」"},
+    {"type": "cards", "dark": False, "title": "排版三统一",
+     "cards": [("字号统一", "标题一种正文一种"), ("配色不超 3 种", "别花"),
+               ("留白", "别堆满")]},
+    {"type": "steps", "dark": True, "title": "自检四项",
+     "steps": ["错别字：通读", "数字：和素材对", "页码：封面谢谢别错",
+               "放映：动画别花"]},
+    {"type": "compare", "dark": False, "title": "导出两个版本",
+     "sides": [("PPTX", "留底，以后改用"), ("PDF", "发人，不乱码")]},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "10 页可编辑 PPT", "sub": "下一节：05 数据整理与分析"},
+]
