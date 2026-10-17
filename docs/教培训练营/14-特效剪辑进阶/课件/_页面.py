@@ -1,0 +1,28 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 14 特效剪辑进阶"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 14 课",
+     "title": "特效剪辑进阶", "sub": "5 处特效，旧片变新片"},
+    {"type": "quote", "dark": True, "title": "特效是调料\n不是主菜",
+     "sub": "调料盖过主菜 = 翻车"},
+    {"type": "cards", "dark": False, "title": "3 类特效",
+     "cards": [("转场", "格与格"), ("文字", "标题动效"),
+               ("调色", "氛围")]},
+    {"type": "cards", "dark": False, "title": "加特效 5 处",
+     "cards": [("转场 2 处", "0.5 秒内"), ("文字 2 处", "1 秒内看清"),
+               ("调色 1 处", "强度调低")]},
+    {"type": "quote", "dark": False, "title": "硬切最稳",
+     "sub": "花哨的留 1 处当彩蛋"},
+    {"type": "steps", "dark": False, "title": "自检三遍",
+     "steps": ["第一遍：顺吗", "第二遍：抢戏的删",
+               "第三遍：和原版比好在哪"]},
+    {"type": "quote", "dark": True, "title": "抢戏就删",
+     "sub": "第一眼看的是特效还是内容？"},
+    {"type": "cards", "dark": False, "title": "问 3 个人",
+     "cards": [("晕吗", "晕就删"), ("记住啥了", "没记住=过量"),
+               ("顺吗", "不顺就改")]},
+    {"type": "compare", "dark": True, "title": "原版 vs 特效版",
+     "sides": [("原版", "留底"), ("特效版", "AB 测，数据说话")]},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "带特效的短片", "sub": "下一节：15 结营全案"},
+]

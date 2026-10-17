@@ -1,0 +1,28 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 13 故事板短视频"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 13 课",
+     "title": "故事板短视频", "sub": "90 秒，故事变短片"},
+    {"type": "quote", "dark": True, "title": "分镜是地图\n没地图=瞎拍",
+     "sub": "先画图，再开拍"},
+    {"type": "cards", "dark": False, "title": "故事板 4 件套",
+     "cards": [("故事", "讲啥"), ("分镜", "几格"),
+               ("画面", "长啥样"), ("旁白", "说啥")]},
+    {"type": "steps", "dark": False, "title": "拆 6 格",
+     "steps": ["读故事：圈 3 个情节点", "拆格：6 格每格 15 秒",
+               "写画面+旁白", "检查：故事通吗"]},
+    {"type": "quote", "dark": False, "title": "1 格约 15 秒",
+     "sub": "90 秒 6 格，自己算"},
+    {"type": "cards", "dark": False, "title": "分镜图两选",
+     "cards": [("手绘", "火柴人也行"), ("AI 生成", "标示例素材")]},
+    {"type": "cards", "dark": True, "title": "旁白三要求",
+     "cards": [("330 字", "90 秒的量"), ("口语化", "别书面"),
+               ("超时压缩", "宁可少说")]},
+    {"type": "steps", "dark": False, "title": "组装四步",
+     "steps": ["排图：按分镜顺序", "配旁白：对齐每格",
+               "加字幕", "转场+配乐"]},
+    {"type": "quote", "dark": True, "title": "观众记住 1 个\n就够了",
+     "sub": "别贪多"},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "90 秒故事板短片", "sub": "下一节：14 特效剪辑进阶"},
+]

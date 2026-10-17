@@ -1,0 +1,28 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 11 搭一个小程序工具"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 11 课",
+     "title": "搭一个小程序工具", "sub": "不学代码，做工具"},
+    {"type": "quote", "dark": True, "title": "说需求\n拿工具",
+     "sub": "代码它写，你说人话"},
+    {"type": "cards", "dark": False, "title": "需求 3 件套",
+     "cards": [("界面", "长啥样"), ("逻辑", "点完干啥"),
+               ("数据", "记啥")]},
+    {"type": "quote", "dark": False, "title": "缺一样\n它就瞎猜",
+     "sub": "3 件套说全，需求才合格"},
+    {"type": "steps", "dark": False, "title": "四步做工具",
+     "steps": ["说需求：3 件套说全", "拿文件：存 html",
+               "运行：双击看效果", "改：换标题加功能"]},
+    {"type": "cards", "dark": False, "title": "改的三原则",
+     "cards": [("一次改一处", "坏了知道谁坏的"), ("改完就测", "别攒"),
+               ("能跑别乱动", "别删看不懂的")]},
+    {"type": "quote", "dark": True, "title": "一次加一个功能\n加完就测",
+     "sub": "别一次加五个"},
+    {"type": "cards", "dark": False, "title": "边界测试三问",
+     "cards": [("过去日期", "显示啥"), ("很远日期", "对吗"),
+               ("空着点", "报错明白吗")]},
+    {"type": "compare", "dark": True, "title": "小工具 vs 大系统",
+     "sides": [("小工具", "一件事，快"), ("大系统", "拆成 3 个小的")]},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "能跑的倒计时工具", "sub": "下一节：12 数字人智能体"},
+]

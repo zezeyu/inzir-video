@@ -1,0 +1,28 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 08 个人知识库"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 08 课",
+     "title": "个人知识库", "sub": "你的资料，变成问答库"},
+    {"type": "quote", "dark": True, "title": "知识库 = 给智能体\n配了个资料室",
+     "sub": "它答不上来的，资料室里有"},
+    {"type": "cards", "dark": False, "title": "资料三类",
+     "cards": [("产品文档", "参数价格"), ("历史案例", "以前怎么做"),
+               ("行业资料", "政策标准")]},
+    {"type": "steps", "dark": False, "title": "建库四步",
+     "steps": ["收集：只收用得上的", "清洗：去重去乱码",
+               "分类：按业务分文件夹", "上传：分批传"]},
+    {"type": "cards", "dark": False, "title": "命名三规",
+     "cards": [("日期开头", "2024 版一眼认"), ("主题明确", "别叫新建文档"),
+               ("版本标注", "v2 覆盖 v1")]},
+    {"type": "quote", "dark": True, "title": "问得越具体\n答得越准",
+     "sub": "「退货政策」不如「2024 服装退货政策」"},
+    {"type": "compare", "dark": False, "title": "答对 vs 答错",
+     "sides": [("答对了", "有出处，能指着说"), ("答错了", "查资料+换问法")]},
+    {"type": "steps", "dark": True, "title": "更新三习惯",
+     "steps": ["每月清一次过期", "新资料当天入", "错答记下来补"]},
+    {"type": "cards", "dark": False, "title": "三个提醒",
+     "cards": [("别传隐私", "密码合同不进库"), ("别传盗版", "版权资料不传"),
+               ("先脱敏", "客户名先处理")]},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "可问答的知识库", "sub": "下一节：09 图文卡量产"},
+]

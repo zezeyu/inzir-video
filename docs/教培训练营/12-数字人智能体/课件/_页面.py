@@ -1,0 +1,27 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 12 数字人智能体"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 12 课",
+     "title": "数字人智能体", "sub": "会说话的数字人"},
+    {"type": "quote", "dark": True, "title": "只用虚构形象\n这是红线",
+     "sub": "真人形象碰都别碰"},
+    {"type": "cards", "dark": False, "title": "数字人 3 件套",
+     "cards": [("形象", "长啥样"), ("声音", "谁说话"),
+               ("文案", "说啥")]},
+    {"type": "cards", "dark": False, "title": "形象两选",
+     "cards": [("虚构形象库", "官方版自带"), ("AI 生成", "标示例素材")]},
+    {"type": "steps", "dark": False, "title": "文案三要求",
+     "steps": ["220 字左右", "口语化", "标重音词"]},
+    {"type": "cards", "dark": True, "title": "声音搭配",
+     "cards": [("试听 3 个", "多听"), ("形象声音搭", "别违和"),
+               ("用自带声音", "别克隆")]},
+    {"type": "steps", "dark": False, "title": "合成三步",
+     "steps": ["上传形象", "选声音粘文案", "点合成等几分钟"]},
+    {"type": "cards", "dark": False, "title": "检查三样",
+     "cards": [("口型", "对得上吗"), ("声音", "清楚吗"),
+               ("文案", "有错别字吗")]},
+    {"type": "quote", "dark": True, "title": "标注 AI 生成\n别冒充真人",
+     "sub": "虚构形象 + 示例文案"},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "数字人演示视频", "sub": "下一节：13 故事板短视频"},
+]

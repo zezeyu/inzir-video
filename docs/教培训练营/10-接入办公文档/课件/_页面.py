@@ -1,0 +1,28 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 10 接入办公文档"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 10 课",
+     "title": "接入办公文档", "sub": "转写→纪要→待办，三段串"},
+    {"type": "cards", "dark": False, "title": "工作流三段",
+     "cards": [("输入", "转写稿"), ("加工", "结构化纪要"),
+               ("输出", "待办清单")]},
+    {"type": "quote", "dark": True, "title": "10 分钟\n出纪要+待办",
+     "sub": "以前手写半小时"},
+    {"type": "cards", "dark": False, "title": "纪要四部分",
+     "cards": [("时间地点人物", "谁开的会"), ("讨论事项", "聊了啥"),
+               ("决定事项", "定了啥"), ("待办事项", "谁干啥")]},
+    {"type": "steps", "dark": False, "title": "待办三要素",
+     "steps": ["事项：干什么", "负责人：谁干", "截止：啥时候完"]},
+    {"type": "quote", "dark": True, "title": "没说的别编\n标待确认",
+     "sub": "编负责人 = 替别人答应事"},
+    {"type": "cards", "dark": False, "title": "防编造三招",
+     "cards": [("回原文", "每条待办找原话"), ("标待确认", "没说的别编"),
+               ("会后补", "补上再发")]},
+    {"type": "steps", "dark": True, "title": "固化三步",
+     "steps": ["存模板：四部分进技能包", "一次跑通：粘贴+指令",
+               "换稿验证：第二份也通"]},
+    {"type": "compare", "dark": False, "title": "以前 vs 现在",
+     "sides": [("以前", "手写半小时，还漏事"), ("现在", "10 分钟，无遗漏")]},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "办公自动化工作流", "sub": "下一节：11 搭一个小程序工具"},
+]

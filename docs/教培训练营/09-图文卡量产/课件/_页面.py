@@ -1,0 +1,28 @@
+# -*- coding: utf-8 -*-
+FOOTER = "AI 智能体实战训练营 · 09 图文卡量产"
+PAGES = [
+    {"type": "cover", "dark": True, "badge": "第 09 课",
+     "title": "图文卡量产", "sub": "1 张样板 → 批量 5 张"},
+    {"type": "quote", "dark": True, "title": "先定样板\n再批量",
+     "sub": "样板不定，批量就是批量翻车"},
+    {"type": "cards", "dark": False, "title": "样板三要素",
+     "cards": [("版式", "标题+图+正文"), ("字号色", "定死不许变"),
+               ("留白", "呼吸感")]},
+    {"type": "steps", "dark": False, "title": "批量五步",
+     "steps": ["定样板：1 张做到满意", "批量文案：5 份一次出",
+               "过红线：搜违规词", "做 5 张：套样板", "三查归档"]},
+    {"type": "cards", "dark": False, "title": "文案三查",
+     "cards": [("数字有源头", "别编"), ("无违规词", "搜一遍"),
+               ("口语化", "别书面")]},
+    {"type": "quote", "dark": True, "title": "风格统一\n是量产的命",
+     "sub": "5 张放一起，像一家人"},
+    {"type": "compare", "dark": False, "title": "样板 vs 批量",
+     "sides": [("样板", "慢工细活，定标准"), ("批量", "套标准，快")]},
+    {"type": "steps", "dark": True, "title": "三查",
+     "steps": ["查字：错别字", "查图：水印违规", "查统一：放一起看"]},
+    {"type": "cards", "dark": False, "title": "归档三件",
+     "cards": [("5 张 PNG", "按序命名"), ("文案 txt", "1 份"),
+               ("模板说明", "下次直接用")]},
+    {"type": "cover", "dark": True, "badge": "本节成品",
+     "title": "5 张风格统一图文卡", "sub": "下一节：10 接入办公文档"},
+]
