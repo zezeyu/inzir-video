@@ -92,3 +92,9 @@ desktop-shell/release/
 # 出厂预生成试听样本是随包资产，豁免上面的 *.mp3
 !resource/voice_samples/*.mp3
 vendor/social-auto-upload/
+
+# 教培训练营课程资产：演示视频/配音/字幕/帧序列按需入仓库（单文件<15MB，任务书05）
+!docs/教培训练营/**/*.mp4
+!docs/教培训练营/**/*.mp3
+!docs/教培训练营/**/*.wav
+!docs/教培训练营/**/*.srt
