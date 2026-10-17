@@ -1,0 +1,44 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="components.css">
+<style>
+.hero-wrap { display:flex; flex-direction:row; align-items:center; gap:40px; }
+.hero-visual { position:relative; width:620px; height:760px; }
+.ring { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  border-radius:50%; border:2px solid rgba(255,255,255,.12); }
+.orb { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:320px; height:320px; border-radius:50%;
+  background:radial-gradient(circle at 34% 28%, #ffc9a8, #ff7a45 42%, #a83c17 78%);
+  box-shadow:0 0 120px rgba(255,107,53,.6), 0 0 240px rgba(79,107,255,.4); }
+.chip-abs { position:absolute; }
+</style></head>
+<body class="deep">
+<div class="blob" style="width:640px;height:640px;background:#FF6B35;top:-220px;right:-160px;opacity:.32;position:absolute;border-radius:50%;filter:blur(90px);"></div>
+<div class="wrap hero-wrap">
+  <div style="flex:1.1;">
+    <div class="badge">AI 智能体实战训练营 · 第一章</div>
+    <h1 style="font-size:126px; margin-top:40px;">看懂<span class="hl-o">智能体</span></h1>
+    <h1 style="font-size:66px; margin-top:24px; opacity:.92;">模型与智能体，各自到底扮演什么角色</h1>
+    <div class="sub" style="margin-top:38px; max-width:900px;">
+      今天不装任何东西。先把这门课的底层逻辑看明白——<br>
+      谁是大脑，谁是手脚，为什么国内照样能玩得转。
+    </div>
+    <div style="display:flex; gap:18px; margin-top:48px; flex-wrap:wrap;">
+      <div class="chip">从零开始</div><div class="chip">纯实操</div>
+      <div class="chip">国产模型开箱即用</div><div class="chip">15 个带走的成品</div>
+    </div>
+  </div>
+  <div style="flex:1; display:flex; justify-content:center; align-items:center;">
+    <div class="hero-visual">
+      <div class="ring" style="width:720px;height:720px;"></div>
+      <div class="ring" style="width:560px;height:560px;border-style:dashed;"></div>
+      <div class="ring" style="width:420px;height:420px;border-color:rgba(255,140,90,.35);"></div>
+      <div class="orb"></div>
+      <div class="chip chip-abs" style="left:-10px; top:80px;">🖐 手脚</div>
+      <div class="chip chip-abs" style="right:-20px; top:200px;">👀 眼睛</div>
+      <div class="chip chip-abs" style="left:20px; bottom:150px;">📦 记忆</div>
+      <div class="chip chip-abs" style="right:0; bottom:270px;">🧠 大脑</div>
+    </div>
+  </div>
+</div>
+<div class="foot"><span>第一章 · 开班导论</span><span>更新免费 · 助教答疑 · 配套文档</span></div>
+</body></html>
