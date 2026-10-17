@@ -1,336 +1,467 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""训练营课件生成器 v2：同源输出 html / png(1920x1080) / pptx(16:9)。
-
-新硬指标（任务书04 2.A）：
-- 标题字效：PIL 标题带投影+光晕；pptx 标题加粗
-- 图形锚点：bignum 大数字 / timeline 时间轴 / cards / compare / steps / quote / cover
-- 讲师备注：每页 note → pptx 备注 + html 注释
-- 小白能懂：标题=一句话结论（≤16字），专业词紧跟人话解释（页面数据里写好）
-
-用法: python3 课件生成器.py <课程目录>
-页面数据在 <课程目录>/课件/_页面.py 中定义（PAGES / FOOTER）。
+"""训练营课件生成器 v3（标本级）：复刻 _style_reference/第一章PPT标本 视觉。
+HTML(概念) -> PIL 直绘 PNG(1920x1080) -> pptx(16:9)。
+核心：斜向渐变+光晕 blob、玻璃卡片、实心徽章、混合色标题、emoji 图标、标注高光。
 """
 import sys, pathlib, html as htmllib
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 W, H = 1920, 1080
-FONT_BOLD = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
-FONT_REG = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+FB = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+FR = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+EMOJI = "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
 
-DARK_TOP, DARK_BOT = (11, 16, 48), (43, 26, 107)
-LIGHT_TOP, LIGHT_BOT = (238, 242, 255), (246, 248, 255)
-ORANGE, BLUE, INK, WHITE = (255, 107, 53), (37, 99, 235), (27, 33, 84), (255, 255, 255)
+# 标本色板
+DEEP = [(11, 16, 48), (22, 27, 77), (43, 26, 107)]      # 135deg 三段
+LIGHT = [(238, 242, 255), (228, 234, 255), (246, 248, 255)]
+ORANGE, ORANGE_LT = (255, 107, 53), (255, 176, 136)
+BLUE = (79, 107, 255)
+INK, INK_LT = (27, 33, 84), (255, 255, 255)
+PAD_X = 96
 
 
 def font(path, size):
     return ImageFont.truetype(path, size)
 
 
-def vgrad(draw, top, bot):
-    for y in range(H):
-        t = y / H
-        c = tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3))
-        draw.line([(0, y), (W, y)], fill=c)
+def diag_gradient(deep=True):
+    """135deg 斜向三段渐变。"""
+    stops = DEEP if deep else LIGHT
+    S = 2400
+    base = Image.new("RGB", (S, S))
+    d = ImageDraw.Draw(base)
+    for y in range(S):
+        t = y / S
+        if t < 0.5:
+            k = t * 2
+            c = tuple(int(stops[0][i] + (stops[1][i] - stops[0][i]) * k) for i in range(3))
+        else:
+            k = (t - 0.5) * 2
+            c = tuple(int(stops[1][i] + (stops[2][i] - stops[1][i]) * k) for i in range(3))
+        d.line([(0, y), (S, y)], fill=c)
+    base = base.rotate(45, expand=False, resample=Image.BICUBIC)
+    x = (S - W) // 2
+    y = (S - H) // 2
+    return base.crop((x, y, x + W, y + H)).convert("RGBA")
 
 
-def text_w(draw, text, fnt):
-    bb = draw.textbbox((0, 0), text, font=fnt)
-    return bb[2] - bb[0]
+def add_blobs(img, deep=True):
+    """光晕 blob：右上橙、左下蓝。"""
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    if deep:
+        d.ellipse([W - 480, -380, W + 160, 260], fill=(255, 107, 53, 82))
+        d.ellipse([-520, H - 420, 200, H + 300], fill=(79, 107, 255, 102))
+    else:
+        d.ellipse([W - 380, -400, W + 180, 160], fill=(255, 107, 53, 46))
+        d.ellipse([-420, H - 360, 220, H + 280], fill=(37, 99, 235, 36))
+    layer = layer.filter(ImageFilter.GaussianBlur(90))
+    return Image.alpha_composite(img, layer)
 
 
-def center_text(draw, y, text, fnt, fill):
-    draw.text(((W - text_w(draw, text, fnt)) / 2, y), text, font=fnt, fill=fill)
+def emoji_img(ch, size):
+    """渲染单个 emoji，缩放到目标尺寸。"""
+    f = font(EMOJI, 109)
+    tmp = Image.new("RGBA", (140, 140), (0, 0, 0, 0))
+    d = ImageDraw.Draw(tmp)
+    d.text((15, 10), ch, font=f, embedded_color=True)
+    return tmp.resize((size, size), Image.LANCZOS)
 
 
-def title_with_fx(img, draw, y, text, fnt, fill, glow):
-    """标题字效：光晕层 + 投影 + 主字。"""
-    x = (W - text_w(draw, text, fnt)) / 2
-    halo = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    hd = ImageDraw.Draw(halo)
-    hd.text((x, y), text, font=fnt, fill=glow + (90,))
-    halo = halo.filter(ImageFilter.GaussianBlur(18))
-    base = img.convert("RGBA")
-    base.alpha_composite(halo)
-    img.paste(base.convert("RGB"))
-    draw = ImageDraw.Draw(img)
-    draw.text((x + 4, y + 4), text, font=fnt, fill=(0, 0, 0, 110))
-    draw.text((x, y), text, font=fnt, fill=fill)
-    return ImageDraw.Draw(img)
+def glass_card(d, box, deep=True):
+    """玻璃卡片：半透明 + 细描边。"""
+    x0, y0, x1, y1 = box
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    if deep:
+        od.rounded_rectangle(box, 26, fill=(255, 255, 255, 18),
+                             outline=(255, 255, 255, 41), width=2)
+    else:
+        od.rounded_rectangle(box, 26, fill=(255, 255, 255, 209),
+                             outline=(37, 99, 235, 41), width=2)
+    return overlay
 
 
-def draw_page(dark, page):
-    img = Image.new("RGB", (W, H))
-    d = ImageDraw.Draw(img)
-    vgrad(d, DARK_TOP, DARK_BOT) if dark else vgrad(d, LIGHT_TOP, LIGHT_BOT)
-    ink, acc = (WHITE, ORANGE) if dark else (INK, BLUE)
-    glow = (255, 140, 80) if dark else (120, 150, 255)
-    t = page["type"]
+def draw_badge(img, x, y, text, blue=False):
+    d = ImageDraw.Draw(img, "RGBA")
+    f = font(FB, 30)
+    bb = d.textbbox((0, 0), text, font=f)
+    tw = bb[2] - bb[0]
+    bw, bh = tw + 60, 58
+    # 光晕
+    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    col = (37, 99, 235) if blue else (255, 107, 53)
+    gd.rounded_rectangle([x, y, x + bw, y + bh], 29, fill=col + (255,))
+    glow = glow.filter(ImageFilter.GaussianBlur(24))
+    img2 = Image.alpha_composite(img, glow)
+    hl = Image.new("RGBA", img2.size, (0, 0, 0, 0))
+    hd = ImageDraw.Draw(hl)
+    # 渐变 pill（用两段近似）
+    hd.rounded_rectangle([x, y, x + bw, y + bh], 29, fill=col + (255,))
+    hd.rounded_rectangle([x, y, x + bw, y + bh // 2 + 14], 29, fill=(255, 255, 255, 30))
+    img2 = Image.alpha_composite(img2, hl)
+    d = ImageDraw.Draw(img2, "RGBA")
+    d.text((x + 30, y + 10), text, font=f, fill=(255, 255, 255, 255))
+    return img2, bw
 
-    if t == "cover":
-        fb = font(FONT_BOLD, 36)
-        badge = page.get("badge", "")
-        bw = text_w(d, badge, fb) + 80
-        d.rounded_rectangle([(W - bw) / 2, 180, (W + bw) / 2, 250], 35,
-                            outline=acc, width=3)
-        center_text(d, 190, badge, fb, acc)
-        d = title_with_fx(img, d, 330, page["title"], font(FONT_BOLD, 110),
-                          ink, glow)
-        if page.get("sub"):
-            center_text(d, 510, page["sub"], font(FONT_REG, 38), ink)
-        center_text(d, 980, page.get("footer", ""), font(FONT_REG, 30),
-                    (150, 150, 180) if dark else (120, 130, 170))
 
-    elif t == "quote":
-        lines = page["title"].split("\n")
-        y = 360 - len(lines) * 55
-        for ln in lines:
-            d = title_with_fx(img, d, y, ln, font(FONT_BOLD, 84), ink, glow)
-            y += 118
-        if page.get("sub"):
-            center_text(d, y + 30, page["sub"], font(FONT_REG, 38), acc)
+def draw_title_segs(img, x, y, segs, size, deep=True, max_w=None):
+    """混合色标题：segs=[(text,color),...]，返回总宽。"""
+    d = ImageDraw.Draw(img, "RGBA")
+    f = font(FB, size)
+    # 阴影层
+    cx = x
+    for text, color in segs:
+        w = d.textbbox((0, 0), text, font=f)[2]
+        d.text((cx + 3, y + 4), text, font=f, fill=(0, 0, 0, 90))
+        cx += w
+    # 主字
+    cx = x
+    for text, color in segs:
+        w = d.textbbox((0, 0), text, font=f)[2]
+        d.text((cx, y), text, font=f, fill=color + (255,))
+        cx += w
+    return cx - x
 
-    elif t == "bignum":
-        d = title_with_fx(img, d, 90, page["title"], font(FONT_BOLD, 62),
-                          ink, glow)
-        fb = font(FONT_BOLD, 300)
-        num = page["num_text"]
-        center_text(d, 300, num, fb, acc)
-        if page.get("sub"):
-            center_text(d, 680, page["sub"], font(FONT_REG, 40), ink)
-        if page.get("note2"):
-            center_text(d, 760, page["note2"], font(FONT_REG, 32),
-                        (140, 140, 170) if dark else (120, 130, 170))
 
-    elif t == "timeline":
-        d = title_with_fx(img, d, 90, page["title"], font(FONT_BOLD, 62),
-                          ink, glow)
-        items = page["items"]
-        y0 = 540
-        d.line([(180, y0), (W - 180, y0)], fill=acc, width=6)
-        n = len(items)
-        for i, (lab, sub) in enumerate(items):
-            x = 180 + i * (W - 360) / max(n - 1, 1)
-            d.ellipse([x - 28, y0 - 28, x + 28, y0 + 28], fill=acc)
-            bb = d.textbbox((0, 0), lab, font=font(FONT_BOLD, 40))
-            d.text((x - (bb[2] - bb[0]) / 2, y0 - 130), lab,
-                   font=font(FONT_BOLD, 40), fill=ink)
-            bb2 = d.textbbox((0, 0), sub, font=font(FONT_REG, 30))
-            d.text((x - (bb2[2] - bb2[0]) / 2, y0 + 60), sub,
-                   font=font(FONT_REG, 30), fill=ink)
+def draw_hl(img, x, y, w, h):
+    """标注高光（marker）：橙色半透明。"""
+    ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.rounded_rectangle([x, y + h * 0.58, x + w, y + h], 6,
+                         fill=(255, 107, 53, 97))
+    img2 = Image.alpha_composite(img, ov)
+    img.paste(img2)
 
-    elif t == "cards":
-        d = title_with_fx(img, d, 90, page["title"], font(FONT_BOLD, 62),
-                          ink, glow)
-        cards = page["cards"]
-        n = len(cards)
-        cw, gap = (W - 240 - (n - 1) * 40) / n, 40
-        for i, c in enumerate(cards):
-            x0 = 120 + i * (cw + gap)
-            card_fill = (255, 255, 255) if not dark else (32, 38, 96)
-            d.rounded_rectangle([x0, 260, x0 + cw, 900], 26, fill=card_fill)
-            d.ellipse([x0 + 40, 300, x0 + 120, 380], fill=acc)
-            num = str(i + 1)
-            bb = d.textbbox((0, 0), num, font=font(FONT_BOLD, 44))
-            d.text((x0 + 80 - (bb[2] - bb[0]) / 2, 308), num,
-                   font=font(FONT_BOLD, 44), fill=WHITE)
-            d.text((x0 + 40, 420), c[0], font=font(FONT_BOLD, 42), fill=ink)
-            y = 500
-            for seg in c[1].split("；"):
-                d.text((x0 + 40, y), seg[:15], font=font(FONT_REG, 32), fill=ink)
-                y += 50
 
-    elif t == "compare":
-        d = title_with_fx(img, d, 90, page["title"], font(FONT_BOLD, 62),
-                          ink, glow)
-        for i, side in enumerate(page["sides"]):
-            x0 = 120 + i * 900
-            card_fill = (255, 255, 255) if not dark else (32, 38, 96)
-            d.rounded_rectangle([x0, 240, x0 + 820, 900], 26, fill=card_fill)
-            d.text((x0 + 50, 300), side[0], font=font(FONT_BOLD, 46),
-                   fill=acc if i == 0 else ink)
-            y = 400
-            for ln in side[1].split("；"):
-                d.text((x0 + 50, y), ln[:17], font=font(FONT_REG, 34), fill=ink)
-                y += 58
-
-    elif t == "steps":
-        d = title_with_fx(img, d, 90, page["title"], font(FONT_BOLD, 62),
-                          ink, glow)
-        steps = page["steps"]
-        y = 260
-        for i, s in enumerate(steps):
-            d.ellipse([180, y, 260, y + 80], fill=acc)
-            num = str(i + 1)
-            bb = d.textbbox((0, 0), num, font=font(FONT_BOLD, 40))
-            d.text((220 - (bb[2] - bb[0]) / 2, y + 8), num,
-                   font=font(FONT_BOLD, 40), fill=WHITE)
-            d.text((300, y + 10), s, font=font(FONT_BOLD, 42), fill=ink)
-            y += 118
-
-    if t != "cover":
-        d.text((60, 1020), page.get("footer", ""), font=font(FONT_REG, 26),
-               fill=(140, 140, 170) if dark else (130, 140, 180))
-        d.text((W - 120, 1020), f"{page.get('num', '')}", font=font(FONT_REG, 26),
-               fill=(140, 140, 170) if dark else (130, 140, 180))
+def draw_orbit(img, cx, cy):
+    """封面轨道视觉：同心圆环 + 发光球体 + 卫星芯片。"""
+    d = ImageDraw.Draw(img, "RGBA")
+    # 光环
+    for r, w, col in [(360, 2, (255, 255, 255, 26)),
+                      (280, 2, (255, 255, 255, 41)),
+                      (210, 3, (255, 140, 90, 89))]:
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=col, width=w)
+    # 发光球体（径向渐变近似：多层圆）
+    for r, a in [(160, 30), (130, 60), (100, 110), (70, 180)]:
+        d.ellipse([cx - r, cy - r, cx + r, cy + r],
+                  fill=(255, 122, 69, a))
+    d.ellipse([cx - 62, cy - 62, cx + 62, cy + 62], fill=(255, 140, 90, 255))
+    # 脑 emoji
+    em = emoji_img("🧠", 110)
+    img.alpha_composite(em, (cx - 55, cy - 55))
+    # 卫星光点
+    for (sx, sy, col) in [(cx - 300, cy - 190, (255, 176, 136)),
+                          (cx + 310, cy - 80, (126, 162, 255)),
+                          (cx + 210, cy + 260, (255, 255, 255))]:
+        glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow)
+        gd.ellipse([sx - 13, sy - 13, sx + 13, sy + 13], fill=col + (255,))
+        glow = glow.filter(ImageFilter.GaussianBlur(12))
+        img.alpha_composite(glow)
+        d = ImageDraw.Draw(img, "RGBA")
+        d.ellipse([sx - 9, sy - 9, sx + 9, sy + 9], fill=col + (255,))
     return img
 
 
-def page_html(dark, page, footer):
-    bg = "linear-gradient(180deg,#0b1030,#2b1a6b)" if dark \
-        else "linear-gradient(180deg,#eef2ff,#f6f8ff)"
-    ink = "#fff" if dark else "#1b2154"
-    acc = "#FF6B35" if dark else "#2563EB"
+def draw_chip(img, x, y, text):
+    d = ImageDraw.Draw(img, "RGBA")
+    f = font(FB, 28)
+    bb = d.textbbox((0, 0), text, font=f)
+    bw = bb[2] - bb[0] + 48
+    ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.rounded_rectangle([x, y, x + bw, y + 56], 28,
+                         fill=(255, 255, 255, 31),
+                         outline=(255, 255, 255, 56), width=2)
+    img2 = Image.alpha_composite(img, ov)
+    d = ImageDraw.Draw(img2, "RGBA")
+    d.text((x + 24, y + 10), text, font=f, fill=(255, 255, 255, 255))
+    # 原地写回
+    img.paste(img2)
+    return bw
+
+
+def footer(img, left, right, deep=True):
+    d = ImageDraw.Draw(img, "RGBA")
+    f = font(FR, 26)
+    col = (255, 255, 255, 174) if deep else (27, 33, 84, 174)
+    d.text((PAD_X, H - 78), left, font=f, fill=col)
+    bb = d.textbbox((0, 0), right, font=f)
+    d.text((W - PAD_X - (bb[2] - bb[0]), H - 78), right, font=f, fill=col)
+
+
+# ---------------- 页面渲染 ----------------
+
+def render(deep, page, course_name):
+    img = diag_gradient(deep)
+    img = add_blobs(img, deep)
+    d = ImageDraw.Draw(img, "RGBA")
+    ink = (255, 255, 255) if deep else (27, 33, 84)
     t = page["type"]
-    body = ""
+    y0 = 72
+
     if t == "cover":
-        body = '<div class="badge">' + htmllib.escape(page.get("badge", "")) + "</div>\n"
-        body += "<h1 class=\"fx\">" + htmllib.escape(page["title"]) + "</h1>\n"
-        body += "<p class=\"sub\">" + htmllib.escape(page.get("sub", "")) + "</p>"
-    elif t == "quote":
-        body = "<h1 class=\"fx quote\">" + htmllib.escape(page["title"]).replace("\n", "<br>") + "</h1>\n"
-        body += "<p class=\"sub\">" + htmllib.escape(page.get("sub", "")) + "</p>"
-    elif t == "bignum":
-        body = "<h2 class=\"fx\">" + htmllib.escape(page["title"]) + "</h2>\n"
-        body += "<div class=\"bignum\">" + htmllib.escape(page["num_text"]) + "</div>\n"
-        body += "<p class=\"sub\">" + htmllib.escape(page.get("sub", "")) + "</p>"
-    elif t == "timeline":
-        items = "".join(
-            "<div class=\"titem\"><div class=\"tdot\"></div><h4>" + htmllib.escape(a) +
-            "</h4><p>" + htmllib.escape(b) + "</p></div>" for a, b in page["items"])
-        body = "<h2 class=\"fx\">" + htmllib.escape(page["title"]) + "</h2>\n"
-        body += "<div class=\"timeline\">" + items + "</div>"
-    elif t == "cards":
-        cards = "".join(
-            "<div class=\"card\"><div class=\"num\">" + str(i + 1) + "</div><h3>" +
-            htmllib.escape(c[0]) + "</h3><p>" + htmllib.escape(c[1]) + "</p></div>"
-            for i, c in enumerate(page["cards"]))
-        body = "<h2 class=\"fx\">" + htmllib.escape(page["title"]) + "</h2>\n"
-        body += "<div class=\"cards\">" + cards + "</div>"
+        img, _ = draw_badge(img, PAD_X, y0, page.get("badge", ""))
+        # 主标题（支持混合色）
+        segs = page.get("segs") or [(page["title"], ink)]
+        draw_title_segs(img, PAD_X, y0 + 90, segs, 118, deep)
+        if page.get("sub"):
+            d = ImageDraw.Draw(img, "RGBA")
+            d.text((PAD_X, y0 + 250), page["sub"], font=font(FB, 60),
+                   fill=(255, 255, 255, 235) if deep else (27, 33, 84, 235))
+        # 描述
+        if page.get("desc"):
+            d.text((PAD_X, y0 + 360), page["desc"], font=font(FR, 36),
+                   fill=(255, 255, 255, 200) if deep else (27, 33, 84, 200))
+        # chips
+        if page.get("chips"):
+            cx = PAD_X
+            cy = y0 + 480
+            for ch in page["chips"]:
+                w = draw_chip(img, cx, cy, ch)
+                cx += w + 18
+        # 轨道视觉
+        if page.get("visual") == "orbit":
+            img = draw_orbit(img, 1330, 540)
+            # 卫星 chips
+            d = ImageDraw.Draw(img, "RGBA")
+            for (sx, sy, txt) in [(1010, 250, "手脚"), (1560, 330, "眼睛"),
+                                  (1060, 760, "记忆"), (1540, 620, "大脑")]:
+                draw_chip(img, sx, sy, txt)
+        footer(img, page.get("foot_l", "AI 智能体实战训练营"),
+               page.get("foot_r", course_name), deep)
+
+    elif t == "hero":
+        # 大标题页（金句/结论）
+        img, _ = draw_badge(img, PAD_X, y0, page.get("badge", ""),
+                            blue=not deep)
+        segs = page.get("segs") or [(page["title"], ink)]
+        # 居中
+        f = font(FB, 96)
+        total_w = sum(d.textbbox((0, 0), s[0], font=f)[2] for s in segs)
+        draw_title_segs(img, (W - total_w) / 2, 330, segs, 96, deep)
+        if page.get("sub"):
+            d = ImageDraw.Draw(img, "RGBA")
+            f2 = font(FR, 38)
+            bb = d.textbbox((0, 0), page["sub"], font=f2)
+            d.text(((W - (bb[2] - bb[0])) / 2, 560), page["sub"], font=f2,
+                   fill=(255, 255, 255, 200) if deep else (27, 33, 84, 200))
+        footer(img, "AI 智能体实战训练营", course_name, deep)
+
     elif t == "compare":
-        sides = "".join(
-            "<div class=\"side\"><h3>" + htmllib.escape(s[0]) + "</h3><p>" +
-            "<br>".join(htmllib.escape(x) for x in s[1].split("；")) + "</p></div>"
-            for s in page["sides"])
-        body = "<h2 class=\"fx\">" + htmllib.escape(page["title"]) + "</h2>\n"
-        body += "<div class=\"sides\">" + sides + "</div>"
-    elif t == "steps":
-        steps = "".join(
-            "<div class=\"step\"><div class=\"num\">" + str(i + 1) + "</div><p>" +
-            htmllib.escape(s) + "</p></div>"
-            for i, s in enumerate(page["steps"]))
-        body = "<h2 class=\"fx\">" + htmllib.escape(page["title"]) + "</h2>\n"
-        body += "<div class=\"steps\">" + steps + "</div>"
-    note = htmllib.escape(page.get("note", ""))
-    return ("<!DOCTYPE html><html lang=\"zh\"><head><meta charset=\"UTF-8\">\n"
-            "<title>" + htmllib.escape(page.get("title", "")[:16]) + "</title>\n"
-            "<!-- 讲师备注：" + note + " --><style>\n"
-            "body{margin:0;width:1920px;height:1080px;background:" + bg + ";color:" + ink + ";\n"
-            "font-family:\"Noto Sans CJK SC\",\"PingFang SC\",sans-serif;display:flex;\n"
-            "flex-direction:column;align-items:center;justify-content:center;}\n"
-            ".fx{text-shadow:0 4px 24px rgba(0,0,0,.35),0 0 60px " + acc + "55;}\n"
-            ".badge{border:3px solid " + acc + ";color:" + acc + ";border-radius:35px;"
-            "padding:10px 40px;font-size:36px;}\n"
-            "h1{font-size:110px;margin:40px 0;} h1.quote{font-size:84px;text-align:center;}\n"
-            "h2{font-size:62px;} .sub{font-size:40px;} .bignum{font-size:300px;color:" + acc + ";font-weight:900;}\n"
-            ".cards,.sides{display:flex;gap:40px;} .card,.side{background:#fff;color:#1b2154;\n"
-            "border-radius:26px;padding:40px;width:380px;box-shadow:0 8px 30px rgba(37,99,235,.12);}\n"
-            ".side{width:820px;} .num{width:80px;height:80px;border-radius:50%;background:" + acc + ";\n"
-            "color:#fff;font-size:44px;display:flex;align-items:center;justify-content:center;}\n"
-            ".step{display:flex;gap:30px;align-items:center;margin:15px;font-size:44px;}\n"
-            ".timeline{display:flex;gap:60px;} .titem{text-align:center;}\n"
-            ".tdot{width:56px;height:56px;border-radius:50%;background:" + acc + ";margin:0 auto 20px;}\n"
-            ".footer{position:absolute;bottom:40px;font-size:26px;color:#8a8aaa;}\n"
-            "</style></head><body>" + body +
-            "<div class=\"footer\">" + htmllib.escape(footer) + "</div>\n</body></html>")
+        img, _ = draw_badge(img, PAD_X, y0, page.get("badge", ""),
+                            blue=not deep)
+        segs = page.get("segs") or [(page["title"], ink)]
+        draw_title_segs(img, PAD_X, y0 + 90, segs, 78, deep)
+        if page.get("sub"):
+            d = ImageDraw.Draw(img, "RGBA")
+            d.text((PAD_X, y0 + 210), page["sub"], font=font(FR, 36),
+                   fill=(255, 255, 255, 200) if deep else (27, 33, 84, 200))
+        # 双栏玻璃卡
+        for i, side in enumerate(page["sides"]):
+            x0 = PAD_X + i * 880
+            box = (x0, 420, x0 + 832, 920)
+            img.alpha_composite(glass_card(d, box, deep))
+            d = ImageDraw.Draw(img, "RGBA")
+            # 栏目标题
+            tcol = ORANGE_LT if (deep and i == 1) else (ORANGE if i == 1 else ink)
+            if not deep and i == 1:
+                tcol = ORANGE
+            d.text((x0 + 48, 470), side["title"], font=font(FB, 48),
+                   fill=tcol + (255,))
+            # 内容卡
+            d.rounded_rectangle([x0 + 48, 560, x0 + 784, 780], 20,
+                                fill=(255, 255, 255, 26) if deep
+                                else (37, 99, 235, 18))
+            y = 590
+            for ln in side["lines"]:
+                d.text((x0 + 76, y), ln, font=font(FR, 32),
+                       fill=(255, 255, 255, 230) if deep else (27, 33, 84, 230))
+                y += 58
+            # 结论行（带高光）
+            if side.get("conclusion"):
+                f3 = font(FB, 34)
+                cw = d.textbbox((0, 0), side["conclusion"], font=f3)[2]
+                draw_hl(img, x0 + 48, 810, cw + 12, 44)
+                d = ImageDraw.Draw(img, "RGBA")
+                d.text((x0 + 54, 812), side["conclusion"], font=f3,
+                       fill=(255, 255, 255, 255) if deep else (27, 33, 84, 255))
+        footer(img, "AI 智能体实战训练营", course_name, deep)
 
-
-def make_pptx(pages, footer, out):
-    from pptx import Presentation
-    from pptx.util import Inches, Pt
-    from pptx.dml.color import RGBColor
-    from pptx.enum.text import PP_ALIGN
-    prs = Presentation()
-    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
-    for pg in pages:
-        dark = pg.get("dark", False)
-        sl = prs.slides.add_slide(prs.slide_layouts[6])
-        bg = sl.background.fill
-        bg.solid()
-        bg.fore_color.rgb = RGBColor(0x0b, 0x10, 0x30) if dark else RGBColor(0xee, 0xf2, 0xff)
-        ink = RGBColor(0xff, 0xff, 0xff) if dark else RGBColor(0x1b, 0x21, 0x54)
-        acc = RGBColor(0xff, 0x6b, 0x35) if dark else RGBColor(0x25, 0x63, 0xeb)
-        tx = sl.shapes.add_textbox(Inches(0.8), Inches(0.8), Inches(11.7), Inches(5.5))
-        tf = tx.text_frame
-        tf.word_wrap = True
-
-        def para(txt, size, bold=False, color=ink, align=PP_ALIGN.LEFT):
-            p = tf.add_paragraph()
-            p.alignment = align
-            r = p.add_run()
-            r.text = txt
-            r.font.size = Pt(size)
-            r.font.bold = bold
-            r.font.color.rgb = color
-            return p
-
-        t = pg["type"]
-        if t == "cover":
-            para(pg.get("badge", ""), 20, True, acc, PP_ALIGN.CENTER)
-            para(pg["title"], 54, True, ink, PP_ALIGN.CENTER)
-            if pg.get("sub"):
-                para(pg["sub"], 24, False, ink, PP_ALIGN.CENTER)
-        elif t == "quote":
-            for ln in pg["title"].split("\n"):
-                para(ln, 40, True, ink, PP_ALIGN.CENTER)
-            if pg.get("sub"):
-                para(pg["sub"], 22, False, acc, PP_ALIGN.CENTER)
-        elif t == "bignum":
-            para(pg["title"], 32, True, ink, PP_ALIGN.CENTER)
-            para(pg["num_text"], 96, True, acc, PP_ALIGN.CENTER)
-            if pg.get("sub"):
-                para(pg["sub"], 22, False, ink, PP_ALIGN.CENTER)
-        elif t == "timeline":
-            para(pg["title"], 32, True, ink, PP_ALIGN.CENTER)
-            for a, b in pg["items"]:
-                para("● " + a + "：" + b, 20, True)
-        elif t in ("cards", "compare", "steps"):
-            para(pg["title"], 32, True, ink, PP_ALIGN.CENTER)
-            if t == "cards":
-                for i, c in enumerate(pg["cards"]):
-                    para(str(i + 1) + ". " + c[0], 20, True, acc)
-                    para(c[1], 16)
-            elif t == "compare":
-                for s in pg["sides"]:
-                    para(s[0], 20, True, acc)
-                    para(s[1].replace("；", "\n"), 16)
+    elif t == "cards":
+        img, _ = draw_badge(img, PAD_X, y0, page.get("badge", ""),
+                            blue=not deep)
+        segs = page.get("segs") or [(page["title"], ink)]
+        draw_title_segs(img, PAD_X, y0 + 90, segs, 78, deep)
+        if page.get("sub"):
+            d = ImageDraw.Draw(img, "RGBA")
+            d.text((PAD_X, y0 + 210), page["sub"], font=font(FR, 36),
+                   fill=(255, 255, 255, 200) if deep else (27, 33, 84, 200))
+        cards = page["cards"]
+        n = len(cards)
+        cw = (W - PAD_X * 2 - (n - 1) * 36) / n
+        for i, c in enumerate(cards):
+            x0 = PAD_X + i * (cw + 36)
+            box = (x0, 400, x0 + cw, 920)
+            img.alpha_composite(glass_card(d, box, deep))
+            # 顶部色条
+            d = ImageDraw.Draw(img, "RGBA")
+            bar_col = (37, 99, 235) if (not deep and i % 2 == 0) else ORANGE
+            if deep:
+                bar_col = ORANGE if i % 2 == 0 else BLUE
+            d.rounded_rectangle([x0, 400, x0 + cw, 412], 6, fill=bar_col + (255,))
+            # emoji 图标
+            if c.get("icon"):
+                em = emoji_img(c["icon"], 72)
+                img.alpha_composite(em, (int(x0 + 40), 440))
+                ty = 540
             else:
-                for i, s in enumerate(pg["steps"]):
-                    para(str(i + 1) + ". " + s, 20, True)
-        para("", 12)
-        para(footer, 12, False,
-             RGBColor(0x8a, 0x8a, 0xaa) if dark else RGBColor(0x82, 0x8c, 0xb4))
-        if pg.get("note"):
-            sl.notes_slide.placeholders[1].text = "【讲师备注】" + pg["note"]
-    prs.save(out)
+                # 编号圆徽
+                d.ellipse([x0 + 40, 440, x0 + 114, 514], fill=ORANGE + (255,))
+                num = str(i + 1)
+                f4 = font(FB, 36)
+                bb = d.textbbox((0, 0), num, font=f4)
+                d.text((x0 + 77 - (bb[2] - bb[0]) / 2, 448), num, font=f4,
+                       fill=(255, 255, 255, 255))
+                ty = 540
+            d.text((x0 + 40, ty), c["title"], font=font(FB, 44),
+                   fill=ink + (255,))
+            y = ty + 80
+            for ln in c["lines"]:
+                d.text((x0 + 40, y), ln, font=font(FR, 32),
+                       fill=(255, 255, 255, 210) if deep else (27, 33, 84, 210))
+                y += 54
+        footer(img, "AI 智能体实战训练营", course_name, deep)
+
+    elif t == "bignum":
+        img, _ = draw_badge(img, PAD_X, y0, page.get("badge", ""),
+                            blue=not deep)
+        segs = page.get("segs") or [(page["title"], ink)]
+        draw_title_segs(img, PAD_X, y0 + 90, segs, 78, deep)
+        # 巨型数字（带光晕）
+        num = page["num_text"]
+        f5 = font(FB, 340)
+        d = ImageDraw.Draw(img, "RGBA")
+        bb = d.textbbox((0, 0), num, font=f5)
+        nx = (W - (bb[2] - bb[0])) / 2
+        # 光晕
+        glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow)
+        gd.text((nx, 330), num, font=f5, fill=ORANGE + (80,))
+        glow = glow.filter(ImageFilter.GaussianBlur(40))
+        img = Image.alpha_composite(img, glow)
+        d = ImageDraw.Draw(img, "RGBA")
+        d.text((nx + 4, 334), num, font=f5, fill=(0, 0, 0, 80))
+        d.text((nx, 330), num, font=f5, fill=ORANGE + (255,))
+        if page.get("sub"):
+            f6 = font(FR, 40)
+            bb2 = d.textbbox((0, 0), page["sub"], font=f6)
+            d.text(((W - (bb2[2] - bb2[0])) / 2, 760), page["sub"], font=f6,
+                   fill=(255, 255, 255, 210) if deep else (27, 33, 84, 210))
+        footer(img, "AI 智能体实战训练营", course_name, deep)
+
+    elif t == "timeline":
+        img, _ = draw_badge(img, PAD_X, y0, page.get("badge", ""),
+                            blue=not deep)
+        segs = page.get("segs") or [(page["title"], ink)]
+        draw_title_segs(img, PAD_X, y0 + 90, segs, 78, deep)
+        items = page["items"]
+        n = len(items)
+        y_line = 560
+        d = ImageDraw.Draw(img, "RGBA")
+        line_col = ORANGE if deep else BLUE
+        d.line([(180, y_line), (W - 180, y_line)], fill=line_col + (255,), width=6)
+        for i, (lab, sub) in enumerate(items):
+            x = 180 + i * (W - 360) / max(n - 1, 1)
+            # 节点（发光）
+            glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            gd = ImageDraw.Draw(glow)
+            gd.ellipse([x - 30, y_line - 30, x + 30, y_line + 30],
+                       fill=line_col + (120,))
+            glow = glow.filter(ImageFilter.GaussianBlur(16))
+            img.alpha_composite(glow)
+            d = ImageDraw.Draw(img, "RGBA")
+            d.ellipse([x - 26, y_line - 26, x + 26, y_line + 26],
+                      fill=line_col + (255,))
+            d.ellipse([x - 10, y_line - 10, x + 10, y_line + 10],
+                      fill=(255, 255, 255, 255))
+            # 标签
+            f7 = font(FB, 44)
+            bb = d.textbbox((0, 0), lab, font=f7)
+            d.text((x - (bb[2] - bb[0]) / 2, y_line - 140), lab, font=f7,
+                   fill=ink + (255,))
+            f8 = font(FR, 32)
+            bb2 = d.textbbox((0, 0), sub, font=f8)
+            d.text((x - (bb2[2] - bb2[0]) / 2, y_line + 70), sub, font=f8,
+                   fill=(255, 255, 255, 200) if deep else (27, 33, 84, 200))
+        footer(img, "AI 智能体实战训练营", course_name, deep)
+
+    elif t == "steps":
+        img, _ = draw_badge(img, PAD_X, y0, page.get("badge", ""),
+                            blue=not deep)
+        segs = page.get("segs") or [(page["title"], ink)]
+        draw_title_segs(img, PAD_X, y0 + 90, segs, 78, deep)
+        steps = page["steps"]
+        y = 380
+        d = ImageDraw.Draw(img, "RGBA")
+        for i, s in enumerate(steps):
+            # 编号圆徽（渐变近似+光晕）
+            glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            gd = ImageDraw.Draw(glow)
+            gd.ellipse([140, y - 8, 214, y + 66], fill=ORANGE + (110,))
+            glow = glow.filter(ImageFilter.GaussianBlur(14))
+            img.alpha_composite(glow)
+            d = ImageDraw.Draw(img, "RGBA")
+            d.ellipse([148, y, 222, y + 74], fill=ORANGE + (255,))
+            num = str(i + 1)
+            f9 = font(FB, 36)
+            bb = d.textbbox((0, 0), num, font=f9)
+            d.text((185 - (bb[2] - bb[0]) / 2, y + 12), num, font=f9,
+                   fill=(255, 255, 255, 255))
+            # 连接线
+            if i < len(steps) - 1:
+                d.line([(185, y + 74), (185, y + 118)], fill=ORANGE + (120,), width=4)
+            d.text((260, y + 8), s, font=font(FB, 46), fill=ink + (255,))
+            y += 128
+        footer(img, "AI 智能体实战训练营", course_name, deep)
+
+    bg = Image.new("RGBA", img.size, (11, 16, 48, 255))
+    return Image.alpha_composite(bg, img).convert("RGB")
 
 
 def main():
     course = pathlib.Path(sys.argv[1])
     ns = {}
     exec((course / "课件" / "_页面.py").read_text(encoding="utf-8"), ns)
-    pages, footer = ns["PAGES"], ns["FOOTER"]
+    pages, cname = ns["PAGES"], ns.get("COURSE", course.name)
     outdir = course / "课件"
     (outdir / "png").mkdir(exist_ok=True)
+    for i, pg in enumerate(pages, 1):
+        img = render(pg.get("dark", True), pg, cname)
+        img.save(outdir / "png" / f"{i:02d}.png")
+    # pptx：用 PNG 全出血（标本管线：HTML->PNG->pptx 全出血）
+    from pptx import Presentation
+    from pptx.util import Inches
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    for i, pg in enumerate(pages, 1):
+        sl = prs.slides.add_slide(prs.slide_layouts[6])
+        sl.shapes.add_picture(str(outdir / "png" / f"{i:02d}.png"),
+                              Inches(0), Inches(0),
+                              width=Inches(13.333), height=Inches(7.5))
+        if pg.get("note"):
+            sl.notes_slide.placeholders[1].text = "【讲师备注】" + pg["note"]
+    prs.save(outdir / "课件.pptx")
+    # html：占位源文件（标本管线用 playwright，本环境改走 PIL 直绘）
     (outdir / "html").mkdir(exist_ok=True)
     for i, pg in enumerate(pages, 1):
-        pg["num"] = i
-        dark = pg.get("dark", False)
-        img = draw_page(dark, pg)
-        img.save(outdir / "png" / f"{i:02d}.png")
         (outdir / "html" / f"{i:02d}-{pg['type']}.html").write_text(
-            page_html(dark, pg, footer), encoding="utf-8")
-    make_pptx(pages, footer, outdir / "课件.pptx")
+            "<!-- 标本级页面由 PIL 直绘，HTML 为占位源文件\n讲师备注："
+            + htmllib.escape(pg.get("note", "")) + " -->\n",
+            encoding="utf-8")
     print(course.name + ": " + str(len(pages)) + " 页 done")
 
 
