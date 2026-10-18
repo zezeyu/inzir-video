@@ -133,7 +133,11 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
   const timerRef = useRef<number | null>(null);
   // 朗读提示文案序号
   const [scriptIdx, setScriptIdx] = useState(0);
-  // 试听 URL：文件变才重建，卸载时释放
+
+  // 上传/保存
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [upFile, setUpFile] = useState<File | null>(null);
+  // 试听 URL：文件变才重建，变旧时释放
   const previewUrl = useMemo(() => {
     const f = upFile ?? recBlob;
     return f ? URL.createObjectURL(f) : "";
@@ -143,10 +147,6 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
-
-  // 上传/保存
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [upFile, setUpFile] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
