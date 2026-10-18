@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""引知智影 CLI：给智能体用的命令行接口。
+
+用法：
+    inzir video "海口到北京汽车托运报价" --count 3
+    inzir wait <task_id>
+    inzir status <task_id>
+    inzir voices
+    inzir avatars
+    inzir digital-human --avatar <id> --script "你好"
+    inzir works
+
+要求本机 client_api 服务运行中（桌面端启动后自动运行）。
+"""
+import argparse
+import json
+import sys
+import time
+import urllib.request
+import urllib.error
+
+BASE = "http://127.0.0.1:8765"
+
+
+def api(method: str, path: str, data: dict | None = None) -> dict:
+    body = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(
+        BASE + path, data=body, method=method,
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            err = json.loads(e.read().decode())
+            msg = err.get("message", str(e))
+        except Exception:
+            msg = str(e)
+        print(f"接口报错: {msg}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        print(f"连接失败（client_api 未运行？）: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def cmd_video(a):
+    r = api("POST", "/api/agent/video", {
+        "subject": a.subject,
+        "script": a.script or "",
+        "voice": a.voice or "",
+        "template": a.template,
+        "video_count": a.count,
+        "aspect": a.aspect,
+        "bgm": a.bgm,
+    })
+    task_id = r.get("data", {}).get("task_id", r.get("task_id", ""))
+    print(task_id)
+    if a.wait:
+        cmd_wait(argparse.Namespace(task_id=task_id, timeout=a.timeout))
+
+
+def cmd_wait(a):
+    deadline = time.time() + a.timeout
+    while time.time() < deadline:
+        r = api("GET", f"/api/agent/tasks/{a.task_id}")
+        d = r.get("data", r)
+        st = d.get("status", "")
+        if st == "done":
+            urls = d.get("video_urls") or []
+            print(json.dumps({"status": "done", "video_urls": urls}, ensure_ascii=False))
+            return
+        if st == "failed":
+            print(json.dumps({"status": "failed", "error": d.get("error", "")}, ensure_ascii=False))
+            sys.exit(1)
+        time.sleep(5)
+    print(json.dumps({"status": "timeout"}, ensure_ascii=False))
+    sys.exit(2)
+
+
+def cmd_status(a):
+    r = api("GET", f"/api/agent/tasks/{a.task_id}")
+    d = r.get("data", r)
+    print(json.dumps({
+        "status": d.get("status"),
+        "progress": d.get("progress"),
+        "stage": d.get("stage"),
+        "video_urls": d.get("video_urls") or [],
+    }, ensure_ascii=False))
+
+
+def cmd_voices(_a):
+    r = api("GET", "/api/agent/voices")
+    print(json.dumps(r.get("data", r), ensure_ascii=False))
+
+
+def cmd_avatars(_a):
+    r = api("GET", "/api/agent/avatars")
+    print(json.dumps(r.get("data", r), ensure_ascii=False))
+
+
+def cmd_dh(a):
+    r = api("POST", "/api/agent/digital-human", {
+        "avatar_id": a.avatar, "script": a.script, "voice": a.voice or "",
+    })
+    print(json.dumps(r.get("data", r), ensure_ascii=False))
+
+
+def cmd_works(a):
+    r = api("GET", f"/api/agent/works?limit={a.limit}")
+    print(json.dumps(r.get("data", r), ensure_ascii=False))
+
+
+def main():
+    p = argparse.ArgumentParser(prog="inzir", description="引知智影智能体 CLI")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    v = sub.add_parser("video", help="剪视频")
+    v.add_argument("subject", help="视频主题")
+    v.add_argument("--script", default="", help="口播文案（空=AI 写）")
+    v.add_argument("--voice", default="", help="音色 ID")
+    v.add_argument("--template", default="auto", help="模板")
+    v.add_argument("--count", type=int, default=1, help="版本数 1~5")
+    v.add_argument("--aspect", default="9:16", help="9:16 / 16:9")
+    v.add_argument("--bgm", default="auto", help="auto/none/音乐名")
+    v.add_argument("--wait", action="store_true", help="等待完成")
+    v.add_argument("--timeout", type=int, default=1800, help="等待超时秒")
+    v.set_defaults(fn=cmd_video)
+
+    w = sub.add_parser("wait", help="等待任务完成")
+    w.add_argument("task_id")
+    w.add_argument("--timeout", type=int, default=1800)
+    w.set_defaults(fn=cmd_wait)
+
+    s = sub.add_parser("status", help="查任务状态")
+    s.add_argument("task_id")
+    s.set_defaults(fn=cmd_status)
+
+    sub.add_parser("voices", help="音色列表").set_defaults(fn=cmd_voices)
+    sub.add_parser("avatars", help="数字人形象列表").set_defaults(fn=cmd_avatars)
+
+    d = sub.add_parser("digital-human", help="做数字人视频")
+    d.add_argument("--avatar", required=True, help="形象 ID")
+    d.add_argument("--script", required=True, help="口播文案")
+    d.add_argument("--voice", default="", help="音色 ID")
+    d.set_defaults(fn=cmd_dh)
+
+    wk = sub.add_parser("works", help="作品列表")
+    wk.add_argument("--limit", type=int, default=20)
+    wk.set_defaults(fn=cmd_works)
+
+    a = p.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

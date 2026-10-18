@@ -1,38 +1,25 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bot, Copy, KeyRound } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
+import { Bot, Check, Copy } from "lucide-react";
 import { Card, CardBody } from "./ui/card";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
-import { get, post } from "../lib/api";
+import { get } from "../lib/api";
 
-/** 智能体 API：生成 Key，智能体凭 Key 调 /api/agent/* */
+/** 智能体接入：一键复制话术（含 Key），粘贴给智能体即用。 */
 export function AgentApiCard() {
-  const qc = useQueryClient();
-  const [showKey, setShowKey] = useState(false);
-  const [newKey, setNewKey] = useState("");
+  const [copied, setCopied] = useState(false);
 
-  const { data } = useQuery({
-    queryKey: ["agent-api-key"],
-    queryFn: () => get<{ has_key: boolean; masked: string }>("/api/agent/key"),
-  });
-
-  const genM = useMutation({
-    mutationFn: () => post<{ key: string }>("/api/agent/key/generate", {}),
-    onSuccess: (r) => {
-      setNewKey(r.key);
-      setShowKey(true);
-      qc.invalidateQueries({ queryKey: ["agent-api-key"] });
+  const copyM = useMutation({
+    mutationFn: async () => {
+      const r = await get<{ skill: string }>("/api/agent/skill");
+      await navigator.clipboard.writeText(r.skill);
+      return r.skill;
     },
-  });
-
-  const revokeM = useMutation({
-    mutationFn: () => post("/api/agent/key/revoke", {}),
     onSuccess: () => {
-      setNewKey("");
-      setShowKey(false);
-      qc.invalidateQueries({ queryKey: ["agent-api-key"] });
+      setCopied(true);
+      setTimeout(() => setCopied(false), 3000);
     },
+    onError: () => alert("复制失败，请重试"),
   });
 
   return (
@@ -43,66 +30,12 @@ export function AgentApiCard() {
           智能体 API
         </div>
         <div className="text-[13px] text-ink-mute mb-4">
-          给外部 AI 智能体用的接口：凭 Key 调用剪视频、做数字人、查作品。接口文档见{" "}
-          <span className="font-mono text-xs bg-canvas px-1.5 py-0.5 rounded">/api/docs</span>
+          点一下按钮，复制智能体调用话术（含 inzir 命令行用法）。粘贴给你的 AI 智能体，它就能调本软件剪视频、做数字人。
         </div>
-
-        {newKey && showKey ? (
-          <div className="mb-3">
-            <div className="text-xs text-ink-mute mb-1">新 Key（只显示一次，请复制保存）：</div>
-            <div className="flex gap-2">
-              <Input value={newKey} readOnly className="font-mono text-xs flex-1" />
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => navigator.clipboard.writeText(newKey)}
-              >
-                <Copy size={14} />
-                复制
-              </Button>
-            </div>
-          </div>
-        ) : data?.has_key ? (
-          <div className="text-sm mb-3">
-            <span className="text-ink-mute">当前 Key：</span>
-            <span className="font-mono text-xs bg-canvas px-2 py-1 rounded">{data.masked}</span>
-          </div>
-        ) : (
-          <div className="text-sm text-ink-mute mb-3">未启用</div>
-        )}
-
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            onClick={() => genM.mutate()}
-            disabled={genM.isPending}
-          >
-            <KeyRound size={14} />
-            {data?.has_key ? "重新生成" : "生成 Key"}
-          </Button>
-          {data?.has_key && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => revokeM.mutate()}
-              disabled={revokeM.isPending}
-              className="!text-red-600 !border-red-200"
-            >
-              停用
-            </Button>
-          )}
-          <a
-            href="/api/docs"
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs text-primary underline self-center ml-1"
-          >
-            接口文档
-          </a>
-        </div>
-        <div className="text-xs text-ink-mute mt-3">
-          智能体调用示例：<span className="font-mono">curl -H "X-Agent-Key: 你的Key" http://127.0.0.1:8765/api/agent/capabilities</span>
-        </div>
+        <Button onClick={() => copyM.mutate()} disabled={copyM.isPending}>
+          {copied ? <Check size={16} /> : <Copy size={16} />}
+          {copyM.isPending ? "生成中…" : copied ? "已复制，去粘贴给智能体吧" : "复制智能体接入话术"}
+        </Button>
       </CardBody>
     </Card>
   );
