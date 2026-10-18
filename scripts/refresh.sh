@@ -25,6 +25,9 @@ if [ "$SCRIPT_HASH_BEFORE" != "$SCRIPT_HASH_AFTER" ]; then
 fi
 echo "代码已是最新"
 
+# inzir CLI 可执行权限（git 会记住，但保险起见每次确保）
+chmod +x "$REPO/inzir" 2>/dev/null || true
+
 echo "== 3/5 构建前端 =="
 (cd desktop-web && npm run build)
 
