@@ -297,6 +297,21 @@ def assemble_video_params(req: TaskSubmitRequest) -> VideoParams:
         req.subject, params.packaging_template
     )
     params.cover_title_locked = False
+    # 细剪直通（智能体/API 调用）：有值才覆盖，无值走默认/模板逻辑
+    if req.video_transition_mode:
+        params.video_transition_mode = req.video_transition_mode
+    if req.text_fore_color:
+        params.text_fore_color = req.text_fore_color
+    if req.font_size:
+        params.font_size = int(req.font_size)
+    if req.subtitle_position:
+        params.subtitle_position = req.subtitle_position
+    if req.font_name:
+        params.font_name = req.font_name
+    if req.subtitle_highlight_style:
+        params.subtitle_highlight_style = req.subtitle_highlight_style
+    if req.voice_rate:
+        params.voice_rate = float(req.voice_rate)
 
     local_materials: list[MaterialInfo] = []
     if params.video_source == "local":

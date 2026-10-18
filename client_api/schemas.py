@@ -33,6 +33,14 @@ class TaskSubmitRequest(BaseModel):
     bgm_volume: float = 0.15
     # 克隆音色「我的声音」：clone_voices 的 id；有值时 voice_name 被改写走 VoxCPM
     clone_voice_id: str = ""
+    # 细剪（智能体/高级调用）：转场、字幕样式、语速，空=走默认/模板
+    video_transition_mode: str | None = None
+    text_fore_color: str | None = None
+    font_size: int | None = None
+    subtitle_position: str | None = None
+    font_name: str | None = None
+    subtitle_highlight_style: str | None = None
+    voice_rate: float | None = None
 
 
 class TaskPatchRequest(BaseModel):

@@ -49,10 +49,19 @@ def cmd_video(a):
         "subject": a.subject,
         "script": a.script or "",
         "voice": a.voice or "",
+        "clone_voice_id": a.clone_voice or "",
+        "voice_rate": a.voice_rate,
         "template": a.template,
         "video_count": a.count,
         "aspect": a.aspect,
         "bgm": a.bgm,
+        "bgm_volume": a.bgm_volume,
+        "transition": a.transition or "",
+        "subtitle_color": a.subtitle_color or "",
+        "subtitle_size": a.subtitle_size or 0,
+        "subtitle_pos": a.subtitle_pos or "",
+        "font": a.font or "",
+        "highlight": a.highlight or "",
     })
     task_id = r.get("data", {}).get("task_id", r.get("task_id", ""))
     print(task_id)
@@ -111,6 +120,54 @@ def cmd_works(a):
     print(json.dumps(r.get("data", r), ensure_ascii=False))
 
 
+def cmd_clone_voices(_a):
+    r = api("GET", "/api/agent/clone-voices")
+    print(json.dumps(r.get("data", r), ensure_ascii=False))
+
+
+def api_upload(path: str, file_path: str, name: str) -> dict:
+    """multipart 文件上传（克隆音色用）。"""
+    import mimetypes
+    import uuid
+    boundary = uuid.uuid4().hex
+    with open(file_path, "rb") as f:
+        file_bytes = f.read()
+    filename = file_path.split("/")[-1]
+    ctype = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    parts = []
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="name"\r\n\r\n{name}\r\n'.encode())
+    parts.append(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+        f'Content-Type: {ctype}\r\n\r\n'.encode() + file_bytes + b'\r\n'
+    )
+    parts.append(f'--{boundary}--\r\n'.encode())
+    body = b"".join(parts)
+    req = urllib.request.Request(
+        BASE + path, data=body, method="POST",
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            err = json.loads(e.read().decode())
+            msg = err.get("message", str(e))
+        except Exception:
+            msg = str(e)
+        print(f"接口报错: {msg}", file=sys.stderr)
+        sys.exit(1)
+
+
+def cmd_clone_voice(a):
+    import os
+    if not os.path.isfile(a.audio):
+        print(f"文件不存在: {a.audio}", file=sys.stderr)
+        sys.exit(1)
+    r = api_upload("/api/voice/cloned", a.audio, a.name or "我的声音")
+    print(json.dumps(r.get("data", r), ensure_ascii=False))
+
+
 def main():
     p = argparse.ArgumentParser(prog="inzir", description="引知智影智能体 CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -123,6 +180,15 @@ def main():
     v.add_argument("--count", type=int, default=1, help="版本数 1~5")
     v.add_argument("--aspect", default="9:16", help="9:16 / 16:9")
     v.add_argument("--bgm", default="auto", help="auto/none/音乐名")
+    v.add_argument("--bgm-volume", type=float, default=0.45, help="BGM 音量 0~1")
+    v.add_argument("--voice-rate", type=float, default=1.25, help="语速")
+    v.add_argument("--clone-voice", default="", help="克隆音色 ID（覆盖 --voice）")
+    v.add_argument("--transition", default="", help="转场: Shuffle/FadeIn/FadeOut/SlideIn/SlideOut/ZoomIn/ZoomOut/FlashIn/FlashOut/BlurIn/BlurOut")
+    v.add_argument("--subtitle-color", default="", help="字幕颜色，如 #FFFFFF")
+    v.add_argument("--subtitle-size", type=int, default=0, help="字幕字号，0=默认")
+    v.add_argument("--subtitle-pos", default="", help="字幕位置 top/bottom/center")
+    v.add_argument("--font", default="", help="字幕字体文件")
+    v.add_argument("--highlight", default="", help="花字 none/block/marker/color")
     v.add_argument("--wait", action="store_true", help="等待完成")
     v.add_argument("--timeout", type=int, default=1800, help="等待超时秒")
     v.set_defaults(fn=cmd_video)
@@ -137,6 +203,13 @@ def main():
     s.set_defaults(fn=cmd_status)
 
     sub.add_parser("voices", help="音色列表").set_defaults(fn=cmd_voices)
+    sub.add_parser("clone-voices", help="克隆音色列表").set_defaults(fn=cmd_clone_voices)
+
+    cv = sub.add_parser("clone-voice", help="克隆音色：上传 10~30 秒音频样本")
+    cv.add_argument("audio", help="音频文件路径（wav/mp3/m4a）")
+    cv.add_argument("--name", default="", help="音色名称")
+    cv.set_defaults(fn=cmd_clone_voice)
+
     sub.add_parser("avatars", help="数字人形象列表").set_defaults(fn=cmd_avatars)
 
     d = sub.add_parser("digital-human", help="做数字人视频")

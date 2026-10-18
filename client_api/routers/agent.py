@@ -16,10 +16,20 @@ class AgentVideoRequest(BaseModel):
     subject: str = Field(..., description="视频主题，如：海口到北京汽车托运报价")
     script: str = Field("", description="口播文案（空=AI 按主题写）")
     voice: str = Field("", description="音色 ID（空=默认）")
+    clone_voice_id: str = Field("", description="克隆音色 ID（我的声音，有值时覆盖 voice）")
+    voice_rate: float = Field(1.25, description="语速，默认 1.25")
     template: str = Field("auto", description="包装模板：auto 或 price_crash/knowledge/clean_news/beat_story/home_vlog")
     video_count: int = Field(1, ge=1, le=5, description="版本数 1~5")
     aspect: str = Field("9:16", description="画幅：9:16 竖屏 / 16:9 横屏")
     bgm: str = Field("auto", description="背景音乐：auto/none/音乐名")
+    bgm_volume: float = Field(0.45, description="BGM 音量 0~1，默认 0.45")
+    # 细剪
+    transition: str = Field("", description="转场动画：Shuffle/FadeIn/FadeOut/SlideIn/SlideOut/ZoomIn/ZoomOut/FlashIn/FlashOut/BlurIn/BlurOut，空=模板默认")
+    subtitle_color: str = Field("", description="字幕颜色，如 #FFFFFF，空=默认")
+    subtitle_size: int = Field(0, description="字幕字号，0=默认")
+    subtitle_pos: str = Field("", description="字幕位置：top/bottom/center，空=默认")
+    font: str = Field("", description="字幕字体文件名，空=默认")
+    highlight: str = Field("", description="花字样式：none/block/marker/color，空=默认")
     callback_url: str = Field("", description="完成回调 URL（空=轮询查询）")
 
 
@@ -48,10 +58,19 @@ inzir video "视频主题" [选项]
 选项：
   --script "口播文案"    空=AI 按主题写
   --voice 音色ID          空=默认
+  --clone-voice ID        克隆音色（我的声音），有值时覆盖 --voice
+  --voice-rate 1.25       语速，默认 1.25
   --template 模板名        auto 或 price_crash/knowledge/clean_news/beat_story/home_vlog
   --count N              版本数 1~5，默认 1
   --aspect 9:16          9:16 竖屏 / 16:9 横屏
   --bgm auto             auto/none/音乐名
+  --bgm-volume 0.45      BGM 音量 0~1，默认 0.45
+  --transition 转场       Shuffle/FadeIn/FadeOut/SlideIn/SlideOut/ZoomIn/ZoomOut/FlashIn/FlashOut/BlurIn/BlurOut，空=模板默认
+  --subtitle-color "#FFFFFF"  字幕颜色，空=默认
+  --subtitle-size 60     字幕字号，0=默认
+  --subtitle-pos bottom  字幕位置 top/bottom/center，空=默认
+  --font 字体文件         字幕字体，空=默认
+  --highlight 样式        花字 none/block/marker/color，空=默认
   --wait                 提交后等待完成（返回成片地址）
 返回：task_id（任务 ID）
 
@@ -64,13 +83,17 @@ inzir status <task_id>
 ### 4. 可用音色
 inzir voices
 
-### 5. 数字人形象列表
+### 5. 克隆音色（我的声音）
+inzir clone-voices                      # 列表
+inzir clone-voice <音频文件> --name "我的声音"   # 上传 10~30 秒样本克隆
+
+### 6. 数字人形象列表
 inzir avatars
 
-### 6. 做数字人视频
+### 7. 做数字人视频
 inzir digital-human --avatar <形象ID> --script "口播文案" [--voice 音色ID]
 
-### 7. 已做好的作品
+### 8. 已做好的作品
 inzir works [--limit 20]
 
 ## 典型流程
@@ -99,6 +122,7 @@ def capabilities():
                 "generate": "POST /api/agent/digital-human — 生成数字人视频",
             },
             "voices": "GET /api/agent/voices — 可用音色列表",
+            "clone_voices": "GET /api/agent/clone-voices — 克隆音色（我的声音）列表",
             "works": "GET /api/agent/works — 已做好的作品",
         },
     }
@@ -113,15 +137,26 @@ def agent_create_video(body: AgentVideoRequest):
         "video_script": body.script,
         "video_script_prompt": "",
         "voice_name": body.voice,
+        "clone_voice_id": body.clone_voice_id,
+        "voice_rate": body.voice_rate,
         "packaging_template": body.template,
         "video_count": body.video_count,
         "video_aspect": body.aspect,
         "bgm_type": "auto" if body.bgm == "auto" else ("none" if body.bgm == "none" else "custom"),
         "bgm_file": "" if body.bgm in ("auto", "none") else body.bgm,
+        "bgm_volume": body.bgm_volume,
+        # 细剪
+        "video_transition_mode": body.transition or None,
+        "text_fore_color": body.subtitle_color or None,
+        "font_size": body.subtitle_size or None,
+        "subtitle_position": body.subtitle_pos or None,
+        "font_name": body.font or None,
+        "subtitle_highlight_style": body.highlight or None,
     }
-    # 复用 tasks 的创建逻辑
+    # 复用 tasks 的创建逻辑（过滤空值，None/"" 都不传）
     from client_api.schemas import TaskSubmitRequest
-    req = TaskSubmitRequest(**{k: v for k, v in inner.items() if v != "" or k in ("video_script", "voice_name", "bgm_file")})
+    keep = {"video_script", "voice_name", "bgm_file"}
+    req = TaskSubmitRequest(**{k: v for k, v in inner.items() if v is not None and (v != "" or k in keep)})
     result = tasks_router.create_task(req)
     return result
 
@@ -155,6 +190,12 @@ def agent_dh(body: AgentDhRequest):
             "voice": body.voice,
         })
     raise HTTPException(501, "数字人合成功能未就绪（S7b 未交付）")
+
+
+@router.get("/clone-voices", summary="智能体：克隆音色（我的声音）列表")
+def agent_clone_voices():
+    from client_api.routers import voice as voice_router
+    return voice_router.list_cloned_voices()
 
 
 @router.get("/works", summary="智能体：已做好的作品列表")
