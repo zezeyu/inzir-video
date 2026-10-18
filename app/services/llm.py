@@ -1122,6 +1122,66 @@ def polish_script(
     return ""
 
 
+def rewrite_script_variant(
+    video_script: str,
+    variant_index: int,
+    language: str = "",
+    app_config=None,
+) -> str:
+    """多版本文案改写：基于原稿改写出不同表达的版本（V2+ 用）。
+
+    要求：保留核心事实（产品/价格/电话等数据原样），换钩子、换结构、
+    换表达。失败返回空字符串，调用方回退到原稿。
+    """
+    original = (video_script or "").strip()
+    if not original:
+        return ""
+    prompt = f"""# Role: 短视频口播文案改写
+
+## 任务
+把下面的口播文案改写成第 {variant_index} 个不同版本。要求：
+1. 核心事实必须原样保留（店名、产品名、价格、电话、地址等数据一个字不改）；
+2. 换开头钩子：不能用原稿的开头句，换一种吸引注意的方式；
+3. 换表达：同样的意思，用不同的说法讲出来，口语化、去 AI 腔；
+4. 长度与原稿相当，段落数一致；
+5. 只输出改写后的文案正文，不要解释、不要标题、不要 * # 等装饰符号。
+
+## 原稿
+{original}
+
+## 改写版本
+"""
+    def format_response(response):
+        response = response.replace("*", "").replace("#", "")
+        response = re.sub(r"\[(?!/?\s*pause\b)[^\]]*\]", "", response)
+        paragraphs = [p.strip() for p in response.split("\n\n") if p.strip()]
+        return "\n\n".join(paragraphs)
+
+    for attempt in range(_max_retries):
+        try:
+            if app_config is None:
+                response = _generate_response(
+                    prompt=prompt,
+                    model_override=fast_model_override(),
+                )
+            else:
+                response = _generate_response(
+                    prompt=prompt,
+                    app_config=app_config,
+                    model_override=fast_model_override(app_config),
+                )
+            rewritten = format_response(response or "")
+            if rewritten and rewritten != original:
+                logger.success(f"rewrote script variant {variant_index}")
+                return rewritten
+        except Exception as e:
+            logger.error(f"failed to rewrite script variant: {e}")
+        if attempt < _max_retries - 1:
+            logger.warning(f"rewrite variant failed, retrying... {attempt + 1}")
+    logger.warning("script variant rewrite failed, falling back to original")
+    return ""
+
+
 def _strip_code_fence(text: str) -> str:
     """Strip a surrounding markdown code fence from an LLM response.
 

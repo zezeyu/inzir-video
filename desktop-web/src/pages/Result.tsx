@@ -42,7 +42,11 @@ export function Result() {
     );
   }
 
-  const videoUrl = view.video_url ? mediaUrl(view.video_url) : null;
+  // 多版本预览：video_urls 有多个时给切换 tab
+  const [versionIdx, setVersionIdx] = useState(0);
+  const allUrls = (view.video_urls?.length ? view.video_urls : (view.video_url ? [view.video_url] : []))
+    .map((u) => mediaUrl(u));
+  const currentUrl = allUrls[Math.min(versionIdx, allUrls.length - 1)] || null;
   const again = () => {
     reset();
     nav("/create");
@@ -55,10 +59,30 @@ export function Result() {
       <div className="grid grid-cols-5 gap-6 mt-5">
         {/* 播放区 */}
         <div className="col-span-3">
+          {/* 多版本切换 */}
+          {allUrls.length > 1 && (
+            <div className="flex gap-2 mb-3">
+              {allUrls.map((_, i) => (
+                <button
+                  key={i}
+                  onClick={() => setVersionIdx(i)}
+                  className={
+                    "px-4 py-1.5 rounded-full text-sm border transition-colors " +
+                    (versionIdx === i
+                      ? "bg-primary border-primary text-white font-bold"
+                      : "border-line text-ink-soft hover:border-primary/40")
+                  }
+                >
+                  版本 {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
           <Card className="overflow-hidden">
-            {videoUrl ? (
+            {currentUrl ? (
               <video
-                src={videoUrl}
+                key={currentUrl}
+                src={currentUrl}
                 controls
                 className="w-full aspect-video bg-black"
               />
@@ -70,8 +94,8 @@ export function Result() {
             )}
           </Card>
           <div className="flex gap-3 mt-4 flex-wrap">
-            {videoUrl && (
-              <a href={videoUrl} download>
+            {currentUrl && (
+              <a href={currentUrl} download>
                 <Button>
                   <Download size={16} />
                   保存到电脑
@@ -88,7 +112,7 @@ export function Result() {
 
         {showPublish && view && (
           <PublishDialog
-            videoPath={view.video_files?.[0] || view.video_url || ""}
+            videoPath={view.video_files?.[Math.min(versionIdx, view.video_files.length - 1)] || view.video_url || ""}
             videoTitle={view.title || "未命名视频"}
             onClose={() => setShowPublish(false)}
           />

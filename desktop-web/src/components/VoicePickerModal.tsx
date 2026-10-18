@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Loader2, Mic, Play, Square, X } from "lucide-react";
-import { API_BASE } from "../lib/api";
+import { API_BASE, post } from "../lib/api";
 import { voiceAvatar, voiceNickname } from "../lib/voiceMeta";
 import { cn } from "../lib/utils";
 
@@ -40,17 +40,23 @@ export default function VoicePickerModal({ voices, selectedId, onSelect, onClose
     stop();
     setLoading(id);
     try {
+      // ①② 出厂样本 + 指纹缓存；404 则 ③ 即时合成兜底（与 Voice 页一致）
+      let audioUrl: string;
       const r = await fetch(`${API_BASE}/api/voices/${encodeURIComponent(id)}/sample`);
-      if (!r.ok) {
-        const j = await r.json().catch(() => ({}));
-        throw new Error(j.message || "试听失败");
+      if (r.ok) {
+        const blob = await r.blob();
+        audioUrl = URL.createObjectURL(blob);
+      } else {
+        const data = await post<{ audio_url: string }>(
+          `/api/voices/${encodeURIComponent(id)}/preview`,
+          { mode: "sample" },
+        );
+        audioUrl = `${API_BASE}${data.audio_url}`;
       }
-      const blob = await r.blob();
-      const url = URL.createObjectURL(blob);
-      const a = new Audio(url);
+      const a = new Audio(audioUrl);
       a.onended = () => {
         setPlaying(null);
-        URL.revokeObjectURL(url);
+        if (audioUrl.startsWith("blob:")) URL.revokeObjectURL(audioUrl);
       };
       setAudio(a);
       setPlaying(id);

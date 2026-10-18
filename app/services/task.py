@@ -1279,6 +1279,9 @@ def generate_final_videos(
     subtitle_path,
     audio_duration,
     on_combine_progress=None,
+    version_audio_files=None,
+    version_subtitle_paths=None,
+    version_audio_durations=None,
 ):
     final_video_paths = []
     combined_video_paths = []
@@ -1297,6 +1300,20 @@ def generate_final_videos(
     allocate_batch_materials = params.video_count > 1 and params.video_source in {
         "pexels", "pixabay", "coverr", "local"
     }
+    # 多版本模板轮换：V1 用用户选定的模板，V2+ 轮换其他模板（视觉差异化）。
+    # 用户要求：不同版本必须用不同模板。
+    _user_template = str(getattr(params, "packaging_template", "") or "")
+    _version_templates = [_user_template]
+    if params.video_count > 1:
+        try:
+            from app.services import packaging_templates as _pt
+            _others = [t for t in _pt.PACKAGING_TEMPLATES.keys() if t != _user_template]
+            for _vi in range(1, params.video_count):
+                _version_templates.append(
+                    _others[(_vi - 1) % len(_others)] if _others else _user_template
+                )
+        except Exception:
+            _version_templates.extend([_user_template] * (params.video_count - 1))
     source_usage = {}
     material_selections = []
     source_groups = (
@@ -1323,6 +1340,15 @@ def generate_final_videos(
     for i in range(params.video_count):
         index = i + 1
         version = video_versions[i]
+        # 多版本：切换本版模板（V1=用户选定，V2+=轮换）+ 本版音频/字幕
+        if params.video_count > 1 and i < len(_version_templates):
+            params.packaging_template = _version_templates[i]
+        _v_audio = (version_audio_files[i] if version_audio_files and i < len(version_audio_files)
+                    else audio_file)
+        _v_sub = (version_subtitle_paths[i] if version_subtitle_paths and i < len(version_subtitle_paths)
+                  else subtitle_path)
+        _v_dur = (version_audio_durations[i] if version_audio_durations and i < len(version_audio_durations)
+                  else audio_duration)
         version.update(state="processing", progress=0)
         sm.state.patch_task(task_id, video_versions=video_versions)
         combined_video_path = path.join(
@@ -1362,7 +1388,7 @@ def generate_final_videos(
             video.combine_videos(
                 combined_video_path=combined_video_path,
                 video_paths=downloaded_videos,
-                audio_file=audio_file,
+                audio_file=_v_audio,
                 video_aspect=params.video_aspect,
                 video_fit_mode=params.video_fit_mode,
                 video_concat_mode=video_concat_mode,
@@ -1437,7 +1463,7 @@ def generate_final_videos(
                 service.generate_bgm(
                     video_path=combined_video_path,
                     output_path=generated_bgm_path,
-                    video_duration=audio_duration,
+                    video_duration=_v_dur,
                     prompt=_get_video_music_prompt(params),
                 )
                 bgm_file_override = generated_bgm_path
@@ -1455,8 +1481,8 @@ def generate_final_videos(
         try:
             bgm_mix_succeeded = video.generate_video(
                 video_path=combined_video_path,
-                audio_path=audio_file,
-                subtitle_path=subtitle_path,
+                audio_path=_v_audio,
+                subtitle_path=_v_sub,
                 output_file=final_video_path,
                 params=params,
                 bgm_file_override=bgm_file_override,
@@ -1775,6 +1801,53 @@ def _run_pipeline(
         task_id, params, video_script, sub_maker, audio_file
     )
 
+    # 多版本差异化：V1=用户文案+模板，V2+ 改写文案+轮换模板+独立音频/字幕。
+    # 用户要求：不同版本文案不一样、模板不一样。
+    _version_scripts = [video_script]
+    _version_audio_files = [audio_file]
+    _version_subtitle_paths = [subtitle_path]
+    _version_audio_durations = [audio_duration]
+    if params.video_count > 1:
+        from app.services import llm as _llm
+        for _vi in range(2, params.video_count + 1):
+            _v_script = ""
+            try:
+                _v_script = _llm.rewrite_script_variant(
+                    video_script, _vi, language=params.video_language,
+                )
+            except Exception as _e:
+                logger.warning(f"variant {_vi} rewrite failed: {_e}")
+            if not _v_script:
+                _v_script = video_script  # 改写失败回退原稿（至少模板不同）
+            _v_audio, _v_dur, _v_sub_maker = None, audio_duration, None
+            try:
+                _v_audio, _v_dur, _v_sub_maker = generate_audio(
+                    task_id, params, _v_script, **generate_audio_kwargs,
+                )
+            except Exception as _e:
+                logger.warning(f"variant {_vi} audio failed: {_e}")
+            if _v_audio:
+                try:
+                    video.loudness_normalize_audio(_v_audio)
+                except Exception:
+                    pass
+                _v_sub = subtitle_path
+                try:
+                    _v_sub = generate_subtitle(
+                        task_id, params, _v_script, _v_sub_maker, _v_audio)
+                except Exception as _e:
+                    logger.warning(f"variant {_vi} subtitle failed: {_e}")
+                _version_scripts.append(_v_script)
+                _version_audio_files.append(_v_audio)
+                _version_subtitle_paths.append(_v_sub)
+                _version_audio_durations.append(_v_dur)
+            else:
+                # 音频失败：复用 V1 音频字幕（至少模板不同）
+                _version_scripts.append(_v_script)
+                _version_audio_files.append(audio_file)
+                _version_subtitle_paths.append(subtitle_path)
+                _version_audio_durations.append(audio_duration)
+
     if stop_at == "subtitle":
         sm.state.update_task(
             task_id,
@@ -1851,6 +1924,9 @@ def _run_pipeline(
             done,
             total,
         ),
+        version_audio_files=_version_audio_files,
+        version_subtitle_paths=_version_subtitle_paths,
+        version_audio_durations=_version_audio_durations,
     )
     # 兼容第三方扩展和旧测试替身返回的三元组；新实现的第四项是
     # 每个版本独立的状态、产物和失败原因。

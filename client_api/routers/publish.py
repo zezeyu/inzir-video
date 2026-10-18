@@ -60,6 +60,20 @@ class PublishRequest(BaseModel):
     tags: list[str] = []
     account: str = "default"
     schedule_time: Optional[str] = None  # 定时发布：ISO时间，空=立即
+    bgm_mode: str = "none"  # none | smart | manual（抖音 BGM）
+    bgm_name: str = ""  # manual 时用户输入的音乐名
+    bgm_volume: float = 0.45  # BGM 音量 0~1
+
+def _resolve_bgm(req: PublishRequest) -> str:
+    """解析 BGM 参数：none=不带，smart=热门搜索词，manual=用户输入。"""
+    mode = (req.bgm_mode or "none").strip().lower()
+    if mode == "manual":
+        return (req.bgm_name or "").strip()
+    if mode == "smart":
+        # 智能匹配：用热门搜索词让抖音返回 trending 音乐
+        return "热门BGM"
+    return ""
+
 
 @router.get("/accounts")
 def list_accounts():
@@ -158,6 +172,7 @@ def publish(req: PublishRequest):
         description=req.description,
         tags=req.tags,
         account=req.account,
+        bgm=_resolve_bgm(req),
     )
     if not result["ok"]:
         msg = result.get("message", "")

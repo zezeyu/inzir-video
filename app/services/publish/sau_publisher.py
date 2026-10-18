@@ -46,6 +46,7 @@ def publish_video(
     tags: list = None,
     account: str = "default",
     timeout: int = 600,
+    bgm: str = "",
 ) -> dict:
     """发布视频到指定平台。
 
@@ -79,6 +80,8 @@ def publish_video(
         cmd += ["--desc", description]
     if tags_str:
         cmd += ["--tags", tags_str]
+    if bgm:
+        cmd += ["--bgm", bgm]
 
     try:
         result = subprocess.run(

@@ -652,17 +652,23 @@ function Step3() {
     stopPreview();
     setLoadingId(id);
     try {
+      // ①② 出厂样本 + 指纹缓存；404 则 ③ 即时合成兜底（与 Voice 页一致）
+      let audioUrl: string;
       const r = await fetch(`${API_BASE}/api/voices/${encodeURIComponent(id)}/sample`);
-      if (!r.ok) {
-        const j = await r.json().catch(() => ({}));
-        throw new Error(j.message || "试听失败");
+      if (r.ok) {
+        const blob = await r.blob();
+        audioUrl = URL.createObjectURL(blob);
+      } else {
+        const data = await post<{ audio_url: string }>(
+          `/api/voices/${encodeURIComponent(id)}/preview`,
+          { mode: "sample" },
+        );
+        audioUrl = `${API_BASE}${data.audio_url}`;
       }
-      const blob = await r.blob();
-      const url = URL.createObjectURL(blob);
-      const a = new Audio(url);
+      const a = new Audio(audioUrl);
       a.onended = () => {
         setPlayingId(null);
-        URL.revokeObjectURL(url);
+        if (audioUrl.startsWith("blob:")) URL.revokeObjectURL(audioUrl);
       };
       audioRef.current = a;
       setPlayingId(id);
@@ -1052,7 +1058,7 @@ function Step4() {
 
         <div className="text-sm font-bold mt-7 mb-2.5">想做几个版本？</div>
         <div className="flex gap-2.5">
-          {[1, 3].map((n) => (
+          {[1, 3, 5].map((n) => (
             <button
               key={n}
               onClick={() => wiz.set({ videoCount: n })}
@@ -1063,7 +1069,7 @@ function Step4() {
                   : "border-line text-ink-soft hover:border-primary/40",
               )}
             >
-              {n === 1 ? "1 个版本" : "3 个版本（不同风格，挑一条）"}
+              {n === 1 ? "1 个版本" : `${n} 个版本（不同文案+模板，挑一条）`}
             </button>
           ))}
         </div>

@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Play, RefreshCw, Trash2, X } from "lucide-react";
+import { Loader2, Pencil, Play, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { MediaCover } from "../components/MediaCover";
+import { BgmDialog } from "../components/BgmDialog";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
 import { Input } from "../components/ui/input";
@@ -41,6 +42,8 @@ function WorkModal({
   });
   // 删除二次确认：不用系统原生 confirm（Electron 里按钮是英文的），用应用内中文确认
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [showBgm, setShowBgm] = useState(false);
+  const [publishOk, setPublishOk] = useState(false);
 
   return (
     <div
@@ -92,7 +95,11 @@ function WorkModal({
               <Play size={36} />
             </div>
           )}
-          <div className="flex gap-2.5 mt-5">
+          <div className="flex gap-2.5 mt-5 flex-wrap">
+            <Button size="sm" onClick={() => setShowBgm(true)}>
+              <Send size={14} />
+              一键发送
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -147,8 +154,21 @@ function WorkModal({
               {(renameM.error as ApiError).message}
             </div>
           )}
+          {publishOk && (
+            <div className="text-green-600 text-xs mt-2">
+              已提交发布，去抖音查看作品。
+            </div>
+          )}
         </div>
       </div>
+      {showBgm && work.media_url && (
+        <BgmDialog
+          videoPath={work.media_url}
+          videoTitle={work.title || "未命名视频"}
+          onClose={() => setShowBgm(false)}
+          onPublished={() => setPublishOk(true)}
+        />
+      )}
     </div>
   );
 }
