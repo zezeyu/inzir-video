@@ -47,6 +47,7 @@ def test_template_ids_are_stable_business_ids():
         "logistics_quote",
         "hot_quote_red",
         "logistics_route_caption",
+        "logistics_yellow_caption",
     }
     assert set(output_templates.VOICE_TEMPLATES) == {
         "friendly_owner",

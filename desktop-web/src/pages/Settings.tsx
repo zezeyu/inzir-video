@@ -42,6 +42,8 @@ interface LlmProvider {
   show_base_url: boolean;
   default_model: string;
   default_base_url: string;
+  model_name: string;
+  base_url: string;
   api_key_url: string;
   tips: string;
   has_api_key: boolean;
@@ -51,6 +53,7 @@ interface LlmProvider {
 interface SettingsData {
   llm: {
     provider: string;
+    provider_order: string[];
     providers: LlmProvider[];
     has_api_key: boolean;
     api_key_tail: string;
@@ -146,6 +149,7 @@ function LlmCard() {
     try {
       const r = await post<{ success: boolean; message: string }>("/api/settings/test-connection", {
         group: "llm",
+        provider: cur,
       });
       setTestMsg(r.message);
       setTestOk(r.success);
@@ -169,6 +173,9 @@ function LlmCard() {
               value={cur}
               onChange={(e) => {
                 setProvider(e.target.value);
+                const next = llm.providers.find((p) => p.id === e.target.value);
+                setModelName(next?.model_name ?? "");
+                setBaseUrl(next?.base_url ?? "");
                 setApiKey(""); // 切换服务商时清空输入，显示新服务商的口令状态
                 setDirty(true);
               }}
@@ -253,6 +260,32 @@ function LlmCard() {
             </div>
           )}
         </div>
+        {llm.provider_order.length > 1 && (
+          <div className="mt-4">
+            <FieldLabel>已绑定服务的使用顺序</FieldLabel>
+            <div className="space-y-2">
+              {llm.provider_order.map((id, index) => (
+                <div key={id} className="flex items-center justify-between rounded-xl border border-line px-3 py-2 text-sm">
+                  <span>{index + 1}. {llm.providers.find((p) => p.id === id)?.label ?? id}</span>
+                  <div className="flex gap-2">
+                    {[-1, 1].map((step) => (
+                      <button key={step} type="button" disabled={index + step < 0 || index + step >= llm.provider_order.length}
+                        className="text-primary disabled:opacity-30"
+                        onClick={async () => {
+                          const order = [...llm.provider_order];
+                          [order[index], order[index + step]] = [order[index + step], order[index]];
+                          await put("/api/settings/llm", { provider: llm.provider, provider_order: order });
+                          qc.invalidateQueries({ queryKey: ["settings"] });
+                        }}>
+                        {step < 0 ? "上移" : "下移"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {spec?.tips && (
           <details className="mt-3 text-xs text-ink-mute">
             <summary className="cursor-pointer text-primary font-bold">配置说明</summary>

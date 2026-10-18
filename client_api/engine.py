@@ -27,7 +27,7 @@ from .schemas import TaskSubmitRequest
 
 # 口气预设 → 提示词片段（照抄 webui/Main.py::QUICK_TONE_PRESETS）
 TONE_PRESETS: dict[str, str] = {
-    "boss": "语气要求：像实在老板，直接报实价、不绕弯、敢承诺。",
+    "boss": "语气要求：像实在老板，直说已核实的事实，不绕弯、不夸口。",
     "advisor": "语气要求：像贴心顾问，帮业主做功课、讲利弊、给建议。",
     "teacher": "语气要求：像专业老师，把门道讲清楚、有条理、有依据。",
     "neighbor": "语气要求：像热心邻居，口语化、亲切、像朋友聊天。",
@@ -130,6 +130,10 @@ def zh(key: str) -> str:
         "Packaging Logistics Route": "物流实拍",
         "Packaging Logistics Route Desc": "红蓝双层标题、清晰大字字幕和稳节奏实拍，适合运输服务展示。",
         "Subtitle Template Logistics Route Caption": "物流实拍字幕",
+        "Packaging Logistics Yellow Blue": "黄蓝托运",
+        "Packaging Logistics Yellow Blue Desc": "黄蓝双层标题配运输实拍，底部短句字幕，适合托运知识讲解。",
+        "Subtitle Template Logistics Yellow Caption": "黄蓝托运字幕",
+        "Text Template Logistics Yellow Blue": "黄蓝双层标题",
         "Text Template Logistics Red Blue": "物流红蓝标题",
     }
     text = current_labels.get(key, _zh_table().get(key, key))

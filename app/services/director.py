@@ -299,7 +299,7 @@ _DIRECTOR_SYSTEM_PROMPT = """# Role：短视频导演
 
 ## 纪律
 1. 所有样式/手法字段只能从给出的菜单里选，不许发明。
-2. 口播文案口语化、像真人说话：4~6 句，第一句是钩子，最后一句引导互动。
+2. 口播文案口语化、像真人说话：4~6 句，第一句是钩子，结尾自然收束。
 3. emphasis 是句子里真正要强调的词（0~2 个，必须是句中原文）。
 4. visuals.hint 是这句的画面意象（6~12 字，中文）；有实拍素材可选时偏 local。
 5. 整条片一个感觉：字幕/转场服从包装模板的基调。
@@ -332,6 +332,7 @@ _DIRECTOR_SYSTEM_PROMPT = """# Role：短视频导演
 
 def _build_director_prompt(
     subject: str,
+    script_text: str,
     merchant_text: str,
     tone: str,
     packaging_id: str,
@@ -347,10 +348,11 @@ def _build_director_prompt(
         else "没有实拍素材，visuals 用 stock 或 ai。"
     )
     logistics_rules = ""
-    if packaging_id == "logistics_route":
+    if packaging_id in ("logistics_route", "logistics_yellow_blue"):
+        color = "黄蓝" if packaging_id == "logistics_yellow_blue" else "红蓝"
         logistics_rules = (
             "## 物流实拍模板专用\n"
-            "画面上方已有持续显示的两排红蓝标题，不再安排 title_segments、"
+            f"画面上方已有持续显示的两排{color}标题，不再安排 title_segments、"
             "sticker_segments 或 keyword_effects，三者输出空数组。"
             "口播一小句只讲一个意思，建议每句 6~10 个汉字，最长 16 个；"
             "用逗号、句号按自然停顿断句，不写一口气读完的长段。"
@@ -366,16 +368,14 @@ def _build_director_prompt(
             "这种放之四海皆准的废话标题。\n"
         )
     system_prompt = _DIRECTOR_SYSTEM_PROMPT
-    if packaging_id == "logistics_route":
-        system_prompt = system_prompt.replace(
-            "口播文案口语化、像真人说话：4~6 句，第一句是钩子，最后一句引导互动。",
-            "口播文案口语化、像真人说话；按自然停顿拆成短句，结尾自然收束。",
-        )
     return (
         f"{system_prompt}\n"
         f"{logistics_rules}"
         f"## 输入\n"
         f"- 主题：{subject}\n"
+        f"- 已确认口播全文：{script_text or '尚未提供，请在本次方案里写完整口播'}\n"
+        "- 标题必须概括主题与已确认口播，意思完整、不能半句截断；"
+        "不得新造店名、路线、价格、电话或承诺。\n"
         f"- 这家店：{merchant_text or '通用'}\n"
         f"- 口气：{tone or '不限'}\n"
         f"- 风格基调（包装模板）：{packaging_desc or '不限'}\n"
@@ -412,6 +412,7 @@ def _extract_json(raw: str) -> dict:
 def generate_director_plan(
     subject: str,
     *,
+    script_text: str = "",
     merchant_text: str = "",
     tone: str = "",
     packaging_id: str = "",
@@ -430,6 +431,7 @@ def generate_director_plan(
     """
     prompt = _build_director_prompt(
         subject=subject,
+        script_text=script_text,
         merchant_text=merchant_text,
         tone=tone,
         packaging_id=packaging_id,
@@ -461,7 +463,7 @@ def generate_director_plan(
             logger.warning(f"director plan has no sentences (attempt {attempt + 1})")
             continue
         plan.packaging_id = str(packaging_id or "").strip()
-        if plan.packaging_id == "logistics_route":
+        if plan.packaging_id in ("logistics_route", "logistics_yellow_blue"):
             if any(
                 len(sentence.text) > 16
                 or re.search(r"点赞|关注|收藏|私信|加微信|限时", sentence.text)

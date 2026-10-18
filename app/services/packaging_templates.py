@@ -186,6 +186,22 @@ PACKAGING_TEMPLATES: dict[str, PackagingTemplate] = {
         cover_file="logistics_route.jpg",
         shot_durations=(5.4, 21.5, 4.3, 3.8, 9.2, 3.3),
     ),
+    "logistics_yellow_blue": PackagingTemplate(
+        id="logistics_yellow_blue",
+        name_key="Packaging Logistics Yellow Blue",
+        desc_key="Packaging Logistics Yellow Blue Desc",
+        icon="🚛",
+        accent="#FFE000",
+        subtitle_template="logistics_yellow_caption",
+        voice_template="pro_narrator",
+        transition="",
+        clip_duration=3,
+        clip_speed=1.0,
+        bgm_type="random",
+        bgm_volume=0.12,
+        title_style="logistics_yellow_blue",
+        cover_file="logistics_yellow_blue.jpg",
+    ),
 }
 
 # 界面展示顺序（自动匹配位由 :func:`packaging_option_ids` 单独拼在最前）。
@@ -197,6 +213,7 @@ PACKAGING_ORDER: tuple[str, ...] = (
     "beat_story",
     "knowledge",
     "logistics_route",
+    "logistics_yellow_blue",
 )
 
 # 2026-10-13：下线 9 模板后默认指针悬空（原默认 "story" 已砍），改指
@@ -327,12 +344,11 @@ def packaging_candidates(script: str = "", subject: str = "") -> list[str]:
 
 
 def _heuristic_title_lines(subject: str) -> list[str]:
-    """从主题生成 1-2 行标题条文字（每行不超过 8 字，避免标题条溢出）。
+    """从主题生成完整的 1-2 行标题；宽度交给渲染层自适应。
 
     一键模式里用户可能整段粘贴口播文案当主题，直接按字符切会把标题条
     切成半句话。这里先取**第一个短句**（按换行/标点断句），再决定行数：
-    短句本身够短就一行，稍长就分两行，仍然超长则截断，保证标题条不会
-    出现"半句话"或溢出画面。
+    短句本身够短就一行，稍长就分两行，不截断任何文字。
     """
     raw = str(subject or "").strip()
     if not raw:
@@ -344,17 +360,58 @@ def _heuristic_title_lines(subject: str) -> list[str]:
         return []
     if len(text) <= 8:
         return [text]
-    # 语义切分：优先在“到”后切（东北到三亚 | 托运汽车价格），避免拦腰断词。
-    cut = text.find("到")
-    if 1 <= cut <= 6:
-        cut = cut + 3
-    else:
-        cut = 8
-    cut = max(2, min(cut, 8, len(text) - 2))
-    second = text[cut:][:8]
-    if not second:
-        return [text[:cut]]
-    return [text[:cut], second]
+    # 优先从问句和逗号处分行；没有明显停顿就按视觉宽度均分。
+    raw_breaks = [match.end() for match in re.finditer(r"[，,：:]", first_clause)]
+    clean_text = re.sub(r"[，,：:]", "", first_clause).strip()
+    if raw_breaks:
+        left = re.sub(r"[，,：:]", "", first_clause[:raw_breaks[0]]).strip()
+        right = re.sub(r"[，,：:]", "", first_clause[raw_breaks[0]:]).strip()
+        if left and right:
+            return [left, right]
+    cut = len(clean_text) // 2
+    return [clean_text[:cut], clean_text[cut:]]
+
+
+def _director_title_source(params) -> str:
+    """只采纳与已确认主题/文案数字一致的导演标题。"""
+    plan = getattr(params, "director_plan", None) or {}
+    if not isinstance(plan, dict):
+        return ""
+    candidate = str(plan.get("title_text") or "").strip()
+    if not candidate:
+        return ""
+    source = " ".join((
+        str(getattr(params, "video_subject", "") or ""),
+        str(getattr(params, "video_script", "") or ""),
+        str(plan.get("script") or ""),
+        " ".join(str(item.get("text") or "") for item in plan.get("sentences", []) if isinstance(item, dict)),
+    ))
+    if any(number not in source for number in re.findall(r"\d+(?:[.,]\d+)?", candidate)):
+        return ""
+    return candidate
+
+
+def _safe_logistics_title(params, candidate: str) -> bool:
+    """物流标题里的商家报价、电话和具体路线必须有档案依据。"""
+    from app.services.logistics_template import unverified_business_claims
+
+    profile_id = getattr(params, "merchant_profile_id", None)
+    if unverified_business_claims(candidate, profile_id):
+        return False
+    if re.search(r"[\u4e00-\u9fff]{2,6}到[\u4e00-\u9fff]{2,6}", candidate):
+        if not profile_id:
+            return False
+        from app.services.local_library import LocalLibrary
+
+        profile = LocalLibrary().get_merchant_profile(profile_id)
+        facts = " ".join(str(value or "") for value in (
+            getattr(profile, "name", ""), getattr(profile, "main_business", ""),
+            *(getattr(profile, "selling_points", []) or []),
+        ))
+        route = re.search(r"[\u4e00-\u9fff]{2,6}到[\u4e00-\u9fff]{2,6}", candidate)
+        if route and route.group() not in facts:
+            return False
+    return True
 
 
 def apply_packaging_template(
@@ -425,15 +482,14 @@ def apply_packaging_template(
         params.bgm_type = template.bgm_type
         params.bgm_volume = template.bgm_volume
 
-    if key == "logistics_route":
+    if key in ("logistics_route", "logistics_yellow_blue") and not title_locked:
         # 物流双标题：优先用导演方案的 title_text（内容相关、12-20字钩子），
         # 按语义切成两行。导演没给才用主题启发式，兜底通用标题。
         # 禁止硬编码"汽车托运服务介绍"这种与内容脱节的傻标题。
         params.title_style = template.title_style
-        title_text = ""
-        plan_data = getattr(params, "director_plan", None) or {}
-        if isinstance(plan_data, dict):
-            title_text = str(plan_data.get("title_text") or "").strip()
+        title_text = _director_title_source(params)
+        if title_text and not _safe_logistics_title(params, title_text):
+            title_text = ""
         if title_text:
             # 导演标题切两行：优先按语义断句，每行≤8字
             params.title_lines = _heuristic_title_lines(title_text)
@@ -441,15 +497,16 @@ def apply_packaging_template(
             subject = str(getattr(params, "video_subject", "") or "").strip()
             script = str(getattr(params, "video_script", "") or "").strip()
             title_source = subject or script[:50]
-            if title_source:
+            if title_source and _safe_logistics_title(params, title_source):
                 params.title_lines = _heuristic_title_lines(title_source)
         if not params.title_lines:
-            params.title_lines = ["汽车托运", "三种方式讲解"]
+            params.title_lines = ["汽车托运", "运输方式讲解"]
     elif not title_locked:
         params.title_style = template.title_style
         if template.title_style and not list(getattr(params, "title_lines", None) or []):
             params.title_lines = _heuristic_title_lines(
-                str(getattr(params, "video_subject", "") or "")
+                _director_title_source(params)
+                or str(getattr(params, "video_subject", "") or "")
             )
 
     # 贴纸：从模板落参

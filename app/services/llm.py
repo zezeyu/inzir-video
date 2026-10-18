@@ -15,7 +15,7 @@ from openai import AzureOpenAI, OpenAI
 from openai.types.chat import ChatCompletion
 
 from app.config import config
-from app.models.llm_provider import DEFAULT_LLM_PROVIDER_ID, get_llm_provider
+from app.models.llm_provider import DEFAULT_LLM_PROVIDER_ID, LLM_PROVIDER_REGISTRY, get_llm_provider
 from app.utils import utils
 
 _max_retries = 2
@@ -71,7 +71,7 @@ DEFAULT_SCRIPT_SYSTEM_PROMPT = """
    具体的事上（一件活、一个步骤、一样东西），不写「品质好」「服务佳」
    这种没有画面的空话。
 4. 信任状：一句让人放心的话（保障、年头、真实例子）；没有就跳过，不许编。
-5. 行动引导：让观众做一件具体的小事（评论、私信、到店），只引导一件。
+5. 结尾自然收束，不加点赞、关注、收藏、私信、加微信或限时引导。
 
 ## 画面锚点（整条稿子念完，观众脑子里要有画面）：
 每一段都要能回答「观众这时候看到什么」。描述的画面必须真实存在：
@@ -83,8 +83,8 @@ DEFAULT_SCRIPT_SYSTEM_PROMPT = """
    在这个…的时代/宝子们/家人们"这类词。
 2. 句子要短，一口气能读完；长短句交错，像说话有起伏。
 3. 允许少量口语化表达和语气词，但不用脏话和网络烂梗。
-4. 价格、数字、地名必须具体（写"三亚到广州 800"，不写"价格实惠"）；
-   主题里没有的具体数字不许编造，宁可引导观众评论问价。
+4. 商家价格、电话、店名与路线只可使用已提供的商家档案原文；没有就不写。
+   不编造数字、地点或承诺。
 5. 只输出正文，不带任何标题、markdown 或解释；不提"文案/视频/这条"。
 6. 用与 video subject 相同的语言写作。
 """.strip()
@@ -338,35 +338,38 @@ def _extract_qwen_generation_text(response) -> str:
     return _normalize_text_response(text, "qwen")
 
 
-# 量产型任务（写稿/出方案）的已知降档表：旗舰档写稿慢（用户实测一分多钟
-# 全是等待），同家快档质量足够。config 里 llm_fast_model_name 显式配置优先。
-_FAST_MODEL_SWAPS = {
-    "mimo-v2.6-pro": "mimo-v2.6-flash",
-    "mimo-v2.5-pro": "mimo-v2.5",
-    "deepseek-reasoner": "deepseek-chat",
-    "deepseek-v4-pro": "deepseek-flash",
-    "gpt-4o": "gpt-4o-mini",
-}
-
-
 def fast_model_override(app_config=None) -> str:
-    """写稿/出方案用的快档模型名；空串 = 不换档（默认行为零变化）。"""
+    """仅采用用户显式填写的快档；绝不暗中改用另一型号。"""
     runtime_app_config = app_config if app_config is not None else config.app
-    explicit = str(runtime_app_config.get("llm_fast_model_name", "") or "").strip()
-    if explicit:
-        return explicit
-    llm_provider = str(
-        runtime_app_config.get("llm_provider", DEFAULT_LLM_PROVIDER_ID)
-    ).lower()
-    provider = get_llm_provider(llm_provider)
-    if provider is None:
-        return ""
-    configured = runtime_app_config.get(provider.config_key("model_name"), "")
-    model = str(provider.resolve_model_name(configured) or "").strip().lower()
-    return _FAST_MODEL_SWAPS.get(model, "")
+    return str(runtime_app_config.get("llm_fast_model_name", "") or "").strip()
 
 
-def _generate_response(
+def ordered_llm_provider_ids(app_config=None) -> list[str]:
+    """已绑定服务按用户保存顺序排列，旧配置用当前选中项开头。"""
+    runtime = app_config if app_config is not None else config.app
+    configured = runtime.get("llm_provider_order") or []
+    if not isinstance(configured, list):
+        configured = []
+    selected = str(runtime.get("llm_provider", "") or "").strip().lower()
+    if runtime.get("llm_provider_strict"):
+        ordered = configured or [selected]
+    else:
+        ordered = [*configured, selected, *(p.provider_id for p in LLM_PROVIDER_REGISTRY)]
+    result = []
+    for item in ordered:
+        provider_id = str(item or "").strip().lower()
+        spec = get_llm_provider(provider_id)
+        if spec is None or provider_id in result:
+            continue
+        if spec.requires_api_key and not str(runtime.get(spec.config_key("api_key"), "") or "").strip():
+            continue
+        if not spec.requires_api_key and provider_id not in configured and provider_id != selected:
+            continue
+        result.append(provider_id)
+    return result
+
+
+def _generate_response_one(
     prompt: str, app_config=None, model_override: str | None = None
 ) -> str:
     try:
@@ -735,6 +738,8 @@ def _generate_response(
         client = OpenAI(
             api_key=api_key,
             base_url=base_url,
+            timeout=45.0,
+            max_retries=0,
         )
 
         response = client.chat.completions.create(
@@ -757,7 +762,34 @@ def _generate_response(
         return f"Error: {_sanitize_error_message(e)}"
 
 
-def test_connection() -> tuple[bool, str, float]:
+def _generate_response(
+    prompt: str, app_config=None, model_override: str | None = None
+) -> str:
+    """逐个尝试已绑定服务；成功后停止，不对任何服务暗换模型。"""
+    runtime = dict(app_config if app_config is not None else config.app)
+    provider_ids = ordered_llm_provider_ids(runtime)
+    if not provider_ids:
+        return _generate_response_one(prompt, app_config=runtime, model_override=model_override)
+    last_error = "Error: no configured AI provider"
+    for provider_id in provider_ids:
+        candidate = dict(runtime)
+        candidate["llm_provider"] = provider_id
+        # 快档型号只属于当前服务；切换供应商时沿用它会造成无效模型请求。
+        selected = str(runtime.get("llm_provider", "") or "").lower()
+        override = model_override if provider_id == selected else None
+        started = perf_counter()
+        result = _generate_response_one(prompt, app_config=candidate, model_override=override)
+        logger.info(
+            f"llm attempt: provider={provider_id} elapsed={perf_counter() - started:.2f}s "
+            f"success={bool(result and not result.startswith('Error:'))}"
+        )
+        if result and not result.startswith("Error:"):
+            return result
+        last_error = result or "Error: empty AI response"
+    return last_error
+
+
+def test_connection(app_config=None) -> tuple[bool, str, float]:
     """
     使用当前 Provider 配置发起一次最小请求，验证实际生成链路是否可用。
 
@@ -766,7 +798,10 @@ def test_connection() -> tuple[bool, str, float]:
     用户的视频主题或文案。返回值依次为成功状态、错误信息和请求耗时。
     """
     started_at = perf_counter()
-    response = _generate_response(prompt="Reply with exactly: OK")
+    if app_config is None:
+        response = _generate_response(prompt="Reply with exactly: OK")
+    else:
+        response = _generate_response(prompt="Reply with exactly: OK", app_config=app_config)
     elapsed = perf_counter() - started_at
 
     if not response:

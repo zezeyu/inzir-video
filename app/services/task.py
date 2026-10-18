@@ -494,7 +494,7 @@ def generate_script(task_id, params):
         if script_meta:
             _TASK_SCRIPT_META[task_id] = script_meta
         script_prompt = params.video_script_prompt
-        if str(getattr(params, "packaging_template", "") or "") == "logistics_route":
+        if str(getattr(params, "packaging_template", "") or "") in ("logistics_route", "logistics_yellow_blue"):
             script_prompt = (
                 f"{script_prompt}\n"
                 "物流实拍模板：上方已有两排固定标题，口播每小句只讲一个意思，"
@@ -1563,6 +1563,7 @@ def _run_pipeline(
 
             plan = director_svc.generate_director_plan(
                 params.video_subject or params.video_script,
+                script_text=(params.video_script or "").strip(),
                 merchant_text="",
                 tone="",
                 packaging_id=getattr(params, "packaging_template", "") or "",
@@ -1571,7 +1572,8 @@ def _run_pipeline(
             if plan is not None:
                 # 用终稿文案替换方案里的文案
                 plan_dict = plan.to_dict()
-                plan_dict["script"] = params.video_script.strip()
+                if (params.video_script or "").strip():
+                    plan_dict["script"] = params.video_script.strip()
                 params.director_plan = plan_dict
                 logger.info(f"task {task_id}: 导演方案后台生成完成")
         except Exception as e:
@@ -1700,7 +1702,7 @@ def _run_pipeline(
     video_script = polish_script(task_id, params, video_script)
     # P3 合规 pass：自动生成的文案（用户没手填过）成片前过一遍违禁词改写。
     video_script = apply_script_compliance(task_id, params, video_script)
-    if str(getattr(params, "packaging_template", "") or "") == "logistics_route":
+    if str(getattr(params, "packaging_template", "") or "") in ("logistics_route", "logistics_yellow_blue"):
         from app.services.logistics_template import unverified_business_claims
 
         if unverified_business_claims(
@@ -2031,14 +2033,14 @@ def _apply_director_plan_editing(params) -> None:
         params.video_transition_mode = plan.transition
     # 分段标题卡 & 贴纸分段：导演意图赢过模板默认（时序信息，模板不提供）
     if plan.title_segments:
-        if str(getattr(params, "packaging_template", "") or "") != "logistics_route":
+        if str(getattr(params, "packaging_template", "") or "") not in ("logistics_route", "logistics_yellow_blue"):
             params.title_segments = plan.title_segments
     if plan.sticker_segments:
-        if str(getattr(params, "packaging_template", "") or "") != "logistics_route":
+        if str(getattr(params, "packaging_template", "") or "") not in ("logistics_route", "logistics_yellow_blue"):
             params.sticker_segments = plan.sticker_segments
     # 关键词特效：AI从文案提取，优先级高于模板默认值
     if getattr(plan, "keyword_effects", None):
-        if str(getattr(params, "packaging_template", "") or "") != "logistics_route":
+        if str(getattr(params, "packaging_template", "") or "") not in ("logistics_route", "logistics_yellow_blue"):
             params.keyword_effects = plan.keyword_effects
     if plan.voice_template_id and not user_picked:
         try:

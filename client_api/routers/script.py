@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from time import perf_counter
+
 from fastapi import APIRouter
 from loguru import logger
 
@@ -41,21 +43,14 @@ def write_script(body: ScriptWriteRequest) -> dict:
     subject = (body.subject or "").strip()
     if not subject:
         raise BAD_PARAM("先说一句想做什么视频吧")
-    # 预检：没配 LLM 口令直接拦
-    from app.models.llm_provider import get_llm_provider
-
-    provider_id = str(config.app.get("llm_provider", "") or "moonshot").strip()
-    try:
-        provider = get_llm_provider(provider_id)
-        api_key = str(config.app.get(provider.config_key("api_key"), "") or "").strip()
-        if provider.requires_api_key and not api_key:
-            raise BizError(50001, "还没配置 AI 服务口令，去设置页配好再试", 400)
-    except BizError:
-        raise
-    except Exception:
-        pass
+    # 只要有一项已绑定服务即可写稿，实际调用按用户顺序逐个尝试。
+    providers = llm.ordered_llm_provider_ids()
+    if not providers:
+        raise BizError(50001, "还没配置 AI 服务口令，去设置页配好再试", 400)
+    provider_id = providers[0]
     anchor = engine._merchant_anchor_text(body.merchant_profile_id)
     full_subject = f"{subject}（{anchor}；文案必须围绕本店的生意讲）" if anchor else subject
+    started = perf_counter()
     try:
         script = llm.generate_script(
             video_subject=full_subject,
@@ -68,6 +63,10 @@ def write_script(body: ScriptWriteRequest) -> dict:
         raise BizError(50002, "文案没写出来，请检查网络后重试", 500)
     if not (script or "").strip():
         raise BizError(50002, "文案没写出来，请换个说法重试", 500)
+    logger.info(
+        f"client_api script/write complete: elapsed={perf_counter() - started:.2f}s "
+        f"provider={provider_id} fast={bool(body.fast)}"
+    )
     return ok({"script": script})
 
 
@@ -101,30 +100,19 @@ def make_plan(body: PlanRequest) -> dict:
     subject = (body.subject or "").strip()
     if not subject:
         raise BAD_PARAM("先说一句想做什么视频吧")
-    # 预检：没配 LLM 口令直接拦，不让用户空转等超时
-    from app.models.llm_provider import get_llm_provider
-
-    provider_id = str(config.app.get("llm_provider", "") or "moonshot").strip()
-    try:
-        provider = get_llm_provider(provider_id)
-        api_key = str(config.app.get(provider.config_key("api_key"), "") or "").strip()
-        if provider.requires_api_key and not api_key:
-            raise BizError(50001, "还没配置 AI 服务口令，去设置页配好再试", 400)
-    except BizError:
-        raise
-    except Exception:
-        pass  # 取不到 provider 信息就不拦，走正常流程
+    if not llm.ordered_llm_provider_ids():
+        raise BizError(50001, "还没配置 AI 服务口令，去设置页配好再试", 400)
     anchor = engine._merchant_anchor_text(body.merchant_profile_id)
     full_subject = f"{subject}（{anchor}；文案必须围绕本店的生意讲）" if anchor else subject
     fast_model = llm.fast_model_override()
     llm_fn = None
     if fast_model:
-        llm_fn = lambda prompt: llm._generate_response(
-            prompt, model_override=fast_model
-        )
+        def llm_fn(prompt):
+            return llm._generate_response(prompt, model_override=fast_model)
     try:
         plan = director.generate_director_plan(
             full_subject,
+            script_text=(body.script or "").strip(),
             merchant_text=anchor,
             tone=_tone_text(body.tone_preset, body.tone_custom_text),
             packaging_id=(body.packaging_id or "").strip(),

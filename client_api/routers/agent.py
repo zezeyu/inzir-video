@@ -18,7 +18,10 @@ class AgentVideoRequest(BaseModel):
     voice: str = Field("", description="音色 ID（空=默认）")
     clone_voice_id: str = Field("", description="克隆音色 ID（我的声音，有值时覆盖 voice）")
     voice_rate: float = Field(1.25, description="语速，默认 1.25")
-    template: str = Field("auto", description="包装模板：auto 或 price_crash/knowledge/clean_news/beat_story/home_vlog")
+    template: str = Field("auto", description="包装模板 ID，GET /api/agent/templates 查询")
+    video_source: str = Field("local", description="画面来源：local/stock/ai；AI 档需先报价并确认")
+    material_ids: list[str] = Field(default_factory=list, description="指定已导入素材的 ID")
+    merchant_profile_id: str = Field("", description="商家档案 ID；商家事实只从此档案读取")
     video_count: int = Field(1, ge=1, le=5, description="版本数 1~5")
     aspect: str = Field("9:16", description="画幅：9:16 竖屏 / 16:9 横屏")
     bgm: str = Field("auto", description="背景音乐：auto/none/音乐名")
@@ -60,7 +63,10 @@ inzir video "视频主题" [选项]
   --voice 音色ID          空=默认
   --clone-voice ID        克隆音色（我的声音），有值时覆盖 --voice
   --voice-rate 1.25       语速，默认 1.25
-  --template 模板名        auto 或 price_crash/knowledge/clean_news/beat_story/home_vlog
+  --template 模板ID        先运行 inzir templates 查询可用 ID
+  --source local          local/stock；AI 画面先在软件内报价确认
+  --material-id ID        指定已导入素材，可重复传
+  --merchant-profile ID  商家档案 ID（商家事实只从档案读取）
   --count N              版本数 1~5，默认 1
   --aspect 9:16          9:16 竖屏 / 16:9 横屏
   --bgm auto             auto/none/音乐名
@@ -72,7 +78,7 @@ inzir video "视频主题" [选项]
   --font 字体文件         字幕字体，空=默认
   --highlight 样式        花字 none/block/marker/color，空=默认
   --wait                 提交后等待完成（返回成片地址）
-返回：task_id（任务 ID）
+返回：包含 task_id 的 JSON
 
 ### 2. 等待完成（拿成片）
 inzir wait <task_id> [--timeout 1800]
@@ -82,6 +88,9 @@ inzir status <task_id>
 
 ### 4. 可用音色
 inzir voices
+
+### 可用模板
+inzir templates
 
 ### 5. 克隆音色（我的声音）
 inzir clone-voices                      # 列表
@@ -97,8 +106,9 @@ inzir digital-human --avatar <形象ID> --script "口播文案" [--voice 音色I
 inzir works [--limit 20]
 
 ## 典型流程
-1. inzir video "三亚到武汉汽车托运多少钱" --count 3 --wait
-2. 拿到 video_urls，成片地址直接可用
+1. inzir templates
+2. inzir video "汽车托运服务介绍" --template logistics_yellow_blue --source local --wait
+3. 解析返回 JSON 的 task_id、video_urls 和 video_paths
 
 ## 备选：HTTP 接口（CLI 不可用时）
 - POST http://127.0.0.1:8765/api/agent/video
@@ -116,6 +126,7 @@ def capabilities():
             "video": {
                 "generate": "POST /api/agent/video — 按主题/文案剪视频",
                 "status": "GET /api/agent/tasks/{task_id} — 查进度拿成片",
+                "templates": "GET /api/agent/templates — 从引擎注册表列出模板",
             },
             "digital_human": {
                 "avatars": "GET /api/agent/avatars — 数字人形象列表",
@@ -130,19 +141,31 @@ def capabilities():
 
 @router.post("/video", summary="智能体：剪视频")
 def agent_create_video(body: AgentVideoRequest):
+    from app.services import packaging_templates
     from client_api.routers import tasks as tasks_router
+    from client_api.errors import BAD_PARAM
+    valid = {packaging_templates.PACKAGING_ID_AUTO, *packaging_templates.PACKAGING_TEMPLATES}
+    if body.template not in valid:
+        raise BAD_PARAM("模板不存在，请先查询可用模板")
+    from client_api import engine
+
+    if engine.resolve_video_source(body.video_source) in engine.AI_VIDEO_SOURCES:
+        raise BAD_PARAM("AI 画面请先在软件内查看报价并确认")
     # 转调内部任务接口（参数映射）
     inner = {
         "subject": body.subject,
-        "video_script": body.script,
+        "script": body.script,
         "video_script_prompt": "",
         "voice_name": body.voice,
         "clone_voice_id": body.clone_voice_id,
         "voice_rate": body.voice_rate,
         "packaging_template": body.template,
+        "video_source": body.video_source,
+        "material_ids": body.material_ids,
+        "merchant_profile_id": body.merchant_profile_id or None,
         "video_count": body.video_count,
         "video_aspect": body.aspect,
-        "bgm_type": "auto" if body.bgm == "auto" else ("none" if body.bgm == "none" else "custom"),
+        "bgm_mode": "random" if body.bgm == "auto" else ("none" if body.bgm == "none" else "custom"),
         "bgm_file": "" if body.bgm in ("auto", "none") else body.bgm,
         "bgm_volume": body.bgm_volume,
         # 细剪
@@ -155,10 +178,17 @@ def agent_create_video(body: AgentVideoRequest):
     }
     # 复用 tasks 的创建逻辑（过滤空值，None/"" 都不传）
     from client_api.schemas import TaskSubmitRequest
-    keep = {"video_script", "voice_name", "bgm_file"}
+    keep = {"script", "voice_name", "bgm_file"}
     req = TaskSubmitRequest(**{k: v for k, v in inner.items() if v is not None and (v != "" or k in keep)})
     result = tasks_router.create_task(req)
     return result
+
+
+@router.get("/templates", summary="智能体：可用包装模板")
+def agent_templates():
+    from client_api.routers.options import list_packaging
+
+    return list_packaging()
 
 
 @router.get("/tasks/{task_id}", summary="智能体：查任务进度/拿成片")

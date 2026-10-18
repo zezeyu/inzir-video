@@ -100,6 +100,8 @@ def _llm_view() -> dict:
                 "show_base_url": bool(spec.show_base_url),
                 "default_model": spec.default_model,
                 "default_base_url": spec.default_base_url,
+                "model_name": str(config.app.get(spec.config_key("model_name"), "") or ""),
+                "base_url": str(config.app.get(spec.config_key("base_url"), "") or ""),
                 "api_key_url": spec.api_key_url,
                 "tips": tips,
                 "has_api_key": _has(pkey),
@@ -110,6 +112,7 @@ def _llm_view() -> dict:
     api_key_val = config.app.get(spec.config_key("api_key"), "")
     return {
         "provider": provider_id,
+        "provider_order": llm_service.ordered_llm_provider_ids(),
         "providers": providers,
         "has_api_key": _has(api_key_val),
         "api_key_tail": _tail(api_key_val),
@@ -287,6 +290,20 @@ def put_llm(body: dict) -> dict:
     spec = get_llm_provider(provider_id)
     if spec is None:
         raise BAD_PARAM("不支持这个服务商")
+    previous_order = llm_service.ordered_llm_provider_ids()
+    proposed_order = None
+    if "provider_order" in body:
+        proposed = body.get("provider_order")
+        if not isinstance(proposed, list):
+            raise BAD_PARAM("服务顺序格式不对")
+        candidate = dict(config.app)
+        candidate["llm_provider"] = provider_id
+        if body.get("api_key"):
+            candidate[spec.config_key("api_key")] = str(body["api_key"])
+        keyed = llm_service.ordered_llm_provider_ids(candidate)
+        proposed_order = [str(item).strip().lower() for item in proposed]
+        if len(proposed_order) != len(set(proposed_order)) or set(proposed_order) != set(keyed):
+            raise BAD_PARAM("服务顺序须包含全部已绑定服务")
     config.app["llm_provider"] = provider_id
     api_key = str(body.get("api_key", "") or "")
     if api_key:
@@ -296,6 +313,13 @@ def put_llm(body: dict) -> dict:
         config.app[spec.config_key("model_name")] = str(body.get("model_name") or "")
     if "base_url" in body:
         config.app[spec.config_key("base_url")] = str(body.get("base_url") or "")
+    if proposed_order is not None:
+        config.app["llm_provider_order"] = proposed_order
+    else:
+        order = previous_order
+        if provider_id not in order and provider_id in llm_service.ordered_llm_provider_ids():
+            order.append(provider_id)
+        config.app["llm_provider_order"] = order
     config.save_config()
     return ok(_llm_view())
 
@@ -430,8 +454,17 @@ def test_connection(body: dict) -> dict:
     group = str(body.get("group", "") or "")
     if group != "llm":
         raise BAD_PARAM("只支持测试 AI 服务连接")
+    provider_id = str(body.get("provider", "") or "").strip().lower()
+    snapshot = None
+    if provider_id:
+        if get_llm_provider(provider_id) is None:
+            raise BAD_PARAM("不支持这个服务商")
+        snapshot = dict(config.app)
+        snapshot["llm_provider"] = provider_id
+        snapshot["llm_provider_order"] = [provider_id]
+        snapshot["llm_provider_strict"] = True
     try:
-        success, _message, latency = llm_service.test_connection()
+        success, _message, latency = llm_service.test_connection(app_config=snapshot)
     except Exception as exc:  # noqa: BLE001 — 测试失败转人话
         logger.exception(f"client_api test llm connection failed: {exc}")
         return ok({"success": False, "message": "口令不对或已过期，请检查后重试"})

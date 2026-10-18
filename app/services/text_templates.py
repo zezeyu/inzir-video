@@ -33,6 +33,20 @@ class TextTemplate:
 
 
 TEXT_TEMPLATES: dict[str, TextTemplate] = {
+    "logistics_yellow_blue": TextTemplate(
+        id="logistics_yellow_blue",
+        name_key="Text Template Logistics Yellow Blue",
+        font="DouyinSansBold.otf",
+        banner="logistics_double",
+        bg_start="#FFE000",
+        bg_end="#FFE000",
+        text_color="#FFFFFF",
+        stroke_color="#0874C8",
+        stroke_width=3,
+        accent="#168CFA",
+        decorations=(),
+        animation="none",
+    ),
     "logistics_red_blue": TextTemplate(
         id="logistics_red_blue",
         name_key="Text Template Logistics Red Blue",

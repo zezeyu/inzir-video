@@ -1095,6 +1095,10 @@ def _title_overlay_clip(params: VideoParams, video_size: tuple, duration: float)
         from app.services import logistics_template
 
         return logistics_template.title_clip(lines[:2], video_size, duration)
+    if style == "logistics_yellow_blue":
+        from app.services import logistics_template
+
+        return logistics_template.yellow_blue_title_clip(lines[:2], video_size, duration)
 
     tpl = get_text_template(style)
     from PIL import Image, ImageDraw, ImageFont
@@ -2399,7 +2403,7 @@ def generate_video(
     """
     logistics_route = (
         str(getattr(params, "packaging_template", "") or "").strip().lower()
-        == "logistics_route"
+        in ("logistics_route", "logistics_yellow_blue")
     )
     from app.services import logistics_template
 
@@ -2408,7 +2412,12 @@ def generate_video(
         # 直调合成入口也应兑现模板字幕规格；显式选择其他样式时尊重用户选择。
         from app.services.output_templates import get_subtitle_template
 
-        subtitle = get_subtitle_template("logistics_route_caption")
+        subtitle_id = (
+            "logistics_yellow_caption"
+            if str(getattr(params, "packaging_template", "") or "").strip().lower()
+            == "logistics_yellow_blue" else "logistics_route_caption"
+        )
+        subtitle = get_subtitle_template(subtitle_id)
         for field_name, value in subtitle.params.items():
             setattr(params, field_name, value)
         params.subtitle_template = subtitle.id

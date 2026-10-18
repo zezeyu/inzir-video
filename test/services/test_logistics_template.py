@@ -12,8 +12,8 @@ from app.services.packaging_templates import PACKAGING_TEMPLATES, apply_packagin
 
 def test_logistics_template_uses_profile_safe_headline():
     params = VideoParams(video_subject="某店东北到海南只要999元", video_script="展示车辆装载")
-    apply_packaging_template(params, "logistics_route", title_locked=True)
-    assert params.title_lines == ["汽车托运服务介绍", "车辆运输服务展示"]
+    apply_packaging_template(params, "logistics_route")
+    assert params.title_lines == ["汽车托运", "运输方式讲解"]
     assert params.title_style == "logistics_red_blue"
     assert params.subtitle_template == "logistics_route_caption"
     assert params.video_transition_mode is None
@@ -21,6 +21,34 @@ def test_logistics_template_uses_profile_safe_headline():
     assert PACKAGING_TEMPLATES["logistics_route"].shot_durations == (
         5.4, 21.5, 4.3, 3.8, 9.2, 3.3
     )
+
+
+def test_long_director_title_keeps_complete_meaning_and_fits_safety_area():
+    from app.services.packaging_templates import _heuristic_title_lines
+
+    subject = "同样跑长途为什么汽车托运报价能差这么多"
+    lines = _heuristic_title_lines(subject)
+    assert "".join(lines) == subject
+    assert len(lines) == 2
+    params = VideoParams(video_subject="汽车托运报价差异", video_script="讲清运输方式")
+    params.director_plan = {"title_text": subject, "script": "讲清运输方式"}
+    apply_packaging_template(params, "logistics_route")
+    assert "".join(params.title_lines) == subject
+    from app.services.logistics_template import title_image, yellow_blue_title_image
+
+    for renderer in (title_image, yellow_blue_title_image):
+        image = renderer(lines, (720, 1280))
+        assert image.getbbox() is not None
+        assert image.getbbox()[0] >= 0.07 * 720
+        assert image.getbbox()[2] <= 0.94 * 720
+
+
+def test_yellow_blue_template_registered():
+    params = VideoParams(video_subject="汽车托运三种方式", video_script="讲三种方式")
+    apply_packaging_template(params, "logistics_yellow_blue")
+    assert params.title_style == "logistics_yellow_blue"
+    assert params.subtitle_template == "logistics_yellow_caption"
+    assert params.video_transition_mode is None
 
 
 def test_logistics_title_is_full_frame():

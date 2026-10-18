@@ -11,18 +11,19 @@ from moviepy import ImageClip
 from app.utils import utils
 
 
-def _font(size: int) -> ImageFont.FreeTypeFont:
+def _font(size: int, filename: str = "SourceHanSansCN-Bold.otf") -> ImageFont.FreeTypeFont:
     from pathlib import Path
 
-    path = Path(utils.font_dir()) / "SourceHanSansCN-Bold.otf"
+    path = Path(utils.font_dir()) / filename
     return ImageFont.truetype(str(path), size)
 
 
-def _fit(draw: ImageDraw.ImageDraw, text: str, max_width: int, target: int) -> ImageFont.FreeTypeFont:
+def _fit(draw: ImageDraw.ImageDraw, text: str, max_width: int, target: int,
+         filename: str = "SourceHanSansCN-Bold.otf") -> ImageFont.FreeTypeFont:
     size = target
-    while size > 20 and draw.textbbox((0, 0), text, font=_font(size), stroke_width=0)[2] > max_width:
+    while size > 8 and draw.textbbox((0, 0), text, font=_font(size, filename), stroke_width=0)[2] > max_width:
         size -= 2
-    return _font(size)
+    return _font(size, filename)
 
 
 def _centered_text(draw: ImageDraw.ImageDraw, text: str, center_x: int, top: int,
@@ -40,8 +41,8 @@ def title_image(lines: list[str], size: tuple[int, int]) -> Image.Image:
     w, h = size
     img = Image.new("RGBA", size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    first = (lines[0] if lines else "").strip()[:20]
-    second = (lines[1] if len(lines) > 1 else "").strip()[:20]
+    first = (lines[0] if lines else "").strip()
+    second = (lines[1] if len(lines) > 1 else "").strip()
     if not first and not second:
         return img
 
@@ -76,6 +77,44 @@ def title_image(lines: list[str], size: tuple[int, int]) -> Image.Image:
 
 def title_clip(lines: list[str], size: tuple[int, int], duration: float) -> ImageClip:
     return ImageClip(np.array(title_image(lines, size)), transparent=True).with_duration(duration)
+
+
+def yellow_blue_title_image(lines: list[str], size: tuple[int, int]) -> Image.Image:
+    """黄底蓝衬双行标题，文字完整保留并缩放进 8%-92% 横向安全区。"""
+    w, h = size
+    img = Image.new("RGBA", size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    first = str(lines[0] if lines else "").strip()
+    second = str(lines[1] if len(lines) > 1 else "").strip()
+    if not first and not second:
+        return img
+    x0, x1 = int(.09 * w), int(.91 * w)
+    y0, y1 = int(.135 * h), int(.235 * h)
+    slant = int(.025 * w)
+    draw.polygon(
+        [(x0 + slant + int(.013*w), y0 + int(.007*h)),
+         (x1 + int(.013*w), y0 + int(.007*h)),
+         (x1 - slant + int(.013*w), y1 + int(.007*h)),
+         (x0 + int(.013*w), y1 + int(.007*h))],
+        fill="#168CFA",
+    )
+    draw.polygon(
+        [(x0 + slant, y0), (x1, y0), (x1 - slant, y1), (x0, y1)],
+        fill="#FFE000",
+    )
+    for index, line in enumerate((first, second)):
+        if not line:
+            continue
+        font = _fit(draw, line, int(.76 * w), int(.04 * h), "DouyinSansBold.otf")
+        _centered_text(
+            draw, line, w // 2, int((.145 + .047 * index) * h), font,
+            stroke="#0874C8", stroke_width=max(2, int(.006 * w)),
+        )
+    return img
+
+
+def yellow_blue_title_clip(lines: list[str], size: tuple[int, int], duration: float) -> ImageClip:
+    return ImageClip(np.array(yellow_blue_title_image(lines, size)), transparent=True).with_duration(duration)
 
 
 def split_caption_cues(cues: list[tuple[list[float], str]]) -> list[tuple[list[float], str]]:
