@@ -103,6 +103,13 @@ function usePreviewPlayer() {
 }
 
 /* ---------------- 我的声音（克隆） ---------------- */
+// 朗读提示文案：覆盖陈述/疑问/感叹语气，约 100 字（20~30 秒），声调覆盖全
+const CLONE_SCRIPTS = [
+  "你好，欢迎来到我的频道！今天天气不错，阳光明媚，微风轻拂，是个出门走走的好日子。你平时喜欢做什么呢？是看书、运动，还是和朋友一起聊天？我觉得啊，生活就是要多尝试、多体验，才能发现更多美好。好了，今天就先聊到这里，我们下次见！",
+  "大家好，我是今天的主播。很高兴能在这里和大家见面，分享一些有意思的内容。你们有没有想过，时间过得真快啊，转眼又是一年。你最近过得怎么样？有没有什么新鲜事想和我分享？希望我的声音，能给你带来一天的好心情！",
+  "嘿，朋友！猜猜我今天遇到了什么好事？早上出门的时候，看到路边的花全开了，香气扑鼻而来。对了，你吃早饭了吗？一定要好好吃饭，身体才是最重要的。加油！新的一天，让我们一起元气满满地开始吧！",
+];
+
 export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: string) => void }) {
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -124,6 +131,8 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
   const [recError, setRecError] = useState("");
   const recorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<number | null>(null);
+  // 朗读提示文案序号
+  const [scriptIdx, setScriptIdx] = useState(0);
 
   // 上传/保存
   const fileRef = useRef<HTMLInputElement>(null);
@@ -278,6 +287,21 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
 
           {/* 录音 / 上传 */}
           <div className="hint mb-2.5">点录音后如弹出系统提示，请允许使用麦克风——需要麦克风权限才能录你的声音。</div>
+          {/* 朗读提示文案 */}
+          <div className="rounded-2xl border-[1.5px] border-primary/30 bg-primary-tint/30 p-4 mb-3">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[13px] font-bold text-primary">照着念这段话（约 20 秒）</span>
+              <button
+                onClick={() => setScriptIdx((i) => (i + 1) % CLONE_SCRIPTS.length)}
+                className="text-xs text-primary underline"
+              >
+                换一段
+              </button>
+            </div>
+            <div className="text-[14px] leading-relaxed text-ink">
+              {CLONE_SCRIPTS[scriptIdx]}
+            </div>
+          </div>
           <div className="flex flex-wrap items-center gap-2.5">
             {!recording ? (
               <Button variant="outline" size="sm" onClick={startRecord}>
