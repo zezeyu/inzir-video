@@ -133,13 +133,13 @@ def agent_get_task(task_id: str):
 
 
 @router.get("/voices", summary="智能体：可用音色列表")
-def agent_voices(_ok=Header(None)):
+def agent_voices():
     from client_api.routers import voice as voice_router
     return voice_router.list_voices()
 
 
 @router.get("/avatars", summary="智能体：数字人形象列表")
-def agent_avatars(_ok=Header(None)):
+def agent_avatars():
     from client_api.routers import digital_human as dh_router
     return dh_router.list_avatars()
 
@@ -158,7 +158,7 @@ def agent_dh(body: AgentDhRequest):
 
 
 @router.get("/works", summary="智能体：已做好的作品列表")
-def agent_works(_ok=Header(None), limit: int = 20):
+def agent_works(limit: int = 20):
     from client_api.routers import works as works_router
     result = works_router.list_works()
     data = result.get("data", result) if isinstance(result, dict) else result
