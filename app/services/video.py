@@ -1671,41 +1671,71 @@ def _fit_clip_to_canvas(
     ).with_duration(clip.duration)
 
 
-def _apply_ken_burns(clip):
-    """镜头运动引擎：给片段加缓慢推拉/横移（消灭死画面，对照爆款片运镜）。"""
-    import random as _random
+def _footage_is_static(clip) -> bool:
+    """低分辨率采样判断空镜是否基本静止，避免给已有运动的实拍叠假运镜。"""
+    duration = float(getattr(clip, "duration", 0) or 0)
+    if duration < 0.8:
+        return False
+    try:
+        samples = []
+        for at in (0.0, min(duration / 2, 1.0), duration - .05):
+            frame = Image.fromarray(np.asarray(clip.get_frame(at))).convert("L")
+            samples.append(np.asarray(frame.resize((48, 27)), dtype=np.float32))
+        return all(
+            float(np.abs(samples[index] - samples[0]).mean()) < 2.5
+            for index in (1, 2)
+        )
+    except Exception as exc:  # noqa: BLE001 — 不能采样就保留原画面
+        logger.debug(f"motion analysis skipped: {exc}")
+        return False
 
+
+def _apply_ken_burns(clip, camera: str = "", shot_index: int = 0):
+    """只给稳定空镜加约 3% 的缓慢运镜；实拍运动与导演 static 意图原样保留。"""
+    if camera == "static" or not _footage_is_static(clip):
+        return clip
     try:
         w, h = clip.size
         duration = float(clip.duration or 0)
         if duration <= 0:
             return clip
-        zoom = _random.uniform(1.06, 1.12)
-        big = clip.resized(zoom)
-        bw, bh = big.size
-        max_dx, max_dy = max(bw - w, 0), max(bh - h, 0)
-        # 起止偏移：从一端缓移到另一端（方向随机），中间缓动
-        # 偏移必须落在 [-max_d, 0]：放大后的画布往负方向移才能只裁不露
-        x0, y0 = _random.uniform(-max_dx, 0), _random.uniform(-max_dy, 0)
-        x1, y1 = _random.uniform(-max_dx, 0), _random.uniform(-max_dy, 0)
+        move = camera if camera in {"push_in", "pull_out", "pan"} else (
+            "push_in" if shot_index % 2 == 0 else "pan"
+        )
+
+        def _progress(t):
+            progress = min(max(float(t) / duration, 0.0), 1.0)
+            return progress * progress * (3 - 2 * progress)
+
+        def _zoom(t):
+            ease = _progress(t)
+            if move == "pull_out":
+                return 1.035 - .03 * ease
+            if move == "push_in":
+                return 1.005 + .03 * ease
+            return 1.025
+
+        big = clip.resized(_zoom)
 
         def _pos(t):
-            progress = min(max(float(t) / duration, 0.0), 1.0)
-            ease = progress * progress * (3 - 2 * progress)  # smoothstep
-            return (x0 + (x1 - x0) * ease, y0 + (y1 - y0) * ease)
+            zoom = _zoom(t)
+            dx, dy = w * (zoom - 1), h * (zoom - 1)
+            if move == "pan":
+                return (-dx * _progress(t), -dy / 2)
+            return (-dx / 2, -dy / 2)
 
         positioned = big.with_position(_pos)
-        return CompositeVideoClip([positioned], size=(w, h))
+        return CompositeVideoClip([positioned], size=(w, h)).with_duration(duration)
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"ken burns skipped: {exc}")
         return clip
 
 
-def phrase_durations_from_srt(srt_path: str) -> list:
-    """把字幕分句时长读成切镜节奏（每镜跟一句旁白，对照爆款片 3-7 秒/镜）。"""
+def phrase_durations_from_srt(srt_path: str) -> list[float]:
+    """按真实配音时间归并字幕块，保留句间停顿并避免一字幕一切。"""
     if not srt_path or not os.path.exists(srt_path):
         return []
-    durations = []
+    intervals: list[tuple[float, float]] = []
     try:
         with open(srt_path, "r", encoding="utf-8") as f:
             content = f.read()
@@ -1719,22 +1749,39 @@ def phrase_durations_from_srt(srt_path: str) -> list:
                 hh, mm, ss = text.replace(",", ".").split(":")
                 return int(hh) * 3600 + int(mm) * 60 + float(ss)
 
-            delta = _sec(match.group(2)) - _sec(match.group(1))
-            if 0.5 <= delta <= 9.0:
-                durations.append(delta)
+            start, end = _sec(match.group(1)), _sec(match.group(2))
+            if end > start:
+                intervals.append((start, end))
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"phrase durations parse failed: {exc}")
-    # 聚合成 3-7 秒的镜头（对照爆款样本节奏），避免碎句切出鬼畜感
-    buckets: list = []
-    acc = 0.0
-    for value in durations:
-        acc += value
-        if acc >= 3.5:
-            buckets.append(round(min(acc, 7.0), 2))
-            acc = 0.0
-    if acc > 1.5:
-        buckets.append(round(acc, 2))
-    return buckets
+    if not intervals:
+        return []
+    # 只在字幕边界切；最后不足 2 秒并入上一镜。按绝对时间计时，
+    # 因此 TTS 句间的呼吸不会被遗漏，镜头总长也不会越剪越短。
+    cuts = [0.0]
+    for index, (_, end) in enumerate(intervals):
+        span = end - cuts[-1]
+        next_start = intervals[index + 1][0] if index + 1 < len(intervals) else end
+        next_end = intervals[index + 1][1] if index + 1 < len(intervals) else end
+        if span >= 3.2 and (
+            next_start - end >= .3 or next_end - cuts[-1] > 6.5 or span >= 5.4
+        ):
+            cuts.append(end)
+    final_end = intervals[-1][1]
+    if final_end - cuts[-1] < 2.0 and len(cuts) > 1:
+        cuts.pop()
+    if final_end > cuts[-1]:
+        cuts.append(final_end)
+    durations: list[float] = []
+    for index in range(len(cuts) - 1):
+        span = cuts[index + 1] - cuts[index]
+        pieces = max(1, math.ceil(span / 7.0))
+        for piece in range(pieces):
+            # 以累计边界取差，避免分片四舍五入导致音频尾巴被截掉。
+            left = round(span * piece / pieces, 2)
+            right = round(span * (piece + 1) / pieces, 2)
+            durations.append(round(right - left, 2))
+    return durations
 
 
 def loudness_normalize_audio(audio_path: str, target_i: str = "-14") -> bool:
@@ -1787,6 +1834,7 @@ def combine_videos(
     source_groups: dict[str, str] | None = None,
     used_video_paths: List[str] | None = None,
     clip_durations: List[float] | None = None,
+    camera_moves: List[str] | None = None,
     allow_long_clips: bool = False,
     on_progress=None,
 ) -> str:
@@ -1827,6 +1875,10 @@ def combine_videos(
     processed_clips = []
     subclipped_items = []
     video_duration = 0
+    camera_by_source = (
+        dict(zip(video_paths, camera_moves))
+        if camera_moves and len(camera_moves) == len(video_paths) else {}
+    )
     for video_path in video_paths:
         clip = _open_video_clip_quietly(video_path)
         clip_duration = clip.duration
@@ -1958,7 +2010,11 @@ def combine_videos(
                 )
             if clip.duration > target_duration:
                 clip = clip.subclipped(0, target_duration)
-            clip = _apply_ken_burns(clip)
+            clip = _apply_ken_burns(
+                clip,
+                camera=camera_by_source.get(subclipped_item.source_file_path, ""),
+                shot_index=i,
+            )
                 
             # wirte clip to temp file
             clip_file = f"{output_dir}/temp-clip-{i+1}.mp4"

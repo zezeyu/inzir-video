@@ -1379,6 +1379,16 @@ def generate_final_videos(
             reference_durations = tuple(getattr(preset, "shot_durations", ()) or ())
             if reference_durations:
                 phrase_durations = list(reference_durations)
+            camera_moves = None
+            plan_data = getattr(params, "director_plan", None) or {}
+            if plan_data:
+                plan = director.DirectorPlan.from_dict(plan_data)
+                by_id = {visual.sentence_id: visual.camera for visual in plan.visuals}
+                candidate_moves = [by_id.get(sentence.id, "static") for sentence in plan.sentences]
+                # 素材搜索按句顺序返回时才能对位；本地素材虽可能重排，
+                # 但缺少逐条确认映射，宁可交给画面运动检测决定。
+                if params.video_source != "local" and len(candidate_moves) == len(downloaded_videos):
+                    camera_moves = candidate_moves
             shot_ceiling = int(params.video_clip_duration or 5)
             if phrase_durations:
                 shot_ceiling = max(
@@ -1397,6 +1407,7 @@ def generate_final_videos(
                 threads=params.n_threads,
                 clip_speed=params.video_clip_speed,
                 clip_durations=phrase_durations,
+                camera_moves=camera_moves,
                 allow_long_clips=bool(reference_durations),
                 on_progress=(
                     (lambda done, total, _index=index: on_combine_progress(_index, done, total))
