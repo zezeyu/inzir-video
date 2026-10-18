@@ -11,7 +11,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { Card, CardBody } from "../components/ui/card";
@@ -133,6 +133,16 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
   const timerRef = useRef<number | null>(null);
   // 朗读提示文案序号
   const [scriptIdx, setScriptIdx] = useState(0);
+  // 试听 URL：文件变才重建，卸载时释放
+  const previewUrl = useMemo(() => {
+    const f = upFile ?? recBlob;
+    return f ? URL.createObjectURL(f) : "";
+  }, [upFile, recBlob]);
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   // 上传/保存
   const fileRef = useRef<HTMLInputElement>(null);
@@ -334,6 +344,17 @@ export function CloneStudio({ onCloned }: { onCloned?: (voiceId: string, name: s
               </span>
             )}
           </div>
+          {/* 录音试听：先听听读得好不好，不满意重录 */}
+          {pendingFile && previewUrl && (
+            <div className="mt-2.5 flex items-center gap-2.5">
+              <audio
+                controls
+                src={previewUrl}
+                className="h-9 flex-1 max-w-[320px]"
+              />
+              <span className="text-xs text-ink-mute">先听一遍，读得不好点上面重录</span>
+            </div>
+          )}
           {recError && <div className="mt-2 text-red-500 text-xs">{recError}</div>}
           {recording && recSeconds < 10 && (
             <div className="hint mt-2">再录 {10 - recSeconds} 秒就够 10 秒了，读一段平时说话的内容效果最好。</div>
