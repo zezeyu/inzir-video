@@ -25,18 +25,35 @@ const PUBLISH_LOGIN_PAGES = {
     // 小红书登录态：a1 / web_session 等
     loginCookieNames: ["a1", "web_session"],
     domain: ".xiaohongshu.com",
+    // 创作者中心右上角昵称
+    nicknameJs: `(() => {
+      const els = document.querySelectorAll('.user-name, .nickname, [class*="userName"], [class*="nickName"]');
+      for (const el of els) { const t = el.textContent.trim(); if (t) return t; }
+      return "";
+    })()`,
   },
   douyin: {
     url: "https://creator.douyin.com/",
     loginCookieNames: ["sessionid", "sessionid_ss"],
     domain: ".douyin.com",
+    nicknameJs: `(() => {
+      const els = document.querySelectorAll('[data-e2e="user-name"], .semi-avatar + div, [class*="nickname"], [class*="user-name"]');
+      for (const el of els) { const t = el.textContent.trim(); if (t && t.length < 30) return t; }
+      return "";
+    })()`,
   },
   kuaishou: {
     url: "https://cp.kuaishou.com/",
     loginCookieNames: ["kuaishou.api_st", "did"],
     domain: ".kuaishou.com",
+    nicknameJs: `(() => {
+      const els = document.querySelectorAll('.user-name, .nickname, [class*="userName"]');
+      for (const el of els) { const t = el.textContent.trim(); if (t) return t; }
+      return "";
+    })()`,
   },
 };
+
 
 // cookie 存应用数据目录，格式照抄 sau 的 Playwright storage_state
 function getPublishCookieDir() {
@@ -248,7 +265,14 @@ ipcMain.handle("publish:open-login", async (_event, platform) => {
           getPublishCookieDir(), `${platform}_default.json`,
         );
         fs.writeFileSync(cookieFile, JSON.stringify(storageState, null, 2));
-        return finish({ ok: true, cookieFile });
+        // 尝试从页面抓昵称（best-effort，失败则空）
+        let nickname = "";
+        try {
+          if (cfg.nicknameJs && !loginWin.isDestroyed()) {
+            nickname = String(await loginWin.webContents.executeJavaScript(cfg.nicknameJs, true) || "").trim().slice(0, 30);
+          }
+        } catch {}
+        return finish({ ok: true, cookieFile, nickname });
       }
       await new Promise((r) => setTimeout(r, 1500));
     }

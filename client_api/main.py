@@ -99,6 +99,9 @@ def create_app() -> FastAPI:
     # S7a 数字人：router 自带 /api/digital-human 前缀
     from client_api.routers import digital_human as dh_router
     app.include_router(dh_router.router)
+    # 智能体专用 API：router 自带 /api/agent 前缀
+    from client_api.routers import agent as agent_router
+    app.include_router(agent_router.router)
     # S6c：启动定时发布调度（进程内）
     try:
         publish_router.start_scheduler()

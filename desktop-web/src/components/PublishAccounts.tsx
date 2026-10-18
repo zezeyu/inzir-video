@@ -32,8 +32,8 @@ export function PublishAccounts() {
         if (!result.ok) {
           throw new Error(result.error || "登录未完成");
         }
-        // 真登录成功才调后端标记
-        return post(`/api/publish/accounts/${platform}/connect`, { nickname: "" });
+        // 真登录成功才调后端标记（带上抓到的昵称）
+        return post(`/api/publish/accounts/${platform}/connect`, { nickname: result.nickname || "" });
       }
       // 非 Electron 环境：提示用户去桌面端操作
       throw new Error("请在桌面客户端中使用扫码连接功能");
