@@ -358,8 +358,14 @@ def _build_director_prompt(
     logistics_rules = ""
     if packaging_id in ("logistics_route", "logistics_yellow_blue"):
         color = "黄蓝" if packaging_id == "logistics_yellow_blue" else "红蓝"
+        industry_note = (
+            "这是一款通用撞色风格，不限定物流行业；画面意象和文案内容须按用户主题与已确认口播确定。"
+            if packaging_id == "logistics_yellow_blue" else
+            "这是物流实拍风格，画面与文案围绕真实运输服务。"
+        )
         logistics_rules = (
-            "## 物流实拍模板专用\n"
+            "## 双排撞色标题模板\n"
+            f"{industry_note}"
             f"画面上方已有持续显示的两排{color}标题，不再安排 title_segments、"
             "sticker_segments 或 keyword_effects，三者输出空数组。"
             "口播一小句只讲一个意思，建议每句 6~10 个汉字，最长 16 个；"
@@ -369,11 +375,9 @@ def _build_director_prompt(
             "档案没有就不写；不写点赞、关注、收藏、私信等引导。\n"
             "## 紧扣主题（跑题零容忍）\n"
             "用户给的主题是什么，口播就讲什么，一句都不许跑题。"
-            "比如主题是\"汽车托运三种方式的讲解\"，就讲三种方式是什么、"
-            "各有什么优缺点，不要扯到过路费、保险等无关内容。"
-            "title_text 必须是从主题提炼的钩子（12~20字），"
-            "比如\"汽车托运三种方式，哪种最划算\"，不许写\"汽车托运服务介绍\""
-            "这种放之四海皆准的废话标题。\n"
+            "若主题是三种做法，就讲清三种做法与差异，不带入无关卖点。"
+            "title_text 必须从主题与口播提炼具体钩子（12~20字），"
+            "不许写放之四海皆准的空泛标题。\n"
         )
     system_prompt = _DIRECTOR_SYSTEM_PROMPT
     return (

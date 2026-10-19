@@ -35,7 +35,7 @@ SUBTITLE_TEMPLATES: dict[str, SubtitleTemplate] = {
             "subtitle_enabled": True,
             "font_name": "SourceHanSansCN-Bold.otf",
             "subtitle_position": "custom",
-            "custom_position": 82,
+            "custom_position": 81,
             "subtitle_display_mode": "sentence",
             "subtitle_animation": "none",
             "subtitle_emphasis_grading": False,

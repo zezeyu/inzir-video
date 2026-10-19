@@ -494,10 +494,16 @@ def generate_script(task_id, params):
         if script_meta:
             _TASK_SCRIPT_META[task_id] = script_meta
         script_prompt = params.video_script_prompt
-        if str(getattr(params, "packaging_template", "") or "") in ("logistics_route", "logistics_yellow_blue"):
+        template_id = str(getattr(params, "packaging_template", "") or "")
+        if template_id in ("logistics_route", "logistics_yellow_blue"):
+            style_intro = (
+                "黄蓝撞色模板：适用于任何行业，内容紧扣用户主题。"
+                if template_id == "logistics_yellow_blue" else
+                "物流实拍模板：内容紧扣真实运输服务。"
+            )
             script_prompt = (
                 f"{script_prompt}\n"
-                "物流实拍模板：上方已有两排固定标题，口播每小句只讲一个意思，"
+                f"{style_intro}上方已有两排固定标题，口播每小句只讲一个意思，"
                 "建议每句6到10个汉字、最长16个，用逗号或句号按停顿断开；"
                 "底部字幕通常一排、最多两排。只写商家档案有据可查的"
                 "店名、路线、报价和电话；没有就省略。不要写点赞、关注、收藏、私信等引导。"

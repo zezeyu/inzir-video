@@ -130,9 +130,9 @@ def zh(key: str) -> str:
         "Packaging Logistics Route": "物流实拍",
         "Packaging Logistics Route Desc": "红蓝双层标题、清晰大字字幕和稳节奏实拍，适合运输服务展示。",
         "Subtitle Template Logistics Route Caption": "物流实拍字幕",
-        "Packaging Logistics Yellow Blue": "黄蓝托运",
-        "Packaging Logistics Yellow Blue Desc": "黄蓝双层标题配运输实拍，底部短句字幕，适合托运知识讲解。",
-        "Subtitle Template Logistics Yellow Caption": "黄蓝托运字幕",
+        "Packaging Logistics Yellow Blue": "黄蓝撞色",
+        "Packaging Logistics Yellow Blue Desc": "黄蓝错层大字标题、红描边短句字幕，适合突出主题与重点。",
+        "Subtitle Template Logistics Yellow Caption": "撞色描边字幕",
         "Text Template Logistics Yellow Blue": "黄蓝双层标题",
         "Text Template Logistics Red Blue": "物流红蓝标题",
     }

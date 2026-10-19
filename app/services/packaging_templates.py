@@ -500,7 +500,10 @@ def apply_packaging_template(
             if title_source and _safe_logistics_title(params, title_source):
                 params.title_lines = _heuristic_title_lines(title_source)
         if not params.title_lines:
-            params.title_lines = ["汽车托运", "运输方式讲解"]
+            params.title_lines = (
+                ["主题亮点", "重点呈现"] if key == "logistics_yellow_blue"
+                else ["汽车托运", "运输方式讲解"]
+            )
     elif not title_locked:
         params.title_style = template.title_style
         if template.title_style and not list(getattr(params, "title_lines", None) or []):

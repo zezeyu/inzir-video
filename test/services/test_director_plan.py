@@ -55,6 +55,21 @@ def test_generate_plan_parses_fenced_json():
     assert plan.packaging_id == ""
 
 
+def test_yellow_blue_director_prompt_is_not_logistics_only():
+    prompts = []
+
+    def respond(prompt):
+        prompts.append(prompt)
+        return json.dumps(_plan_payload(), ensure_ascii=False)
+
+    director.generate_director_plan(
+        "室内装修设计亮点", script_text="空间更通透", packaging_id="logistics_yellow_blue",
+        llm_fn=respond,
+    )
+    assert "不限定物流行业" in prompts[0]
+    assert "室内装修设计亮点" in prompts[0]
+
+
 def test_generate_plan_rejects_garbage_and_returns_none():
     assert director.generate_director_plan("x", llm_fn=lambda p: "Error: no key") is None
     assert director.generate_director_plan("x", llm_fn=lambda p: '{"sentences": []}') is None

@@ -44,10 +44,15 @@ def test_long_director_title_keeps_complete_meaning_and_fits_safety_area():
 
 
 def test_yellow_blue_template_registered():
-    params = VideoParams(video_subject="汽车托运三种方式", video_script="讲三种方式")
+    from client_api import engine
+
+    params = VideoParams(video_subject="室内装修设计亮点", video_script="讲空间布局")
     apply_packaging_template(params, "logistics_yellow_blue")
     assert params.title_style == "logistics_yellow_blue"
     assert params.subtitle_template == "logistics_yellow_caption"
+    assert params.custom_position == 81
+    assert "".join(params.title_lines) == "室内装修设计亮点"
+    assert engine.zh(PACKAGING_TEMPLATES["logistics_yellow_blue"].name_key) == "黄蓝撞色"
     assert params.video_transition_mode is None
 
 
