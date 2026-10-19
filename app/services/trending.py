@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from time import perf_counter
 from typing import Any
 
 from loguru import logger
@@ -161,6 +162,7 @@ def fetch_trending_posts(
     )
     count = _clamp_count(count)
     posts: list[dict[str, Any]] = []
+    started = perf_counter()
     for attempt in range(llm._max_retries):
         try:
             response = llm._generate_response(
@@ -171,6 +173,8 @@ def fetch_trending_posts(
             posts = parse_trending_posts(response)
             if posts:
                 break
+            if response and response.startswith("Error: "):
+                break  # 服务顺序已在 llm 内完整尝试，别把整串再跑一遍。
             logger.warning(
                 f"trending posts unparsable on attempt {attempt + 1}"
             )
@@ -180,7 +184,7 @@ def fetch_trending_posts(
             logger.warning(f"retrying trending posts fetch: {attempt + 1}")
     if len(posts) > count:
         posts = posts[:count]
-    logger.info(f"trending posts fetched: {len(posts)} for keyword={keyword}")
+    logger.info(f"trending posts fetched: count={len(posts)} elapsed={perf_counter() - started:.2f}s")
     return posts
 
 
@@ -258,6 +262,7 @@ def rewrite_trending_posts(
         language=language,
     )
     script = ""
+    started = perf_counter()
     for attempt in range(llm._max_retries):
         try:
             response = llm._generate_response(
@@ -269,10 +274,12 @@ def rewrite_trending_posts(
                 script = _clean_text(response, 2000)
                 if script:
                     break
+            if response and response.startswith("Error: "):
+                break
         except Exception as exc:
             logger.warning(f"rewrite trending posts failed: {exc}")
         if attempt < llm._max_retries - 1:
             logger.warning(f"retrying trending rewrite: {attempt + 1}")
     if script:
-        logger.success(f"trending rewrite completed: {script[:80]}")
+        logger.success(f"trending rewrite completed: elapsed={perf_counter() - started:.2f}s")
     return script

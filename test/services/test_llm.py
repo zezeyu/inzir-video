@@ -192,6 +192,12 @@ class TestScriptPromptOptions(unittest.TestCase):
         self.assertIn("- number of paragraphs: 2", captured["prompt"])
         self.assertIn("开头更有悬念", captured["prompt"])
 
+    def test_generate_script_provider_failure_is_not_returned_as_copy(self):
+        with patch.object(llm, "_generate_response", return_value="Error: all providers failed") as request:
+            result = llm.generate_script(video_subject="汽车托运")
+        self.assertEqual(result, "")
+        request.assert_called_once()
+
     def test_generate_script_reuses_submitted_config_snapshot(self):
         """WebUI 后台任务结束后应用新配置，不能改变正在重试的模型请求。"""
         captured = {}
