@@ -27,6 +27,12 @@ LEVEL_HINT = "hint"
 
 # 分句切分：hard 词按分句删除时用。保留分隔符便于重组。
 _CLAUSE_SPLIT = re.compile(r"([，。！？；\n])")
+_BLOCKED_CTA = re.compile(r"私信|加微信|加[Vv]|点赞|收藏|关注我|点关注|限时抢|限量抢")
+
+
+def has_blocked_call_to_action(text: str) -> bool:
+    """最终出片检查：拦截不能进入成片的互动引导。"""
+    return bool(_BLOCKED_CTA.search(str(text or "")))
 
 
 @dataclass
@@ -106,7 +112,7 @@ def _remove_hard_clauses(text: str, violations: list[Violation]) -> tuple[str, i
     # 清理删句留下的孤立标点与多余空白。
     new_text = re.sub(r"^[，。！？；\s]+", "", new_text)
     new_text = re.sub(r"[，。！？；]{2,}", "。", new_text)
-    new_text = new_text.strip()
+    new_text = new_text.strip().rstrip("，,；; ")
     return new_text, removed
 
 

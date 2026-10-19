@@ -6,6 +6,10 @@ from app.services import script_compliance as sc
 
 
 class TestCheck:
+    def test_final_review_blocks_private_message_cta(self):
+        assert sc.has_blocked_call_to_action("把车型私信发我")
+        assert not sc.has_blocked_call_to_action("请关注保险额度和在途时效")
+
     def test_clean_text_has_no_violations(self):
         assert sc.check("今天给大家介绍我们家的招牌红烧肉。") == []
 
@@ -23,6 +27,10 @@ class TestCheck:
         assert len(violations) == 1
         assert violations[0].level == sc.LEVEL_HARD
         assert violations[0].word == "加微信"
+
+    def test_private_message_variant_is_caught(self):
+        violations = sc.check("把车型私信发我")
+        assert any(v.level == sc.LEVEL_HARD and v.word == "私信" for v in violations)
 
     def test_hint_word_found_without_suggestion(self):
         violations = sc.check("这个真的超级好吃")
@@ -65,6 +73,10 @@ class TestAutoRewrite:
         assert "加微信" not in new_text
         assert "老街口" in new_text  # 其余分句保留
         assert any(c["level"] == "hard" for c in changes)
+
+    def test_private_message_clause_removed_offline(self):
+        text, _ = sc.auto_rewrite("跨省托运先问清保险，车型私信发我", use_llm=False)
+        assert text == "跨省托运先问清保险"
 
     def test_hint_only_keeps_original(self):
         new_text, changes = sc.auto_rewrite("这个超级实用", use_llm=False)

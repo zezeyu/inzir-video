@@ -1719,6 +1719,10 @@ def _run_pipeline(
     video_script = polish_script(task_id, params, video_script)
     # P3 合规 pass：自动生成的文案（用户没手填过）成片前过一遍违禁词改写。
     video_script = apply_script_compliance(task_id, params, video_script)
+    if script_compliance.has_blocked_call_to_action(video_script):
+        return _mark_task_failed(
+            task_id, "script", "文案含私信或互动引导，请删改后再生成",
+        )
     if (str(getattr(params, "packaging_template", "") or "") in ("logistics_route", "logistics_yellow_blue")
             or str(getattr(params, "title_style", "") or "") in ("logistics_red_blue", "logistics_yellow_blue")):
         from app.services.logistics_template import unverified_business_claims
