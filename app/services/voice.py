@@ -1836,6 +1836,23 @@ def gemini_tts(
         return None
 
 
+def _sanitize_no_proxy_for_httpx() -> None:
+    """洗掉 no_proxy 里 httpx 解析不了的项（如带方括号的 IPv6 "[::1]"）。
+
+    httpx 解析 no_proxy 时会把 "[::1]" 里的 ":1]" 当端口，直接抛
+    InvalidURL: Invalid port，请求发都发不出去。只处理环境变量，
+    不改任何业务逻辑。
+    """
+    for var in ("no_proxy", "NO_PROXY"):
+        raw = os.environ.get(var, "")
+        if not raw:
+            continue
+        parts = [p.strip() for p in raw.split(",")]
+        clean = [p for p in parts if p and not (p.startswith("[") and p.endswith("]"))]
+        if len(clean) != len(parts):
+            os.environ[var] = ",".join(clean)
+
+
 def mimo_tts(
     text: str,
     voice_name: str,
@@ -1881,6 +1898,9 @@ def mimo_tts(
             )
             ensure_file_path_exists(voice_file)
 
+            # 沙盒 no_proxy 里可能有 "[::1]" 这类带方括号的 IPv6 项，
+            # httpx 解析时会把 ":1]" 当端口直接炸掉（Invalid port），先洗掉
+            _sanitize_no_proxy_for_httpx()
             client = OpenAI(api_key=api_key, base_url=base_url)
             completion = client.chat.completions.create(
                 model=model_name,
