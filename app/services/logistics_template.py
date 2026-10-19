@@ -102,14 +102,21 @@ def yellow_blue_title_image(lines: list[str], size: tuple[int, int]) -> Image.Im
         [(x0 + slant, y0), (x1, y0), (x1 - slant, y1), (x0, y1)],
         fill="#FFE000",
     )
-    for index, line in enumerate((first, second)):
-        if not line:
-            continue
-        font = _fit(draw, line, int(.76 * w), int(.04 * h), "DouyinSansBold.otf")
-        _centered_text(
-            draw, line, w // 2, int((.145 + .047 * index) * h), font,
-            stroke="#0874C8", stroke_width=max(2, int(.006 * w)),
-        )
+    stroke_width = max(2, int(.006 * w))
+    rows = []
+    for line in (first, second):
+        if line:
+            font = _fit(draw, line, int(.76 * w) - 2 * stroke_width,
+                        int(.04 * h), "DouyinSansBold.otf")
+            bounds = draw.textbbox((0, 0), line, font=font, stroke_width=stroke_width)
+            rows.append((line, font, bounds[3] - bounds[1]))
+    gap = int(.006 * h) if len(rows) == 2 else 0
+    total_height = sum(row[2] for row in rows) + gap
+    top = (y0 + y1 - total_height) // 2
+    for line, font, height in rows:
+        _centered_text(draw, line, (x0 + x1) // 2, top, font,
+                       stroke="#0874C8", stroke_width=stroke_width)
+        top += height + gap
     return img
 
 

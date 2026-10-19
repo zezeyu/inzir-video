@@ -56,6 +56,27 @@ def test_yellow_blue_template_registered():
     assert params.video_transition_mode is None
 
 
+def test_yellow_blue_title_centers_one_or_two_rows():
+    from app.services.logistics_template import yellow_blue_title_image
+
+    for size in ((720, 1280), (1080, 1920)):
+        w, h = size
+        board_center = (.135 * h + .235 * h) / 2
+        for lines in (["装修空间更通透"], ["装修空间", "更通透"]):
+            image = yellow_blue_title_image(lines, size).convert("RGB")
+            # 白色字芯独立于黄板和蓝描边，可以直接量出可见文字的边界。
+            pixels = image.load()
+            rows = []
+            for y in range(int(.13 * h), int(.25 * h)):
+                xs = [x for x in range(int(.08 * w), int(.92 * w))
+                      if min(pixels[x, y]) > 235]
+                if xs:
+                    rows.append((y, min(xs), max(xs)))
+            assert rows
+            assert abs((rows[0][0] + rows[-1][0]) / 2 - board_center) < .012 * h
+            assert abs((min(row[1] for row in rows) + max(row[2] for row in rows)) / 2 - w / 2) < .012 * w
+
+
 def test_logistics_title_is_full_frame():
     title = title_image(["汽车托运", "运输服务"], (540, 960))
     assert title.size == (540, 960)
