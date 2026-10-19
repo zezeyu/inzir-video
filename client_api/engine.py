@@ -316,6 +316,9 @@ def assemble_video_params(req: TaskSubmitRequest) -> VideoParams:
         params.subtitle_highlight_style = req.subtitle_highlight_style
     if req.voice_rate:
         params.voice_rate = float(req.voice_rate)
+    # 自定义音频：有值时跳过 TTS
+    if req.custom_audio_file:
+        params.custom_audio_file = req.custom_audio_file
 
     local_materials: list[MaterialInfo] = []
     if params.video_source == "local":
