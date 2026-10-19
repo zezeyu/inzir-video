@@ -18,11 +18,13 @@ export function Result() {
   const [view, setView] = useState<TaskView | null>(null);
   const [loading, setLoading] = useState(true);
   const [showPublish, setShowPublish] = useState(false);
+  const [versionIdx, setVersionIdx] = useState(0);
 
   useEffect(() => {
     if (!taskId) return;
     get<TaskView>(`/api/tasks/${taskId}`)
       .then(setView)
+      .catch(() => setView(null))
       .finally(() => setLoading(false));
   }, [taskId]);
 
@@ -43,7 +45,6 @@ export function Result() {
   }
 
   // 多版本预览：video_urls 有多个时给切换 tab
-  const [versionIdx, setVersionIdx] = useState(0);
   const allUrls = (view.video_urls?.length ? view.video_urls : (view.video_url ? [view.video_url] : []))
     .map((u) => mediaUrl(u));
   const currentUrl = allUrls[Math.min(versionIdx, allUrls.length - 1)] || null;
