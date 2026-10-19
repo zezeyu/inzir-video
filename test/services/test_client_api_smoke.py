@@ -303,6 +303,36 @@ async def test_quote_estimate(app_client):
 
 
 @pytest.mark.anyio
+async def test_ai_video_provider_selection_and_quote(app_client, monkeypatch):
+    from app.config import config as config_module
+
+    monkeypatch.setattr(config_module, "save_config", lambda: None)
+    async with app_client as client:
+        listed = await client.get("/api/settings/video-providers")
+        assert listed.status_code == 200
+        providers = listed.json()["data"]
+        assert [p["id"] for p in providers] == list(engine.AI_VIDEO_SOURCES)
+        assert not any(p["configured"] for p in providers)
+        assert "api_key" not in providers[0]
+
+        bad = await client.put("/api/settings/video-providers/not-a-provider", json={"api_key": "key"})
+        assert bad.status_code == 422
+        empty = await client.put("/api/settings/video-providers/metaso_minimax", json={"api_key": ""})
+        assert empty.status_code == 422
+
+        saved = await client.put("/api/settings/video-providers/metaso_minimax", json={"api_key": "test-secret"})
+        assert saved.status_code == 200
+        assert "test-secret" not in saved.text
+        assert config_module.app["metaso_minimax_api_key"] == "test-secret"
+
+        wrong = await client.get("/api/quote/estimate", params={"source": "ofox", "script": "一句话。"})
+        assert wrong.status_code == 422
+        right = await client.get("/api/quote/estimate", params={"source": "metaso_minimax", "script": "一句话。"})
+        assert right.status_code == 200
+        assert "metaso_minimax" in right.json()["data"]["detail"]
+
+
+@pytest.mark.anyio
 async def test_options_from_real_registries(app_client):
     async with app_client as client:
         packaging = await client.get("/api/options/packaging")

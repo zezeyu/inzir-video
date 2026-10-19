@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query
 from loguru import logger
 
+from app.config import config
 from app.services import prompt_director
 
 from .. import engine
@@ -19,10 +20,10 @@ def estimate(
     source: str = Query("ai"),
 ) -> dict:
     engine_source = engine.resolve_video_source(source)
-    if (
-        engine_source not in engine.AI_VIDEO_SOURCES
-        or not engine.resolve_ai_video_source()
-    ):
+    if engine_source not in engine.AI_VIDEO_SOURCES:
+        raise BLOCKED(engine.zh("Wizard AI Provider Missing"))
+    configured_key = engine._AI_VIDEO_CONFIG_KEYS.get(engine_source)
+    if not configured_key or not str(config.app.get(configured_key, "") or "").strip():
         raise BLOCKED(engine.zh("Wizard AI Provider Missing"))
     text = (script or "").strip()
     sentences = prompt_director.split_sentences(text) if text else []

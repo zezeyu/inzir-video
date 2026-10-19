@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Clapperboard, Flame, History } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { CoverCard } from "../components/CoverCard";
+import { AgentApiCard } from "../components/AgentApiCard";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
@@ -102,6 +103,9 @@ export function Home() {
           </p>
         </button>
       </div>
+
+      <div className="section-title">{t("home.agentAccess")}</div>
+      <AgentApiCard />
 
       {/* 正在制作 */}
       {making && (

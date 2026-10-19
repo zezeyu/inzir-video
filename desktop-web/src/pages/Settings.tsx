@@ -29,7 +29,6 @@ import { openExternalUrl } from "../lib/openExternal";
 import { useI18n, type Lang } from "../lib/i18n";
 import { cn } from "../lib/utils";
 import { PublishAccounts } from "../components/PublishAccounts";
-import { AgentApiCard } from "../components/AgentApiCard";
 import { LicenseCard } from "../components/LicenseCard";
 
 interface LlmProvider {
@@ -914,9 +913,6 @@ export function Settings() {
 
       <div className="text-[15px] font-extrabold mt-8 mb-3">素材服务</div>
       <MaterialCard />
-
-      <div className="text-[15px] font-extrabold mt-8 mb-3">智能体 API</div>
-      <AgentApiCard />
 
       <div className="text-[15px] font-extrabold mt-8 mb-3">界面</div>
       <InterfaceCard />

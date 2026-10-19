@@ -28,9 +28,44 @@ from app.services import llm as llm_service
 from app.services import state as sm
 from app.utils import utils
 
+from .. import engine
 from ..errors import BAD_PARAM, BizError, ok
 
 router = APIRouter(prefix="/settings", tags=["settings"])
+
+_VIDEO_PROVIDER_LABELS = {
+    "metaso_minimax": "秘塔 MiniMax",
+    "ofox": "Ofox",
+    "loomloom": "Loomloom",
+    "volcengine_seedance": "火山方舟 Seedance",
+    "wavespeed": "WaveSpeed",
+    "muapi": "MuAPI",
+}
+
+
+@router.get("/video-providers", summary="AI 画面服务配置")
+def get_video_providers() -> dict:
+    return ok([
+        {
+            "id": source,
+            "name": _VIDEO_PROVIDER_LABELS.get(source, source),
+            "configured": _has(config.app.get(engine._AI_VIDEO_CONFIG_KEYS[source], "")),
+        }
+        for source in engine.AI_VIDEO_SOURCES
+    ])
+
+
+@router.put("/video-providers/{source}", summary="保存 AI 画面服务口令")
+def put_video_provider(source: str, body: dict) -> dict:
+    if source not in engine.AI_VIDEO_SOURCES:
+        raise BAD_PARAM("不支持这个画面服务")
+    key = str(body.get("api_key", "") or "").strip()
+    if not key:
+        raise BAD_PARAM("请填写服务口令")
+    config.app[engine._AI_VIDEO_CONFIG_KEYS[source]] = key
+    config.save_config()
+    return ok({"id": source, "configured": True})
+
 
 # 口令备份：覆盖的运行期配置分区（与旧界面 _RUNTIME_CONFIG_SECTIONS 一致）
 _BACKUP_SECTIONS = {

@@ -16,6 +16,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CoverCard } from "../components/CoverCard";
+import { AiVideoConfigModal } from "../components/AiVideoConfigModal";
 import { MaterialModal } from "../components/MaterialModal";
 import { Stepper } from "../components/Stepper";
 import VoicePickerModal from "../components/VoicePickerModal";
@@ -60,6 +61,8 @@ interface Voice {
 /* ---------------- 第①步：用什么画面 ---------------- */
 function Step1() {
   const wiz = useWizard();
+  const { t } = useI18n();
+  const [aiConfigOpen, setAiConfigOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
@@ -130,7 +133,13 @@ function Step1() {
               return (
                 <button
                   key={s.id}
-                  onClick={() => wiz.set({ source: s.id as never })}
+                  onClick={() => {
+                    wiz.set({ source: s.id as never });
+                    if (s.id === "ai") {
+                      if (!wiz.aiVideoProvider && s.engine_source) wiz.set({ aiVideoProvider: s.engine_source });
+                      setAiConfigOpen(true);
+                    }
+                  }}
                   className={cn(
                     "rounded-2xl border-[1.5px] p-5 text-left transition-all",
                     sel
@@ -157,7 +166,7 @@ function Step1() {
                   <div className="text-ink-soft text-[13px] leading-relaxed">
                     {s.desc}
                   </div>
-                  {s.id !== "local" && !s.ready && (
+                  {s.id !== "local" && !s.ready && s.id !== "ai" && (
                     <div className="text-warn text-xs mt-2 font-bold">
                       还没配置，去设置里配好再用
                     </div>
@@ -250,13 +259,18 @@ function Step1() {
             <div className="w-11 h-11 rounded-[13px] bg-white flex items-center justify-center shrink-0 shadow-soft">
               <Sparkles className="text-primary" size={22} />
             </div>
-            <div>
+            <div className="flex-1">
               <div className="font-bold text-[15px]">
                 {sources.find((s) => s.id === wiz.source)?.name}
               </div>
               <div className="text-ink-soft text-[13.5px] mt-1.5 leading-relaxed">
                 做视频时按你的文案自动准备画面。想用自己的画面，随时可以切回「用我的素材」。
               </div>
+              {wiz.source === "ai" && (
+                <Button size="sm" variant="outline" className="mt-3" onClick={() => setAiConfigOpen(true)}>
+                  {wiz.aiVideoProvider ? t("wizard.changeVideo") : t("wizard.configureVideo")}
+                </Button>
+              )}
             </div>
           </div>
         )}
@@ -268,6 +282,16 @@ function Step1() {
           onClear={() => wiz.set({ materialIds: [] })}
           onClose={() => setModalOpen(false)}
         />
+        {aiConfigOpen && (
+          <AiVideoConfigModal
+            selected={wiz.aiVideoProvider}
+            onSelect={(id) => {
+              wiz.set({ aiVideoProvider: id });
+              setAiConfigOpen(false);
+            }}
+            onClose={() => setAiConfigOpen(false)}
+          />
+        )}
       </CardBody>
     </Card>
   );
@@ -890,6 +914,7 @@ function Step3() {
 /* ---------------- 第④步：确认出片 ---------------- */
 function Step4() {
   const wiz = useWizard();
+  const { t } = useI18n();
   const nav = useNavigate();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -932,10 +957,10 @@ function Step4() {
     queryFn: () => get<{ items: Array<{ id: string; name: string }> }>("/api/voices/cloned"),
   });
   const quoteQ = useQuery({
-    queryKey: ["quote", wiz.script, wiz.source],
+    queryKey: ["quote", wiz.script, wiz.source, wiz.aiVideoProvider],
     queryFn: () =>
       get<{ title: string; detail: string; note: string }>(
-        `/api/quote/estimate?script=${encodeURIComponent(wiz.script || wiz.subject)}&source=${wiz.source}`,
+        `/api/quote/estimate?script=${encodeURIComponent(wiz.script || wiz.subject)}&source=${encodeURIComponent(wiz.aiVideoProvider || wiz.source)}`,
       ),
     enabled: wiz.source === "ai" && !!(wiz.script || wiz.subject),
     retry: false,
@@ -968,6 +993,10 @@ function Step4() {
   ];
 
   const submit = async () => {
+    if (wiz.source === "ai" && !quoteQ.data) {
+      setError(t("wizard.videoSetupRequired"));
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
@@ -976,7 +1005,7 @@ function Step4() {
       const data = await post<{ task_id: string }>("/api/tasks", {
         subject: wiz.subject,
         script: wiz.script,
-        video_source: wiz.source,
+        video_source: wiz.source === "ai" ? (wiz.aiVideoProvider || "ai") : wiz.source,
         material_ids: wiz.materialIds,
         packaging_template: wiz.packagingTemplate,
         style_pack_id: wiz.source === "ai" ? wiz.stylePackId : null,
@@ -1085,6 +1114,9 @@ function Step4() {
             <div className="hint !mt-2">{quoteQ.data.note}</div>
           </div>
         )}
+        {wiz.source === "ai" && quoteQ.isError && (
+          <div className="mt-4 text-sm text-red-600">{t("wizard.videoSetupHint")}</div>
+        )}
 
         {error && (
           <div className="mt-5 rounded-xl bg-red-50 text-red-600 text-sm px-4 py-3">
@@ -1093,7 +1125,7 @@ function Step4() {
         )}
 
         <div className="mt-7">
-          <Button size="lg" onClick={submit} disabled={submitting}>
+          <Button size="lg" onClick={submit} disabled={submitting || (wiz.source === "ai" && !quoteQ.data)}>
             {submitting ? (
               <Loader2 size={18} className="animate-spin" />
             ) : (
@@ -1103,9 +1135,9 @@ function Step4() {
           </Button>
           <div className="text-center mt-3.5 text-[13px] text-ink-mute">
             文案、字幕、配乐想自己细调？{" "}
-            <span className="text-primary font-bold cursor-pointer">
+            <button type="button" onClick={() => wiz.set({ step: 3 })} className="text-primary font-bold hover:underline">
               去精细剪辑 →
-            </span>
+            </button>
           </div>
           <div className="hint text-center">
             制作过程可以放后台，做好了会提醒你。

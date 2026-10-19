@@ -4,6 +4,7 @@ export interface WizardState {
   step: number;
   /** 画面三档：local / stock / ai */
   source: "local" | "stock" | "ai";
+  aiVideoProvider: string | null;
   materialIds: string[];
   subject: string;
   script: string;
@@ -27,6 +28,7 @@ export interface WizardState {
 const initial = {
   step: 1,
   source: "local" as const,
+  aiVideoProvider: null,
   materialIds: [],
   subject: "",
   script: "",
