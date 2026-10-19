@@ -13,7 +13,7 @@ from app.services.packaging_templates import PACKAGING_TEMPLATES, apply_packagin
 def test_logistics_template_uses_profile_safe_headline():
     params = VideoParams(video_subject="某店东北到海南只要999元", video_script="展示车辆装载")
     apply_packaging_template(params, "logistics_route")
-    assert params.title_lines == ["汽车托运", "运输方式讲解"]
+    assert params.title_lines == []
     assert params.title_style == "logistics_red_blue"
     assert params.subtitle_template == "logistics_route_caption"
     assert params.video_transition_mode is None
@@ -21,6 +21,42 @@ def test_logistics_template_uses_profile_safe_headline():
     assert PACKAGING_TEMPLATES["logistics_route"].shot_durations == (
         5.4, 21.5, 4.3, 3.8, 9.2, 3.3
     )
+
+
+def test_title_review_uses_confirmed_script_instead_of_placeholder():
+    from app.services.packaging_templates import review_packaging_title
+
+    params = VideoParams(
+        video_subject="东北到海南汽车托运多少钱",
+        video_script="跨省托运一辆车，费用到底差在哪？车型和线路都会影响报价。",
+        packaging_template="logistics_yellow_blue",
+    )
+    apply_packaging_template(params, "logistics_yellow_blue")
+    assert params.title_lines == []
+    assert review_packaging_title(params, params.video_script)
+    assert params.title_lines == ["跨省托运一辆车", "费用到底差在哪"]
+    assert "主题亮点" not in params.title_lines
+
+
+def test_title_review_rejects_unusable_copy_before_render():
+    from app.services.packaging_templates import review_packaging_title
+
+    params = VideoParams(
+        video_subject="东北到海南2000元起",
+        packaging_template="logistics_yellow_blue",
+    )
+    params.title_lines = ["主题亮点", "重点呈现"]
+    assert not review_packaging_title(params, "私信我了解更多")
+    assert params.title_lines == []
+
+
+def test_title_review_also_covers_auto_selected_title_style():
+    from app.services.packaging_templates import review_packaging_title
+
+    params = VideoParams(video_subject="跨省托运服务", packaging_template="auto")
+    params.title_style = "logistics_red_blue"
+    assert review_packaging_title(params, "跨省托运一辆车，费用到底差在哪？")
+    assert "".join(params.title_lines) == "跨省托运一辆车费用到底差在哪"
 
 
 def test_long_director_title_keeps_complete_meaning_and_fits_safety_area():

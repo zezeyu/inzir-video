@@ -1719,8 +1719,10 @@ def _run_pipeline(
     video_script = polish_script(task_id, params, video_script)
     # P3 合规 pass：自动生成的文案（用户没手填过）成片前过一遍违禁词改写。
     video_script = apply_script_compliance(task_id, params, video_script)
-    if str(getattr(params, "packaging_template", "") or "") in ("logistics_route", "logistics_yellow_blue"):
+    if (str(getattr(params, "packaging_template", "") or "") in ("logistics_route", "logistics_yellow_blue")
+            or str(getattr(params, "title_style", "") or "") in ("logistics_red_blue", "logistics_yellow_blue")):
         from app.services.logistics_template import unverified_business_claims
+        from app.services.packaging_templates import review_packaging_title
 
         if unverified_business_claims(
             video_script, getattr(params, "merchant_profile_id", None)
@@ -1729,6 +1731,10 @@ def _run_pipeline(
                 task_id,
                 "script",
                 "文案中的报价或联系方式未在商家档案中找到，请核对档案后重试",
+            )
+        if stop_at != "script" and not review_packaging_title(params, video_script):
+            return _mark_task_failed(
+                task_id, "script", "标题没有从已确认文案中找到合适内容，请修改主题或文案后重试",
             )
 
     sm.state.update_task(
