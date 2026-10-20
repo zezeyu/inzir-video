@@ -735,6 +735,13 @@ def _generate_response_one(
             else:
                 raise Exception(f"[{llm_provider}] returned an empty response")
 
+        # 沙盒 no_proxy 里可能有 "[::1]" 这类带方括号的 IPv6 项，
+        # httpx 解析时会把 ":1]" 当端口直接炸掉（Invalid port），先洗掉
+        # （同 app/services/voice.py::_sanitize_no_proxy_for_httpx，mimo_tts 已修，
+        #  这里是 LLM 通道的 OpenAI 兼容客户端，同样中招）
+        from app.services.voice import _sanitize_no_proxy_for_httpx
+
+        _sanitize_no_proxy_for_httpx()
         client = OpenAI(
             api_key=api_key,
             base_url=base_url,
