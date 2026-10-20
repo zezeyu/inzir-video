@@ -12,7 +12,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from app.config import config
-from app.services import prompt_director
+from app.services import creative_modes, prompt_director
 
 from .. import engine
 from ..errors import BAD_PARAM, BLOCKED, ok
@@ -29,12 +29,15 @@ class AiQuoteRequest(BaseModel):
     script: str = ""
     source: str = "ai"
     style_pack_id: str = ""
+    creative_mode_id: str = creative_modes.DEFAULT_MODE_ID
     video_count: int = 1
     resolution: str = "768P"
 
 
-def _signature(subject: str, script: str, source: str, style: str, count: int, resolution: str) -> tuple:
-    return (subject.strip(), script.strip(), source.strip(), style.strip(), count, resolution)
+def _signature(subject: str, script: str, source: str, style: str, count: int, resolution: str,
+               creative_mode_id: str = creative_modes.DEFAULT_MODE_ID) -> tuple:
+    return (subject.strip(), script.strip(), source.strip(), style.strip(), count, resolution,
+            creative_mode_id)
 
 
 def _quote(body: AiQuoteRequest, issue: bool) -> dict:
@@ -46,6 +49,8 @@ def _quote(body: AiQuoteRequest, issue: bool) -> dict:
         raise BLOCKED("画面服务还没配置，请先完成配置")
     if body.video_count != 1:
         raise BAD_PARAM("AI 画面暂时只支持生成一个版本，以免重复扣费")
+    if body.creative_mode_id not in creative_modes.MODES:
+        raise BAD_PARAM("请选择有效的创作类型")
     sentences = prompt_director.split_sentences(body.script)
     if not sentences or len(sentences) > 6:
         raise BAD_PARAM("请把文案整理成 1 到 6 句，再查看费用")
@@ -82,7 +87,8 @@ def _quote(body: AiQuoteRequest, issue: bool) -> dict:
     if issue:
         quote_id = str(uuid4())
         signature = _signature(
-            body.subject, body.script, source, body.style_pack_id, body.video_count, resolution
+            body.subject, body.script, source, body.style_pack_id, body.video_count,
+            resolution, body.creative_mode_id,
         )
         with _lock:
             now = time.monotonic()
@@ -109,6 +115,7 @@ def consume_paid_quote(body: TaskSubmitRequest) -> None:
     signature = _signature(
         body.subject, body.script, source, body.style_pack_id or "", body.video_count,
         body.ai_resolution.strip().upper() if source == "metaso_minimax" else "",
+        body.creative_mode_id,
     )
     with _lock:
         stored = _quotes.pop(body.paid_quote_id, None)
@@ -117,7 +124,7 @@ def consume_paid_quote(body: TaskSubmitRequest) -> None:
     current = _quote(AiQuoteRequest(
         subject=body.subject, script=body.script, source=source,
         style_pack_id=body.style_pack_id or "", video_count=body.video_count,
-        resolution=body.ai_resolution,
+        resolution=body.ai_resolution, creative_mode_id=body.creative_mode_id,
     ), issue=False)
     if not current["charge_available"]:
         raise BLOCKED("该服务尚无可核对报价，不能开始付费生成")

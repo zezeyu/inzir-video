@@ -15,7 +15,7 @@ from loguru import logger
 from app.config import config
 from app.models import const
 from app.models.schema import MaterialInfo, VideoParams
-from app.services import director, local_library, script_compliance, style_packs, voice
+from app.services import creative_modes, director, local_library, script_compliance, voice
 from app.services import state as sm
 from app.services import task as tm
 from app.services.output_templates import DEFAULT_SUBTITLE_TEMPLATE_ID, DEFAULT_VOICE_TEMPLATE_ID
@@ -297,7 +297,12 @@ def assemble_video_params(req: TaskSubmitRequest) -> VideoParams:
     params.packaging_template = (req.packaging_template or "").strip() or PACKAGING_ID_AUTO
     if params.video_source in AI_VIDEO_SOURCES:
         # 画面风格进入镜头提示词，不叠加包装标题条；字幕和默认配音保留。
-        params.style_pack_id = params.style_pack_id or style_packs.DEFAULT_STYLE_PACK_ID
+        if req.creative_mode_id not in creative_modes.MODES:
+            raise BAD_PARAM("请选择有效的创作类型")
+        params.creative_mode_id = req.creative_mode_id
+        params.style_pack_id = params.style_pack_id or creative_modes.get_mode(
+            req.creative_mode_id
+        ).style_pack_id
         params.packaging_template = ""
         params.subtitle_template = DEFAULT_SUBTITLE_TEMPLATE_ID
         # 报价按确认稿逐句计，导演或终审若增加镜头，Worker 必须在付费前拦截。

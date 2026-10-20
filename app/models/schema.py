@@ -130,6 +130,7 @@ class VideoParams(BaseModel):
     # 提示词；ai_fill_missing=「只补缺的镜头」（引擎语义 P0-c 落地前不改变
     # 生成数量）。历史任务与 API 调用零破坏。
     style_pack_id: Optional[str] = None
+    creative_mode_id: Optional[str] = None
     ai_fill_missing: bool = False
     # 付费画面在提交前确认的镜头上限；旧任务缺省不受此字段影响。
     paid_max_shots: Optional[int] = Field(default=None, ge=1)

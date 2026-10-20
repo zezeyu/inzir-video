@@ -6,7 +6,7 @@
 
 import json
 
-from app.services import director
+from app.services import creative_modes, director
 
 
 def _plan_payload() -> dict:
@@ -68,6 +68,20 @@ def test_yellow_blue_director_prompt_is_not_logistics_only():
     )
     assert "不限定物流行业" in prompts[0]
     assert "室内装修设计亮点" in prompts[0]
+
+
+def test_ai_creative_mode_injects_skill_rules_into_director_prompt():
+    prompts = []
+
+    def respond(prompt):
+        prompts.append(prompt)
+        return json.dumps(_plan_payload(), ensure_ascii=False)
+
+    director.generate_director_plan(
+        "商品展示", script_text="打开盒子。拿出商品。",
+        creative_mode_id="product_demo", llm_fn=respond,
+    )
+    assert creative_modes.get_mode("product_demo").direction in prompts[0]
 
 
 def test_generate_plan_rejects_garbage_and_returns_none():

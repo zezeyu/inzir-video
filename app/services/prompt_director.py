@@ -19,6 +19,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from app.services.style_packs import anchor_for
+from app.services.creative_modes import get_mode
 
 # 与 Main.py 的 VIDEO_SOURCE_GROUPS["ai_video"] + ["ai_image"] 对应：
 # 这些源把 video_terms 直接当生成提示词用，风格包只对它们生效（库存素材
@@ -94,6 +95,7 @@ def build_scene_shots(
     subject: str = "",
     *,
     style_pack_id: str = "",
+    creative_mode_id: str = "",
     sentence_seconds: Sequence[float] | None = None,
     clip_bounds: tuple[int, int] = DEFAULT_CLIP_BOUNDS,
     llm_fn: Callable[[str, str, str], str | None] | None = None,
@@ -110,6 +112,7 @@ def build_scene_shots(
     if not sentences:
         return []
     anchor = anchor_for(style_pack_id)
+    mode_prompt = get_mode(creative_mode_id).shot_prompt if creative_mode_id else ""
     subject_text = str(subject or "").strip()
     shots: list[SceneShot] = []
     for index, sentence in enumerate(sentences):
@@ -136,7 +139,8 @@ def build_scene_shots(
         else:
             subject_clause = f"{subject_text}: " if subject_text else ""
             hint_clause = f"{guide_hint}, " if guide_hint else ""
-            prompt = f"{subject_clause}{hint_clause}{sentence}, {motion}, {anchor}"
+            mode_clause = f", {mode_prompt}" if mode_prompt else ""
+            prompt = f"{subject_clause}{hint_clause}{sentence}, {motion}, {anchor}{mode_clause}"
         shots.append(
             SceneShot(
                 index=index + 1,

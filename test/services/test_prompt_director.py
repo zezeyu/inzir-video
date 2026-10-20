@@ -6,7 +6,7 @@
 """
 
 from app.models.schema import VideoParams
-from app.services import prompt_director, style_packs, task
+from app.services import creative_modes, prompt_director, style_packs, task
 
 
 def test_style_packs_have_anchors_and_safe_fallback():
@@ -48,6 +48,19 @@ def test_build_scene_shots_prompts_carry_anchor_and_bounds():
         assert anchor in shot.prompt
         assert shot.sentence in shot.prompt
         assert 3 <= shot.seconds <= 15
+
+
+def test_creative_modes_change_shot_prompt_without_changing_shot_count():
+    script = "打开盒子。拿出商品。"
+    prompts = {}
+    for mode in creative_modes.MODES.values():
+        shots = prompt_director.build_scene_shots(
+            script, style_pack_id=mode.style_pack_id, creative_mode_id=mode.id,
+        )
+        assert len(shots) == 2
+        assert all(mode.shot_prompt in shot.prompt for shot in shots)
+        prompts[mode.id] = shots[0].prompt
+    assert len(set(prompts.values())) == len(creative_modes.MODES)
 
 
 def test_sentence_seconds_from_voiceover_win_over_estimates():

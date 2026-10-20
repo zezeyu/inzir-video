@@ -642,6 +642,7 @@ def generate_terms(task_id, params, video_script):
             utils.remove_pause_tags(video_script) if video_script else params.video_subject,
             subject=params.video_subject,
             style_pack_id=style_pack_id,
+            creative_mode_id=getattr(params, "creative_mode_id", "") or "",
             visual_guides=director.plan_visual_guides(plan) if plan else None,
         )
         director_terms = prompt_director.prompts_for_terms(scene_shots)
@@ -1597,6 +1598,7 @@ def _run_pipeline(
                 merchant_text="",
                 tone="",
                 packaging_id=getattr(params, "packaging_template", "") or "",
+                creative_mode_id=getattr(params, "creative_mode_id", "") or "",
                 has_local_materials=False,
             )
             if plan is not None:

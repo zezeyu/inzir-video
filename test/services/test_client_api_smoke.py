@@ -192,7 +192,7 @@ async def test_ai_video_quote_requires_one_time_confirmation(app_client, monkeyp
 @pytest.mark.anyio
 async def test_ai_video_quote_without_style_uses_director_default(app_client, monkeypatch):
     from app.config import config as config_module
-    from app.services import style_packs
+    from app.services import creative_modes
 
     monkeypatch.setitem(config_module.app, "metaso_minimax_api_key", "test-key")
     submitted = []
@@ -214,9 +214,49 @@ async def test_ai_video_quote_without_style_uses_director_default(app_client, mo
         })
     assert result.status_code == 200
     params = engine.assemble_video_params(submitted[0])
-    assert params.style_pack_id == style_packs.DEFAULT_STYLE_PACK_ID
+    assert params.style_pack_id == creative_modes.get_mode("smart").style_pack_id
+    assert params.creative_mode_id == "smart"
     assert params.packaging_template == ""
     assert params.voice_name == ""
+
+
+@pytest.mark.anyio
+async def test_ai_creative_modes_bind_quote_and_task(app_client, monkeypatch):
+    from app.config import config as config_module
+    from app.services import creative_modes
+
+    monkeypatch.setitem(config_module.app, "metaso_minimax_api_key", "test-key")
+    submitted = []
+    monkeypatch.setattr(engine, "submit_task", lambda body: submitted.append(body) or "safe-task")
+    async with app_client as client:
+        options = await client.get("/api/options/creative-modes")
+        assert options.status_code == 200
+        assert {item["id"] for item in options.json()["data"]} == set(creative_modes.MODES)
+        quote = await client.post("/api/quote/ai", json={
+            "subject": "装车过程", "script": "车辆驶入。固定车轮。",
+            "source": "metaso_minimax", "creative_mode_id": "story",
+        })
+        quote_id = quote.json()["data"]["quote_id"]
+        changed = await client.post("/api/tasks", json={
+            "subject": "装车过程", "script": "车辆驶入。固定车轮。",
+            "video_source": "metaso_minimax", "creative_mode_id": "advertising",
+            "paid_quote_id": quote_id, "confirm_paid_generation": True,
+        })
+        assert changed.status_code == 422
+        quote = await client.post("/api/quote/ai", json={
+            "subject": "装车过程", "script": "车辆驶入。固定车轮。",
+            "source": "metaso_minimax", "creative_mode_id": "story",
+        })
+        confirmed = await client.post("/api/tasks", json={
+            "subject": "装车过程", "script": "车辆驶入。固定车轮。",
+            "video_source": "metaso_minimax", "creative_mode_id": "story",
+            "paid_quote_id": quote.json()["data"]["quote_id"],
+            "confirm_paid_generation": True,
+        })
+    assert confirmed.status_code == 200
+    params = engine.assemble_video_params(submitted[0])
+    assert params.creative_mode_id == "story"
+    assert params.style_pack_id == creative_modes.get_mode("story").style_pack_id
 
 
 @pytest.mark.anyio

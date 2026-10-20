@@ -349,7 +349,14 @@ def _build_director_prompt(
     title_styles: tuple[str, ...],
     subtitle_styles: tuple[str, ...],
     transitions: tuple[str, ...],
+    creative_mode_id: str = "",
 ) -> str:
+    from app.services.creative_modes import get_mode
+
+    creative_rule = ""
+    if creative_mode_id:
+        mode = get_mode(creative_mode_id)
+        creative_rule = f"- 创作类型：{mode.name}；导演规则：{mode.direction}\n"
     source_hint = (
         "商家有实拍素材，visuals 优先 source=local。"
         if has_local_materials
@@ -392,6 +399,7 @@ def _build_director_prompt(
         f"- 口气：{tone or '不限'}\n"
         f"- 风格基调（包装模板）：{packaging_desc or '不限'}\n"
         f"- {source_hint}\n"
+        f"{creative_rule}"
         f"## 菜单\n"
         f"- title_style_id：{', '.join(title_styles)}\n"
         f"- subtitle_style_id：{', '.join(subtitle_styles)}\n"
@@ -433,6 +441,7 @@ def generate_director_plan(
     title_styles: tuple[str, ...] = (DEFAULT_TITLE_STYLE,),
     subtitle_styles: tuple[str, ...] = (DEFAULT_SUBTITLE_STYLE,),
     transitions: tuple[str, ...] = (DEFAULT_TRANSITION,),
+    creative_mode_id: str = "",
     llm_fn=None,
     max_attempts: int = 2,
 ) -> DirectorPlan | None:
@@ -452,6 +461,7 @@ def generate_director_plan(
         title_styles=title_styles,
         subtitle_styles=subtitle_styles,
         transitions=transitions,
+        creative_mode_id=creative_mode_id,
     )
     if llm_fn is None:
         from app.services import llm as llm_module

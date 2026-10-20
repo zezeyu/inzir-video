@@ -16,6 +16,7 @@ class TaskSubmitRequest(BaseModel):
     material_ids: list[str] = Field(default_factory=list)
     packaging_template: str = "auto"
     style_pack_id: str | None = None
+    creative_mode_id: str = "smart"
     voice_name: str = ""
     voice_template: str | None = None
     video_count: int = 1

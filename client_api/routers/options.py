@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.services import (
+    creative_modes,
     output_templates,
     packaging_templates,
     style_packs,
@@ -15,6 +16,14 @@ from .. import engine
 from ..errors import ok
 
 router = APIRouter(prefix="/options", tags=["options"])
+
+
+@router.get("/creative-modes", summary="AI 画面创作类型")
+def list_creative_modes() -> dict:
+    return ok([
+        {"id": mode.id, "name": mode.name, "desc": mode.description}
+        for mode in creative_modes.MODES.values()
+    ])
 
 
 # 包装模板封面兜底映射：引擎模板大多没配 cover_file，在这里补上

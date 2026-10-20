@@ -10,7 +10,7 @@ export interface WizardState {
   script: string;
   tonePreset: string;
   packagingTemplate: string;
-  stylePackId: string | null;
+  creativeModeId: string;
   voiceName: string;
   /** 背景音乐：random=智能配乐 / custom=我的配乐 / none=无配乐 */
   bgmMode: "random" | "custom" | "none";
@@ -34,7 +34,7 @@ const initial = {
   script: "",
   tonePreset: "",
   packagingTemplate: "auto",
-  stylePackId: null,
+  creativeModeId: "",
   voiceName: "",
   bgmMode: "random" as const,
   bgmFile: "",

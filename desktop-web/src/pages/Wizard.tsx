@@ -701,6 +701,16 @@ function Step3() {
     queryFn: () => get<OptionItem[]>("/api/options/packaging"),
     enabled: wiz.source !== "ai",
   });
+  const creativeModesQ = useQuery({
+    queryKey: ["creative-modes"],
+    queryFn: () => get<OptionItem[]>("/api/options/creative-modes"),
+    enabled: wiz.source === "ai",
+  });
+  useEffect(() => {
+    if (wiz.source === "ai" && !wiz.creativeModeId && creativeModesQ.data?.length) {
+      wiz.set({ creativeModeId: creativeModesQ.data[0].id });
+    }
+  }, [wiz.source, wiz.creativeModeId, creativeModesQ.data]);
   const voicesQ = useQuery({
     queryKey: ["voices"],
     queryFn: () => get<Voice[]>("/api/voices"),
@@ -815,9 +825,23 @@ function Step3() {
 
         </>}
         {wiz.source === "ai" && (
-          <div className="rounded-2xl bg-primary-tint/60 p-6">
+          <div>
             <div className="text-[19px] font-extrabold">{t("wizard.aiStyleTitle")}</div>
             <div className="hint mt-2">{t("wizard.aiStyleHint")}</div>
+            <div className="grid grid-cols-2 gap-3 mt-5">
+              {(creativeModesQ.data ?? []).map((mode) => (
+                <button key={mode.id} type="button"
+                  onClick={() => wiz.set({ creativeModeId: mode.id })}
+                  className={cn("rounded-2xl border-[1.5px] p-4 text-left transition-all",
+                    wiz.creativeModeId === mode.id
+                      ? "border-primary bg-primary-tint/50 shadow-primary"
+                      : "border-line bg-white hover:border-primary/40")}
+                >
+                  <div className="font-bold text-sm">{mode.name}</div>
+                  <div className="text-ink-mute text-xs mt-1">{mode.desc}</div>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -972,6 +996,16 @@ function Step4() {
     queryFn: () => get<VideoProvider[]>("/api/settings/video-providers"),
     enabled: wiz.source === "ai",
   });
+  const creativeModesQ = useQuery({
+    queryKey: ["creative-modes"],
+    queryFn: () => get<OptionItem[]>("/api/options/creative-modes"),
+    enabled: wiz.source === "ai",
+  });
+  useEffect(() => {
+    if (wiz.source === "ai" && !wiz.creativeModeId && creativeModesQ.data?.length) {
+      wiz.set({ creativeModeId: creativeModesQ.data[0].id });
+    }
+  }, [wiz.source, wiz.creativeModeId, creativeModesQ.data]);
   const voicesQ = useQuery({
     queryKey: ["voices"],
     queryFn: () => get<Voice[]>("/api/voices"),
@@ -983,16 +1017,17 @@ function Step4() {
     enabled: wiz.source !== "ai",
   });
   const quoteQ = useQuery({
-    queryKey: ["quote", wiz.subject, wiz.script, wiz.source, wiz.aiVideoProvider, wiz.videoCount, aiResolution],
+    queryKey: ["quote", wiz.subject, wiz.script, wiz.source, wiz.aiVideoProvider, wiz.creativeModeId, wiz.videoCount, aiResolution],
     queryFn: () =>
       post<AiQuote>("/api/quote/ai", {
         subject: wiz.subject,
         script: wiz.script,
         source: wiz.aiVideoProvider || wiz.source,
+        creative_mode_id: wiz.creativeModeId,
         video_count: wiz.videoCount,
         resolution: aiResolution,
       }),
-    enabled: wiz.source === "ai" && !!wiz.script.trim(),
+    enabled: wiz.source === "ai" && !!wiz.script.trim() && !!wiz.creativeModeId,
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -1018,7 +1053,7 @@ function Step4() {
   const rows: Array<[string, string]> = [
     ["画面", wiz.source === "local" ? `我的素材 · ${wiz.materialIds.length} 条` : wiz.source === "ai" ? (providersQ.data?.find((p) => p.id === wiz.aiVideoProvider)?.name || sourceName) : sourceName],
     ["主题", wiz.subject || "（未填）"],
-    [wiz.source === "ai" ? "镜头提示词" : "包装", wiz.source === "ai" ? "AI 导演自动编写" : (packagingName || "智能推荐")],
+    [wiz.source === "ai" ? "创作类型" : "包装", wiz.source === "ai" ? (creativeModesQ.data?.find((m) => m.id === wiz.creativeModeId)?.name || "待选择") : (packagingName || "智能推荐")],
     ["声音", voiceLabel],
     ["配乐", wiz.source === "ai" ? "智能配乐" : bgmName],
     ["预计时长", wiz.source === "ai" && quoteQ.data ? `画面约 ${quoteQ.data.estimated_seconds} 秒` : "大约 30 秒"],
@@ -1041,6 +1076,7 @@ function Step4() {
         material_ids: wiz.materialIds,
         packaging_template: wiz.source === "ai" ? "auto" : wiz.packagingTemplate,
         style_pack_id: null,
+        creative_mode_id: wiz.creativeModeId,
         voice_name: wiz.source === "ai" || isCloneVoice ? "" : wiz.voiceName,
         clone_voice_id: wiz.source !== "ai" && isCloneVoice ? wiz.voiceName.slice(6) : "",
         video_count: wiz.videoCount,
@@ -1222,7 +1258,9 @@ export function Wizard() {
   ].filter(Boolean);
 
   const canNext =
-    wiz.step !== 2 || (wiz.source === "ai" ? Boolean(wiz.script.trim()) : Boolean(wiz.subject.trim() || wiz.script.trim()));
+    wiz.step === 2
+      ? (wiz.source === "ai" ? Boolean(wiz.script.trim()) : Boolean(wiz.subject.trim() || wiz.script.trim()))
+      : wiz.step !== 3 || wiz.source !== "ai" || Boolean(wiz.creativeModeId);
 
   return (
     <div>
@@ -1264,7 +1302,7 @@ export function Wizard() {
           </Button>
           <div className="flex flex-col items-end gap-1.5">
             {!canNext && (
-              <span className="text-red-500 text-xs">{wiz.source === "ai" ? t("wizard.aiScriptRequired") : "先说一句想做什么视频吧"}</span>
+              <span className="text-red-500 text-xs">{wiz.source === "ai" && wiz.step === 3 ? t("wizard.aiModeRequired") : wiz.source === "ai" ? t("wizard.aiScriptRequired") : "先说一句想做什么视频吧"}</span>
             )}
             <Button
               disabled={!canNext}
