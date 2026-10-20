@@ -38,6 +38,12 @@ interface VideoSource {
   ready: boolean;
 }
 
+interface VideoProvider {
+  id: string;
+  name: string;
+  configured: boolean;
+}
+
 interface Material {
   id: string;
   name: string;
@@ -63,6 +69,7 @@ function Step1() {
   const wiz = useWizard();
   const { t } = useI18n();
   const [aiConfigOpen, setAiConfigOpen] = useState(false);
+  const [checkingAiProvider, setCheckingAiProvider] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
@@ -85,6 +92,30 @@ function Step1() {
   const selectedOnes = wiz.materialIds
     .map((id) => allMaterials.find((m) => m.id === id))
     .filter((m): m is Material => Boolean(m));
+
+  const selectAiSource = async () => {
+    wiz.set({ source: "ai" });
+    setCheckingAiProvider(true);
+    try {
+      const providers = await qc.fetchQuery({
+        queryKey: ["video-providers"],
+        queryFn: () => get<VideoProvider[]>("/api/settings/video-providers"),
+      });
+      const configured = providers.filter((provider) => provider.configured);
+      if (configured.length === 0) {
+        wiz.set({ aiVideoProvider: null });
+        setAiConfigOpen(true);
+        return;
+      }
+      const selected = configured.find((provider) => provider.id === wiz.aiVideoProvider)
+        ?? configured[0];
+      wiz.set({ aiVideoProvider: selected.id });
+    } catch {
+      setAiConfigOpen(true);
+    } finally {
+      setCheckingAiProvider(false);
+    }
+  };
 
   const upload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -134,12 +165,13 @@ function Step1() {
                 <button
                   key={s.id}
                   onClick={() => {
-                    wiz.set({ source: s.id as never });
                     if (s.id === "ai") {
-                      if (!wiz.aiVideoProvider && s.engine_source) wiz.set({ aiVideoProvider: s.engine_source });
-                      setAiConfigOpen(true);
+                      void selectAiSource();
+                    } else {
+                      wiz.set({ source: s.id as never });
                     }
                   }}
+                  disabled={s.id === "ai" && checkingAiProvider}
                   className={cn(
                     "rounded-2xl border-[1.5px] p-5 text-left transition-all",
                     sel
