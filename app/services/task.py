@@ -1098,6 +1098,7 @@ def get_video_materials(
                 # 逐词目标时长 = 配音真句长（方案逐句对位）：生成类不多生成
                 # 一秒（按秒计费），库存类按句长筛选候选。
                 term_durations=_term_durations_for(task_id, params, video_terms),
+                metaso_resolution=getattr(params, "metaso_resolution", None),
                 source=params.video_source,
                 video_aspect=params.video_aspect,
                 video_concat_mode=(

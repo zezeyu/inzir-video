@@ -975,6 +975,7 @@ function Step4() {
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState("");
   const [paidConfirmed, setPaidConfirmed] = useState(false);
+  const [aiResolution, setAiResolution] = useState<"768P" | "2K">("768P");
 
   // AI 优化文案：调引擎的 polish（任务管线"精写"同款），回填文案框；
   // 提交任务时导演方案会自动同步成优化后的句子，画面指导尽量保留。
@@ -1022,7 +1023,7 @@ function Step4() {
     queryFn: () => get<{ items: Array<{ id: string; name: string }> }>("/api/voices/cloned"),
   });
   const quoteQ = useQuery({
-    queryKey: ["quote", wiz.subject, wiz.script, wiz.source, wiz.aiVideoProvider, wiz.stylePackId, wiz.videoCount],
+    queryKey: ["quote", wiz.subject, wiz.script, wiz.source, wiz.aiVideoProvider, wiz.stylePackId, wiz.videoCount, aiResolution],
     queryFn: () =>
       post<AiQuote>("/api/quote/ai", {
         subject: wiz.subject,
@@ -1030,6 +1031,7 @@ function Step4() {
         source: wiz.aiVideoProvider || wiz.source,
         style_pack_id: wiz.stylePackId,
         video_count: wiz.videoCount,
+        resolution: aiResolution,
       }),
     enabled: wiz.source === "ai" && !!wiz.script.trim() && !!wiz.stylePackId,
     retry: false,
@@ -1091,6 +1093,7 @@ function Step4() {
         bgm_volume: wiz.bgmVolume / 100,
         paid_quote_id: wiz.source === "ai" ? quoteQ.data?.quote_id : "",
         confirm_paid_generation: wiz.source === "ai" && paidConfirmed,
+        ai_resolution: aiResolution,
       });
       wiz.set({ taskId: data.task_id });
       nav(`/progress/${data.task_id}`);
@@ -1181,6 +1184,17 @@ function Step4() {
         {wiz.source === "ai" && quoteQ.data && (
           <div className="mt-6 rounded-2xl border-[1.5px] border-primary/25 bg-primary-tint/40 p-5">
             <div className="font-bold text-[15px]">生成前确认费用</div>
+            {wiz.aiVideoProvider === "metaso_minimax" && (
+              <div className="mt-3 flex items-center gap-2 text-sm">
+                <span>画面清晰度</span>
+                {(["768P", "2K"] as const).map((resolution) => (
+                  <button key={resolution} type="button" onClick={() => setAiResolution(resolution)}
+                    className={cn("rounded-full border px-3 py-1", aiResolution === resolution ? "border-primary bg-primary text-white" : "border-line bg-white text-ink-soft")}>
+                    {resolution}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="text-sm mt-2">预计 {quoteQ.data.shots} 个镜头，约 {quoteQ.data.estimated_seconds} 秒画面。</div>
             {quoteQ.data.charge_available ? <>
               <div className="text-sm mt-2">{quoteQ.data.resolution}：预计约 {quoteQ.data.estimated_credits} {quoteQ.data.currency}；按每镜最长 15 秒计算，上限约 {quoteQ.data.max_credits} {quoteQ.data.currency}。</div>

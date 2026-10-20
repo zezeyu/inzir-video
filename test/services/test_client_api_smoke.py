@@ -69,7 +69,7 @@ async def test_health_ok(app_client):
         resp = await client.get("/api/health")
     assert resp.status_code == 200
     assert resp.json()["code"] == 0
-    assert resp.json()["data"]["contract_version"] == 3
+    assert resp.json()["data"]["contract_version"] == 4
 
 
 @pytest.mark.anyio
@@ -135,6 +135,12 @@ async def test_ai_video_quote_requires_one_time_confirmation(app_client, monkeyp
         assert info["currency"] == "秘塔积分"
         assert info["shots"] == 2
         assert info["max_credits"] == 306  # 2 镜 × 15 秒 × 10.2 积分
+        assert info["resolution"] == "768P"
+        wrong_resolution = await client.post("/api/tasks", json={
+            **body, "ai_resolution": "2K",
+            "paid_quote_id": info["quote_id"], "confirm_paid_generation": True,
+        })
+        assert wrong_resolution.status_code == 422
         changed = await client.post("/api/tasks", json={
             **body, "script": "改过的文案。",
             "paid_quote_id": info["quote_id"], "confirm_paid_generation": True,
@@ -151,6 +157,22 @@ async def test_ai_video_quote_requires_one_time_confirmation(app_client, monkeyp
         assert len(submitted) == 1
         params = engine.assemble_video_params(submitted[0])
         assert params.paid_max_shots == 2
+        assert params.metaso_resolution == "768P"
+
+
+@pytest.mark.anyio
+async def test_metaso_quote_2k_is_bound_to_2k_submission(app_client, monkeypatch):
+    from app.config import config as config_module
+
+    monkeypatch.setitem(config_module.app, "metaso_minimax_api_key", "test-key")
+    async with app_client as client:
+        quote = await client.post("/api/quote/ai", json={
+            "subject": "场景", "script": "第一镜。", "source": "metaso_minimax",
+            "style_pack_id": "cinematic", "resolution": "2K",
+        })
+    assert quote.status_code == 200
+    assert quote.json()["data"]["resolution"] == "2K"
+    assert quote.json()["data"]["max_credits"] == 255
 
 
 def test_paid_video_budget_blocks_expansion_before_charge():

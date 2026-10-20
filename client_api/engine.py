@@ -303,6 +303,10 @@ def assemble_video_params(req: TaskSubmitRequest) -> VideoParams:
         # 报价按确认稿逐句计，导演或终审若增加镜头，Worker 必须在付费前拦截。
         from app.services import prompt_director
         params.paid_max_shots = len(prompt_director.split_sentences(req.script))
+        if params.video_source == "metaso_minimax":
+            if req.ai_resolution not in {"768P", "2K"}:
+                raise BAD_PARAM("请选择 768P 或 2K 清晰度")
+            params.metaso_resolution = req.ai_resolution
     else:
         params.packaging_template = recommend_packaging_for_subject(
             req.subject, params.packaging_template

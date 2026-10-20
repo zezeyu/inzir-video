@@ -30,10 +30,10 @@ class AiQuoteRequest(BaseModel):
     source: str = "ai"
     style_pack_id: str = ""
     video_count: int = 1
+    resolution: str = "768P"
 
 
-def _signature(subject: str, script: str, source: str, style: str, count: int) -> tuple:
-    resolution = str(config.app.get("metaso_minimax_resolution", "2K") or "2K").upper() if source == "metaso_minimax" else ""
+def _signature(subject: str, script: str, source: str, style: str, count: int, resolution: str) -> tuple:
     return (subject.strip(), script.strip(), source.strip(), style.strip(), count, resolution)
 
 
@@ -67,7 +67,7 @@ def _quote(body: AiQuoteRequest, issue: bool) -> dict:
     }
     if source != "metaso_minimax":
         return data
-    resolution = str(config.app.get("metaso_minimax_resolution", "2K") or "2K").upper()
+    resolution = body.resolution.strip().upper()
     rate = _RATES.get(resolution)
     if rate is None:
         raise BAD_PARAM("MiniMax 清晰度配置不受支持")
@@ -84,7 +84,7 @@ def _quote(body: AiQuoteRequest, issue: bool) -> dict:
     if issue:
         quote_id = str(uuid4())
         signature = _signature(
-            body.subject, body.script, source, body.style_pack_id, body.video_count
+            body.subject, body.script, source, body.style_pack_id, body.video_count, resolution
         )
         with _lock:
             now = time.monotonic()
@@ -109,7 +109,8 @@ def consume_paid_quote(body: TaskSubmitRequest) -> None:
     if body.confirm_paid_generation is not True or not body.paid_quote_id:
         raise BLOCKED("请先查看费用并确认，才会开始生成画面")
     signature = _signature(
-        body.subject, body.script, source, body.style_pack_id or "", body.video_count
+        body.subject, body.script, source, body.style_pack_id or "", body.video_count,
+        body.ai_resolution.strip().upper() if source == "metaso_minimax" else "",
     )
     with _lock:
         stored = _quotes.pop(body.paid_quote_id, None)
@@ -118,6 +119,7 @@ def consume_paid_quote(body: TaskSubmitRequest) -> None:
     current = _quote(AiQuoteRequest(
         subject=body.subject, script=body.script, source=source,
         style_pack_id=body.style_pack_id or "", video_count=body.video_count,
+        resolution=body.ai_resolution,
     ), issue=False)
     if not current["charge_available"]:
         raise BLOCKED("该服务尚无可核对报价，不能开始付费生成")

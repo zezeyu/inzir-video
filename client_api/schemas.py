@@ -45,6 +45,7 @@ class TaskSubmitRequest(BaseModel):
     voice_rate: float | None = None
     paid_quote_id: str = ""
     confirm_paid_generation: bool = False
+    ai_resolution: str = "768P"
 
 
 class TaskPatchRequest(BaseModel):
