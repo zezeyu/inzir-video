@@ -13,6 +13,7 @@ from app.services import state as sm
 
 from .. import config as api_config
 from .. import engine
+from .quote import consume_paid_quote
 from ..errors import NOT_FOUND, BizError, ok
 from ..schemas import PageData, TaskPatchRequest, TaskSubmitRequest
 
@@ -24,6 +25,7 @@ _ALLOWED_PATCH_FIELDS = {"title", "video_subject"}
 @router.post("", summary="提交生成任务")
 def create_task(body: TaskSubmitRequest) -> dict:
     try:
+        consume_paid_quote(body)
         task_id = engine.submit_task(body)
     except BizError:
         raise

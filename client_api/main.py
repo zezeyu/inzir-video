@@ -43,7 +43,7 @@ from .routers import (
     works,
 )
 
-API_CONTRACT_VERSION = 2
+API_CONTRACT_VERSION = 3
 
 
 def create_app() -> FastAPI:

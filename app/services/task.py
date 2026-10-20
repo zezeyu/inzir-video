@@ -655,6 +655,18 @@ def generate_terms(task_id, params, video_script):
     return video_terms
 
 
+def _paid_shot_budget_error(params, video_terms, audio_duration: float | None = None) -> str:
+    """确认后的镜头数与时长不得在真正下单前扩大。"""
+    limit = getattr(params, "paid_max_shots", None)
+    if limit is None:
+        return ""
+    if len(video_terms) > limit:
+        return "最终文案增加了镜头，请重新查看费用后再生成"
+    if audio_duration is not None and audio_duration > limit * 15:
+        return "配音时长超出已确认的画面用量，请缩短文案后重新报价"
+    return ""
+
+
 def save_script_data(task_id, video_script, video_terms, params):
     script_data = {
         "script": video_script,
@@ -1764,6 +1776,11 @@ def _run_pipeline(
                 "terms",
                 "failed to generate video search terms",
             )
+        budget_error = _paid_shot_budget_error(params, video_terms)
+        if budget_error:
+            return _mark_task_failed(
+                task_id, "terms", budget_error,
+            )
 
     save_script_data(task_id, video_script, video_terms, params)
 
@@ -1801,6 +1818,11 @@ def _run_pipeline(
             task_id,
             "audio",
             "failed to prepare narration audio",
+        )
+    budget_error = _paid_shot_budget_error(params, video_terms, audio_duration)
+    if budget_error:
+        return _mark_task_failed(
+            task_id, "audio", budget_error,
         )
 
     sm.state.update_task(

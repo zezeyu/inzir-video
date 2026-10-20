@@ -43,6 +43,8 @@ class TaskSubmitRequest(BaseModel):
     font_name: str | None = None
     subtitle_highlight_style: str | None = None
     voice_rate: float | None = None
+    paid_quote_id: str = ""
+    confirm_paid_generation: bool = False
 
 
 class TaskPatchRequest(BaseModel):

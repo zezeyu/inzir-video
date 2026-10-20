@@ -1,5 +1,5 @@
 // 本地接口契约版本。新增桌面端依赖的接口时同步递增。
-const API_CONTRACT_VERSION = 2;
+const API_CONTRACT_VERSION = 3;
 
 function isCompatibleHealth(body) {
   return body?.code === 0

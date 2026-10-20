@@ -1,53 +1,149 @@
-"""用量预估：AI 生成档出片前报价卡（镜头数 × 约秒数 ≈ 用量）。"""
+"""AI 画面报价：各服务商独立计价，未知价格不下单。"""
 
 from __future__ import annotations
 
+import math
+import threading
+import time
+from decimal import Decimal, ROUND_CEILING
+from uuid import uuid4
+
 from fastapi import APIRouter, Query
-from loguru import logger
+from pydantic import BaseModel
 
 from app.config import config
 from app.services import prompt_director
 
 from .. import engine
-from ..errors import BLOCKED, ok
+from ..errors import BAD_PARAM, BLOCKED, ok
+from ..schemas import TaskSubmitRequest
 
 router = APIRouter(prefix="/quote", tags=["quote"])
+_RATES = {"768P": Decimal("10.2"), "2K": Decimal("17.0")}
+_quotes: dict[str, tuple[float, tuple]] = {}
+_lock = threading.Lock()
 
 
-@router.get("/estimate", summary="AI 生成档画面用量预估")
-def estimate(
-    script: str = Query(""),
-    source: str = Query("ai"),
-) -> dict:
+class AiQuoteRequest(BaseModel):
+    subject: str = ""
+    script: str = ""
+    source: str = "ai"
+    style_pack_id: str = ""
+    video_count: int = 1
+
+
+def _signature(subject: str, script: str, source: str, style: str, count: int) -> tuple:
+    resolution = str(config.app.get("metaso_minimax_resolution", "2K") or "2K").upper() if source == "metaso_minimax" else ""
+    return (subject.strip(), script.strip(), source.strip(), style.strip(), count, resolution)
+
+
+def _quote(body: AiQuoteRequest, issue: bool) -> dict:
+    source = engine.resolve_video_source(body.source)
+    if source not in engine.AI_VIDEO_SOURCES:
+        raise BLOCKED("请先选好 AI 画面服务")
+    key = engine._AI_VIDEO_CONFIG_KEYS.get(source)
+    if not key or not str(config.app.get(key, "") or "").strip():
+        raise BLOCKED("画面服务还没配置，请先完成配置")
+    if body.video_count != 1:
+        raise BAD_PARAM("AI 画面暂时只支持生成一个版本，以免重复扣费")
+    sentences = prompt_director.split_sentences(body.script)
+    if not sentences or len(sentences) > 6:
+        raise BAD_PARAM("请把文案整理成 1 到 6 句，再查看费用")
+    if not body.style_pack_id:
+        raise BAD_PARAM("请先选好画面风格")
+    estimated_seconds = sum(
+        max(4, min(15, math.ceil(prompt_director.estimate_seconds(s))))
+        for s in sentences
+    )
+    max_seconds = len(sentences) * 15
+    data = {
+        "provider": source,
+        "shots": len(sentences),
+        "estimated_seconds": estimated_seconds,
+        "max_seconds": max_seconds,
+        "charge_available": False,
+        "quote_id": "",
+        "note": "该服务的可靠计价尚未接入，暂不能发起付费生成。",
+    }
+    if source != "metaso_minimax":
+        return data
+    resolution = str(config.app.get("metaso_minimax_resolution", "2K") or "2K").upper()
+    rate = _RATES.get(resolution)
+    if rate is None:
+        raise BAD_PARAM("MiniMax 清晰度配置不受支持")
+    data.update({
+        "charge_available": True,
+        "resolution": resolution,
+        "currency": "秘塔积分",
+        "estimated_credits": int((rate * estimated_seconds).to_integral_value(rounding=ROUND_CEILING)),
+        "max_credits": int((rate * max_seconds).to_integral_value(rounding=ROUND_CEILING)),
+        "unit_credits": str(rate),
+        "price_source": "https://metaso.cn/minimax-h3",
+        "note": "按秘塔公开单价预估；实际秒数可能变化，最终以服务商账单为准。",
+    })
+    if issue:
+        quote_id = str(uuid4())
+        signature = _signature(
+            body.subject, body.script, source, body.style_pack_id, body.video_count
+        )
+        with _lock:
+            now = time.monotonic()
+            for old_id, (expiry, _) in list(_quotes.items()):
+                if expiry <= now:
+                    _quotes.pop(old_id, None)
+            _quotes[quote_id] = (now + 600, signature)
+        data["quote_id"] = quote_id
+    return data
+
+
+@router.post("/ai", summary="AI 画面付费前报价")
+def quote_ai(body: AiQuoteRequest) -> dict:
+    return ok(_quote(body, issue=True))
+
+
+def consume_paid_quote(body: TaskSubmitRequest) -> None:
+    """一次性核对确认、报价快照和当前配置。"""
+    source = engine.resolve_video_source(body.video_source)
+    if source not in engine.AI_VIDEO_SOURCES:
+        return
+    if body.confirm_paid_generation is not True or not body.paid_quote_id:
+        raise BLOCKED("请先查看费用并确认，才会开始生成画面")
+    signature = _signature(
+        body.subject, body.script, source, body.style_pack_id or "", body.video_count
+    )
+    with _lock:
+        stored = _quotes.pop(body.paid_quote_id, None)
+    if not stored or stored[0] <= time.monotonic() or stored[1] != signature:
+        raise BLOCKED("报价已过期或内容已变，请重新查看费用")
+    current = _quote(AiQuoteRequest(
+        subject=body.subject, script=body.script, source=source,
+        style_pack_id=body.style_pack_id or "", video_count=body.video_count,
+    ), issue=False)
+    if not current["charge_available"]:
+        raise BLOCKED("该服务尚无可核对报价，不能开始付费生成")
+
+
+@router.get("/estimate", summary="旧版 AI 画面用量预估")
+def estimate(script: str = Query(""), source: str = Query("ai")) -> dict:
     engine_source = engine.resolve_video_source(source)
     if engine_source not in engine.AI_VIDEO_SOURCES:
         raise BLOCKED(engine.zh("Wizard AI Provider Missing"))
-    configured_key = engine._AI_VIDEO_CONFIG_KEYS.get(engine_source)
-    if not configured_key or not str(config.app.get(configured_key, "") or "").strip():
+    key = engine._AI_VIDEO_CONFIG_KEYS.get(engine_source)
+    if not key or not str(config.app.get(key, "") or "").strip():
         raise BLOCKED(engine.zh("Wizard AI Provider Missing"))
-    text = (script or "").strip()
-    sentences = prompt_director.split_sentences(text) if text else []
-    if not sentences:
-        sentences = [text] if text else [""]
-    shot_count = max(1, len(sentences))
-    low, high = prompt_director.DEFAULT_CLIP_BOUNDS
-    try:
-        avg = sum(prompt_director.estimate_seconds(s) for s in sentences) / shot_count
-    except Exception as exc:  # noqa: BLE001 — 估算失败时取中值兜底
-        logger.warning(f"quote estimate fallback: {exc}")
-        avg = 5
-    per_shot = max(low, min(high, int(avg) or 5))
-    total = shot_count * per_shot
-    detail = engine.zh("Wizard Quote Detail").format(
-        shots=shot_count, seconds=per_shot, total=total, provider=engine_source
-    )
-    return ok(
-        {
-            "title": engine.zh("Wizard Quote Title"),
-            "detail": detail,
-            "note": engine.zh("Wizard Quote Billing Note"),
-            "shots": shot_count,
-            "seconds_per_shot": per_shot,
-            "total_seconds": total,
-        }
-    )
+    sentences = prompt_director.split_sentences(script)
+    shots = max(1, len(sentences))
+    per_shot = max(3, min(15, int(sum(
+        prompt_director.estimate_seconds(s) for s in sentences
+    ) / shots) or 5))
+    return ok({
+        "title": engine.zh("Wizard Quote Title"),
+        "detail": engine.zh("Wizard Quote Detail").format(
+            shots=shots, seconds=per_shot, total=shots * per_shot,
+            provider=engine_source,
+        ),
+        "note": engine.zh("Wizard Quote Billing Note"),
+        "shots": shots,
+        "seconds_per_shot": per_shot,
+        "total_seconds": shots * per_shot,
+    })

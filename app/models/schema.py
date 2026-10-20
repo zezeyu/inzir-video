@@ -131,6 +131,8 @@ class VideoParams(BaseModel):
     # 生成数量）。历史任务与 API 调用零破坏。
     style_pack_id: Optional[str] = None
     ai_fill_missing: bool = False
+    # 付费画面在提交前确认的镜头上限；旧任务缺省不受此字段影响。
+    paid_max_shots: Optional[int] = Field(default=None, ge=1)
     # 智能包装模板（"auto" 或 packaging_templates 里的具体 ID）：一套模板
     # 同时决定字幕样式、配音腔调、转场、镜头节奏、配乐与标题条。为空表示
     # 不走包装链路，沿用既有的字幕模板/详细设置行为。

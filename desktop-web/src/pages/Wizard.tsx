@@ -44,6 +44,20 @@ interface VideoProvider {
   configured: boolean;
 }
 
+interface AiQuote {
+  provider: string;
+  shots: number;
+  estimated_seconds: number;
+  max_seconds: number;
+  charge_available: boolean;
+  quote_id: string;
+  currency?: string;
+  estimated_credits?: number;
+  max_credits?: number;
+  resolution?: string;
+  note: string;
+}
+
 interface Material {
   id: string;
   name: string;
@@ -94,7 +108,7 @@ function Step1() {
     .filter((m): m is Material => Boolean(m));
 
   const selectAiSource = async () => {
-    wiz.set({ source: "ai" });
+    wiz.set({ source: "ai", videoCount: 1 });
     setCheckingAiProvider(true);
     try {
       const providers = await qc.fetchQuery({
@@ -679,6 +693,7 @@ function Step3() {
   const packagingQ = useQuery({
     queryKey: ["packaging"],
     queryFn: () => get<OptionItem[]>("/api/options/packaging"),
+    enabled: wiz.source !== "ai",
   });
   const styleQ = useQuery({
     queryKey: ["style-packs"],
@@ -692,6 +707,11 @@ function Step3() {
 
   const packaging = packagingQ.data ?? [];
   const styles = styleQ.data ?? [];
+  useEffect(() => {
+    if (wiz.source === "ai" && !wiz.stylePackId && styles.length > 0) {
+      wiz.set({ stylePackId: styles[0].id });
+    }
+  }, [wiz.source, wiz.stylePackId, styles]);
   const voices = (voicesQ.data ?? []).slice(0, 6);
 
   const stopPreview = () => {
@@ -740,6 +760,7 @@ function Step3() {
     <>
     <Card>
       <CardBody>
+        {wiz.source !== "ai" && <>
         <div className="text-[19px] font-extrabold">想套个现成的包装吗？（可选）</div>
         <div className="hint mb-5">
           选了模板，字幕、配音、节奏就照模板来，不用再设置。点卡片就选中。
@@ -796,6 +817,7 @@ function Step3() {
           </div>
         )}
 
+        </>}
         {wiz.source === "ai" && (
           <>
             <div className="text-[15px] font-extrabold mt-8 mb-3">
@@ -952,6 +974,7 @@ function Step4() {
   const [error, setError] = useState("");
   const [polishing, setPolishing] = useState(false);
   const [polishError, setPolishError] = useState("");
+  const [paidConfirmed, setPaidConfirmed] = useState(false);
 
   // AI 优化文案：调引擎的 polish（任务管线"精写"同款），回填文案框；
   // 提交任务时导演方案会自动同步成优化后的句子，画面指导尽量保留。
@@ -980,6 +1003,16 @@ function Step4() {
     queryKey: ["packaging"],
     queryFn: () => get<OptionItem[]>("/api/options/packaging"),
   });
+  const providersQ = useQuery({
+    queryKey: ["video-providers"],
+    queryFn: () => get<VideoProvider[]>("/api/settings/video-providers"),
+    enabled: wiz.source === "ai",
+  });
+  const styleQ = useQuery({
+    queryKey: ["style-packs"],
+    queryFn: () => get<OptionItem[]>("/api/options/style-packs"),
+    enabled: wiz.source === "ai",
+  });
   const voicesQ = useQuery({
     queryKey: ["voices"],
     queryFn: () => get<Voice[]>("/api/voices"),
@@ -989,14 +1022,20 @@ function Step4() {
     queryFn: () => get<{ items: Array<{ id: string; name: string }> }>("/api/voices/cloned"),
   });
   const quoteQ = useQuery({
-    queryKey: ["quote", wiz.script, wiz.source, wiz.aiVideoProvider],
+    queryKey: ["quote", wiz.subject, wiz.script, wiz.source, wiz.aiVideoProvider, wiz.stylePackId, wiz.videoCount],
     queryFn: () =>
-      get<{ title: string; detail: string; note: string }>(
-        `/api/quote/estimate?script=${encodeURIComponent(wiz.script || wiz.subject)}&source=${encodeURIComponent(wiz.aiVideoProvider || wiz.source)}`,
-      ),
-    enabled: wiz.source === "ai" && !!(wiz.script || wiz.subject),
+      post<AiQuote>("/api/quote/ai", {
+        subject: wiz.subject,
+        script: wiz.script,
+        source: wiz.aiVideoProvider || wiz.source,
+        style_pack_id: wiz.stylePackId,
+        video_count: wiz.videoCount,
+      }),
+    enabled: wiz.source === "ai" && !!wiz.script.trim() && !!wiz.stylePackId,
     retry: false,
+    refetchOnWindowFocus: false,
   });
+  useEffect(() => { setPaidConfirmed(false); }, [quoteQ.data?.quote_id]);
 
   const sourceName =
     sourcesQ.data?.find((s) => s.id === wiz.source)?.name ?? "";
@@ -1016,16 +1055,16 @@ function Step4() {
         : "智能配乐";
 
   const rows: Array<[string, string]> = [
-    ["画面", wiz.source === "local" ? `我的素材 · ${wiz.materialIds.length} 条` : sourceName],
+    ["画面", wiz.source === "local" ? `我的素材 · ${wiz.materialIds.length} 条` : wiz.source === "ai" ? (providersQ.data?.find((p) => p.id === wiz.aiVideoProvider)?.name || sourceName) : sourceName],
     ["主题", wiz.subject || "（未填）"],
-    ["包装", packagingName || "智能推荐"],
+    [wiz.source === "ai" ? "画面风格" : "包装", wiz.source === "ai" ? (styleQ.data?.find((s) => s.id === wiz.stylePackId)?.name || "未选") : (packagingName || "智能推荐")],
     ["声音", voiceLabel],
     ["配乐", bgmName],
-    ["预计时长", "大约 30 秒"],
+    ["预计时长", wiz.source === "ai" && quoteQ.data ? `画面约 ${quoteQ.data.estimated_seconds} 秒` : "大约 30 秒"],
   ];
 
   const submit = async () => {
-    if (wiz.source === "ai" && !quoteQ.data) {
+    if (wiz.source === "ai" && (!quoteQ.data?.charge_available || !quoteQ.data.quote_id || !paidConfirmed)) {
       setError(t("wizard.videoSetupRequired"));
       return;
     }
@@ -1050,6 +1089,8 @@ function Step4() {
         bgm_mode: wiz.bgmMode,
         bgm_file: wiz.bgmFile,
         bgm_volume: wiz.bgmVolume / 100,
+        paid_quote_id: wiz.source === "ai" ? quoteQ.data?.quote_id : "",
+        confirm_paid_generation: wiz.source === "ai" && paidConfirmed,
       });
       wiz.set({ taskId: data.task_id });
       nav(`/progress/${data.task_id}`);
@@ -1117,6 +1158,7 @@ function Step4() {
           </div>
         )}
 
+        {wiz.source !== "ai" && <>
         <div className="text-sm font-bold mt-7 mb-2.5">想做几个版本？</div>
         <div className="flex gap-2.5">
           {[1, 3, 5].map((n) => (
@@ -1134,15 +1176,19 @@ function Step4() {
             </button>
           ))}
         </div>
+        </>}
 
         {wiz.source === "ai" && quoteQ.data && (
           <div className="mt-6 rounded-2xl border-[1.5px] border-primary/25 bg-primary-tint/40 p-5">
-            <div className="flex py-1 text-[14.5px]">
-              <span className="w-20 shrink-0 text-ink-mute">
-                {quoteQ.data.title}
-              </span>
-              <span className="font-bold">{quoteQ.data.detail}</span>
-            </div>
+            <div className="font-bold text-[15px]">生成前确认费用</div>
+            <div className="text-sm mt-2">预计 {quoteQ.data.shots} 个镜头，约 {quoteQ.data.estimated_seconds} 秒画面。</div>
+            {quoteQ.data.charge_available ? <>
+              <div className="text-sm mt-2">{quoteQ.data.resolution}：预计约 {quoteQ.data.estimated_credits} {quoteQ.data.currency}；按每镜最长 15 秒计算，上限约 {quoteQ.data.max_credits} {quoteQ.data.currency}。</div>
+              <label className="flex items-start gap-2 mt-4 text-sm cursor-pointer">
+                <input type="checkbox" checked={paidConfirmed} onChange={(e) => setPaidConfirmed(e.target.checked)} />
+                我已看过用量和积分预估，确认使用自己的画面服务余额生成这条视频
+              </label>
+            </> : <div className="text-red-600 text-sm mt-2">{quoteQ.data.note}</div>}
             <div className="hint !mt-2">{quoteQ.data.note}</div>
           </div>
         )}
@@ -1157,7 +1203,7 @@ function Step4() {
         )}
 
         <div className="mt-7">
-          <Button size="lg" onClick={submit} disabled={submitting || (wiz.source === "ai" && !quoteQ.data)}>
+          <Button size="lg" onClick={submit} disabled={submitting || (wiz.source === "ai" && (!quoteQ.data?.charge_available || !paidConfirmed))}>
             {submitting ? (
               <Loader2 size={18} className="animate-spin" />
             ) : (

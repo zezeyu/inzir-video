@@ -69,7 +69,7 @@ async def test_health_ok(app_client):
         resp = await client.get("/api/health")
     assert resp.status_code == 200
     assert resp.json()["code"] == 0
-    assert resp.json()["data"]["contract_version"] == 2
+    assert resp.json()["data"]["contract_version"] == 3
 
 
 @pytest.mark.anyio
@@ -109,6 +109,76 @@ def test_desktop_shell_matches_api_contract_version():
     match = re.search(r"const API_CONTRACT_VERSION = (\d+);", source)
     assert match is not None
     assert int(match.group(1)) == API_CONTRACT_VERSION
+
+
+@pytest.mark.anyio
+async def test_ai_video_quote_requires_one_time_confirmation(app_client, monkeypatch):
+    from app.config import config as config_module
+
+    monkeypatch.setitem(config_module.app, "metaso_minimax_api_key", "test-key")
+    monkeypatch.setitem(config_module.app, "metaso_minimax_resolution", "768P")
+    submitted = []
+    monkeypatch.setattr(engine, "submit_task", lambda body: submitted.append(body) or "safe-task")
+    body = _submit_body(
+        subject="汽车托运流程", script="车辆装车。车辆运输。",
+        video_source="metaso_minimax", style_pack_id="cinematic",
+    )
+    async with app_client as client:
+        without_quote = await client.post("/api/tasks", json=body)
+        assert without_quote.status_code == 422
+        quote = await client.post("/api/quote/ai", json={
+            "subject": body["subject"], "script": body["script"],
+            "source": body["video_source"], "style_pack_id": body["style_pack_id"],
+        })
+        assert quote.status_code == 200
+        info = quote.json()["data"]
+        assert info["currency"] == "秘塔积分"
+        assert info["shots"] == 2
+        assert info["max_credits"] == 306  # 2 镜 × 15 秒 × 10.2 积分
+        changed = await client.post("/api/tasks", json={
+            **body, "script": "改过的文案。",
+            "paid_quote_id": info["quote_id"], "confirm_paid_generation": True,
+        })
+        assert changed.status_code == 422
+        quote = await client.post("/api/quote/ai", json={
+            "subject": body["subject"], "script": body["script"],
+            "source": body["video_source"], "style_pack_id": body["style_pack_id"],
+        })
+        confirmed = {**body, "paid_quote_id": quote.json()["data"]["quote_id"],
+                     "confirm_paid_generation": True}
+        assert (await client.post("/api/tasks", json=confirmed)).status_code == 200
+        assert (await client.post("/api/tasks", json=confirmed)).status_code == 422
+        assert len(submitted) == 1
+        params = engine.assemble_video_params(submitted[0])
+        assert params.paid_max_shots == 2
+
+
+def test_paid_video_budget_blocks_expansion_before_charge():
+    from app.models.schema import VideoParams
+    from app.services.task import _paid_shot_budget_error
+
+    params = VideoParams(video_subject="测试", paid_max_shots=2)
+    assert not _paid_shot_budget_error(params, ["镜头一", "镜头二"], 29.9)
+    assert "重新查看费用" in _paid_shot_budget_error(params, ["一", "二", "三"])
+    assert "重新报价" in _paid_shot_budget_error(params, ["一", "二"], 30.1)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("source", [
+    "ofox", "loomloom", "volcengine_seedance", "wavespeed", "muapi",
+])
+async def test_unknown_provider_price_cannot_start_paid_generation(app_client, monkeypatch, source):
+    from app.config import config as config_module
+
+    monkeypatch.setitem(config_module.app, engine._AI_VIDEO_CONFIG_KEYS[source], "test-key")
+    async with app_client as client:
+        quote = await client.post("/api/quote/ai", json={
+            "subject": "场景", "script": "第一镜。", "source": source,
+            "style_pack_id": "cinematic",
+        })
+        assert quote.status_code == 200
+        assert quote.json()["data"]["charge_available"] is False
+        assert quote.json()["data"]["quote_id"] == ""
 
 
 @pytest.mark.anyio
