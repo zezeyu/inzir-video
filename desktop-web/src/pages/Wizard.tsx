@@ -163,7 +163,7 @@ function Step1() {
       <CardBody>
         <div className="text-[19px] font-extrabold">这条视频的画面用什么？</div>
         <div className="hint mb-5">
-          选了「用我的素材」，你挑的画面就直接进视频；不想挑就交给 AI。
+          {t("wizard.aiSourceHint")}
         </div>
 
         {sourcesQ.isLoading ? (
@@ -310,7 +310,9 @@ function Step1() {
                 {sources.find((s) => s.id === wiz.source)?.name}
               </div>
               <div className="text-ink-soft text-[13.5px] mt-1.5 leading-relaxed">
-                做视频时按你的文案自动准备画面。想用自己的画面，随时可以切回「用我的素材」。
+                {wiz.source === "ai"
+                  ? t("wizard.aiSourceNext")
+                  : "做视频时按你的文案自动准备画面。想用自己的画面，随时可以切回「用我的素材」。"}
               </div>
               {wiz.source === "ai" && (
                 <Button size="sm" variant="outline" className="mt-3" onClick={() => setAiConfigOpen(true)}>
@@ -346,6 +348,7 @@ function Step1() {
 /* ---------------- 第②步：想说什么 ---------------- */
 function Step2() {
   const wiz = useWizard();
+  const { t } = useI18n();
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
   const tonesQ = useQuery({
@@ -381,7 +384,9 @@ function Step2() {
       <CardBody>
         <div className="text-[19px] font-extrabold">这条视频想说什么？</div>
         <div className="hint mb-5">
-          用大白话写个大概意思就行，我来帮你写好全部文案。
+          {wiz.source === "ai"
+            ? t("wizard.aiScriptHint")
+            : "用大白话写个大概意思就行，我来帮你写好全部文案。"}
         </div>
 
         <Textarea
@@ -677,6 +682,7 @@ function CloneVoiceCard() {
 /* ---------------- 第③步：套什么包装 ---------------- */
 function Step3() {
   const wiz = useWizard();
+  const { t } = useI18n();
   // 音色页设的默认声音，在这里自动带上
   useEffect(() => {
     if (!wiz.voiceName) {
@@ -820,6 +826,8 @@ function Step3() {
         </>}
         {wiz.source === "ai" && (
           <>
+            <div className="text-[19px] font-extrabold">{t("wizard.aiStyleTitle")}</div>
+            <div className="hint">{t("wizard.aiStyleHint")}</div>
             <div className="text-[15px] font-extrabold mt-8 mb-3">
               画面走什么风格？
             </div>
@@ -861,7 +869,7 @@ function Step3() {
           </>
         )}
 
-        <div className="text-[15px] font-extrabold mt-8 mb-3">用谁的声音念？</div>
+        <div className="text-[15px] font-extrabold mt-8 mb-3">{wiz.source === "ai" ? t("wizard.aiVoiceTitle") : "用谁的声音念？"}</div>
         <CloneVoiceCard />
         {voicesQ.isLoading ? (
           <div className="text-ink-mute text-sm">正在加载…</div>
@@ -942,7 +950,7 @@ function Step3() {
             </button>
           </div>
         )}
-        <div className="hint">不选就用默认声音。</div>
+        <div className="hint">{t("wizard.autoVoiceHint")}</div>
 
         <BgmPicker />
       </CardBody>
@@ -1048,7 +1056,7 @@ function Step4() {
   const cloneName = clonesQ.data?.items.find(
     (c) => `clone:${c.id}` === wiz.voiceName,
   )?.name;
-  const voiceLabel = cloneName ? `${cloneName}（我的声音）` : voiceName;
+  const voiceLabel = cloneName ? `${cloneName}（我的声音）` : wiz.voiceName ? voiceName : t("wizard.autoVoiceLabel");
   const bgmName =
     wiz.bgmMode === "none"
       ? "无配乐"
@@ -1247,7 +1255,7 @@ export function Wizard() {
   const steps = [
     { key: "s1", label: t("wizard.step1") },
     { key: "s2", label: t("wizard.step2") },
-    { key: "s3", label: t("wizard.step3") },
+    { key: "s3", label: wiz.source === "ai" ? t("wizard.aiStep3") : t("wizard.step3") },
     { key: "s4", label: t("wizard.step4") },
   ];
 
@@ -1256,14 +1264,14 @@ export function Wizard() {
       ? `画面：我的素材 ${wiz.materialIds.length} 条`
       : `画面：${wiz.source === "stock" ? "AI 自动配" : "AI 生成"}`,
     wiz.subject ? `主题：${wiz.subject.slice(0, 12)}` : null,
-    wiz.packagingTemplate && wiz.packagingTemplate !== "auto"
+    wiz.source !== "ai" && wiz.packagingTemplate && wiz.packagingTemplate !== "auto"
       ? `包装：${wiz.packagingTemplate}`
       : null,
     wiz.voiceName ? `声音：${wiz.voiceName}` : null,
   ].filter(Boolean);
 
   const canNext =
-    wiz.step !== 2 || wiz.subject.trim() || wiz.script.trim();
+    wiz.step !== 2 || (wiz.source === "ai" ? Boolean(wiz.script.trim()) : Boolean(wiz.subject.trim() || wiz.script.trim()));
 
   return (
     <div>
@@ -1305,7 +1313,7 @@ export function Wizard() {
           </Button>
           <div className="flex flex-col items-end gap-1.5">
             {!canNext && (
-              <span className="text-red-500 text-xs">先说一句想做什么视频吧</span>
+              <span className="text-red-500 text-xs">{wiz.source === "ai" ? t("wizard.aiScriptRequired") : "先说一句想做什么视频吧"}</span>
             )}
             <Button
               disabled={!canNext}
