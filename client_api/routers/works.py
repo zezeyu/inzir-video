@@ -14,14 +14,14 @@ router = APIRouter(prefix="/works", tags=["works"])
 
 def _work_view(work) -> dict:
     data = work.model_dump()
-    if work.video_path:
+    if work.is_available and work.video_path:
         data["media_url"] = f"/media/workfile/{work.id}"
     return data
 
 
 @router.get("", summary="作品列表")
 def list_works() -> dict:
-    works = engine.get_library().list_local_works()
+    works = [work for work in engine.get_library().list_local_works() if work.is_available]
     return ok([_work_view(w) for w in works])
 
 

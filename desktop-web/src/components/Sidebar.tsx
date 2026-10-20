@@ -10,7 +10,9 @@ import {
   User,
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { cn } from "../lib/utils";
+import { get } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useWizard } from "../lib/wizard";
 
@@ -44,6 +46,10 @@ const groups = [
 export function Sidebar() {
   const { t } = useI18n();
   const resetWizard = useWizard((s) => s.reset);
+  const licenseQ = useQuery({
+    queryKey: ["license-status"],
+    queryFn: () => get<{ activated: boolean; package_name?: string }>("/api/license/status"),
+  });
   return (
     <aside className="w-60 shrink-0 bg-[#FBFCFE] border-r border-line px-4 pt-6 pb-4 flex flex-col min-h-screen sticky top-0">
       <div className="flex items-center gap-2.5 px-2 pb-5">
@@ -87,10 +93,13 @@ export function Sidebar() {
       ))}
 
       <div className="mt-auto px-2.5 pt-4 text-[12.5px] text-ink-mute leading-7">
-        <div>
-          当前套餐：<span className="text-primary font-bold">专业版</span>
-        </div>
-        <div>本月还能做 86 条视频</div>
+        {licenseQ.data?.activated ? (
+          <div>{t("license.current")}: <span className="text-primary font-bold">{licenseQ.data.package_name || t("license.active")}</span></div>
+        ) : licenseQ.data ? (
+          <div>{t("license.inactive")}</div>
+        ) : licenseQ.isError ? (
+          <div>{t("license.unavailable")}</div>
+        ) : null}
       </div>
     </aside>
   );

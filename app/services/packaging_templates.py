@@ -398,7 +398,8 @@ def _safe_logistics_title(params, candidate: str) -> bool:
     profile_id = getattr(params, "merchant_profile_id", None)
     if unverified_business_claims(candidate, profile_id):
         return False
-    if re.search(r"[\u4e00-\u9fff]{2,6}到[\u4e00-\u9fff]{2,6}", candidate):
+    route_pattern = r"[\u4e00-\u9fff]{2,6}到(?!底|达)[\u4e00-\u9fff]{2,6}"
+    if re.search(route_pattern, candidate):
         if not profile_id:
             return False
         from app.services.local_library import LocalLibrary
@@ -408,10 +409,54 @@ def _safe_logistics_title(params, candidate: str) -> bool:
             getattr(profile, "name", ""), getattr(profile, "main_business", ""),
             *(getattr(profile, "selling_points", []) or []),
         ))
-        route = re.search(r"[\u4e00-\u9fff]{2,6}到[\u4e00-\u9fff]{2,6}", candidate)
+        route = re.search(route_pattern, candidate)
         if route and route.group() not in facts:
             return False
     return True
+
+
+_EMPTY_TITLE_PHRASES = {"主题亮点", "重点呈现"}
+
+
+def _is_placeholder_title(lines: list[str]) -> bool:
+    return (not lines or any(line in _EMPTY_TITLE_PHRASES for line in lines)
+            or "".join(lines) == "汽车托运运输方式讲解")
+
+
+def review_packaging_title(params, final_script: str) -> bool:
+    """终稿确定后审标题；没有真实且安全的标题就拒绝出片。"""
+    key = str(getattr(params, "packaging_template", "") or "").strip().lower()
+    style = str(getattr(params, "title_style", "") or "").strip().lower()
+    if key not in ("logistics_route", "logistics_yellow_blue") and style not in (
+        "logistics_red_blue", "logistics_yellow_blue"
+    ):
+        return True
+    if getattr(params, "cover_title_locked", False):
+        lines = [str(line).strip() for line in (getattr(params, "title_lines", None) or [])]
+        return (not _is_placeholder_title(lines)
+                and _safe_logistics_title(params, "".join(lines)))
+
+    candidates = []
+    director_title = _director_title_source(params)
+    if director_title and all(
+        number in final_script for number in re.findall(r"\d+(?:[.,]\d+)?", director_title)
+    ):
+        candidates.append(director_title)
+    candidates.extend(re.split(r"[。！？!?；;\n]+", final_script or ""))
+    candidates.append(str(getattr(params, "video_subject", "") or ""))
+    for candidate in candidates:
+        candidate = str(candidate or "").strip()
+        if not 6 <= len(re.sub(r"\W", "", candidate)) <= 32:
+            continue
+        if any(word in candidate for word in ("私信", "加微信", "点赞", "关注", "收藏")):
+            continue
+        lines = _heuristic_title_lines(candidate)
+        if (not _is_placeholder_title(lines)
+                and _safe_logistics_title(params, "".join(lines))):
+            params.title_lines = lines
+            return True
+    params.title_lines = []
+    return False
 
 
 def apply_packaging_template(
@@ -500,10 +545,7 @@ def apply_packaging_template(
             if title_source and _safe_logistics_title(params, title_source):
                 params.title_lines = _heuristic_title_lines(title_source)
         if not params.title_lines:
-            params.title_lines = (
-                ["主题亮点", "重点呈现"] if key == "logistics_yellow_blue"
-                else ["汽车托运", "运输方式讲解"]
-            )
+            params.title_lines = []  # 终稿后再审；绝不把模板占位词送进成片。
     elif not title_locked:
         params.title_style = template.title_style
         if template.title_style and not list(getattr(params, "title_lines", None) or []):

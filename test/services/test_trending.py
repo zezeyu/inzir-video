@@ -6,8 +6,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from app.services import trending
 
 
@@ -26,6 +24,15 @@ def _sample_posts_payload(count: int = 3) -> str:
 
 
 class TestFetchTrendingPosts:
+    def test_provider_failure_does_not_repeat_entire_order(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            trending.llm, "_generate_response",
+            lambda *a, **k: calls.append(1) or "Error: all providers failed",
+        )
+        assert trending.fetch_trending_posts("汽车托运") == []
+        assert len(calls) == 1
+
     def test_parses_json_array_and_assigns_ids(self, monkeypatch):
         captured = {}
 
@@ -105,6 +112,15 @@ class TestFetchTrendingPosts:
 
 
 class TestRewriteTrendingPosts:
+    def test_provider_failure_does_not_repeat_entire_order(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            trending.llm, "_generate_response",
+            lambda *a, **k: calls.append(1) or "Error: all providers failed",
+        )
+        assert trending.rewrite_trending_posts([{"title": "参照"}], "汽车托运") == ""
+        assert len(calls) == 1
+
     def test_prompt_carries_reference_and_business_context(self, monkeypatch):
         captured = {}
 

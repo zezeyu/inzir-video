@@ -71,6 +71,14 @@ def test_invalid_input_fails_before_paid_submission():
     post.assert_not_called()
 
 
+def test_resolution_override_reaches_paid_request_without_changing_config():
+    with patch.object(metaso_minimax.requests, "post", return_value=_response({}, 400)) as post:
+        with pytest.raises(metaso_minimax.MetasoMiniMaxError):
+            metaso_minimax.generate_videos("sunrise", 5, resolution_override="768P")
+    assert post.call_args.kwargs["json"]["resolution"] == "768P"
+    assert config.app["metaso_minimax_resolution"] == "2K"
+
+
 def test_submit_poll_and_parse_successful_video():
     submit = _response({"task_id": "metaso-task-1"})
     polls = [
@@ -332,11 +340,13 @@ def test_on_demand_generation_stops_after_required_duration():
             audio_duration=5,
             max_clip_duration=5,
             material_directory="/tmp",
+            resolution_override="768P",
         )
 
     assert paths == ["/tmp/video.mp4"]
     assert generate.call_count == 1
     assert generate.call_args.kwargs["search_term"] == "first"
+    assert generate.call_args.kwargs["resolution_override"] == "768P"
 
 
 @pytest.mark.parametrize("audio_duration", [float("nan"), float("inf"), None, "bad"])

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import uvicorn
@@ -43,6 +42,8 @@ from .routers import (
     voice,
     works,
 )
+
+API_CONTRACT_VERSION = 4
 
 
 def create_app() -> FastAPI:
@@ -86,7 +87,11 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["health"])
     def health() -> dict:
-        return {"code": 0, "message": "ok", "data": {"status": "ok"}}
+        return {
+            "code": 0,
+            "message": "ok",
+            "data": {"status": "ok", "contract_version": API_CONTRACT_VERSION},
+        }
 
     for mod in (tasks, materials, works, shops, options, script, voice, quote, bgm, settings, trending, subject):
         app.include_router(mod.router, prefix="/api")

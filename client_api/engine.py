@@ -15,10 +15,10 @@ from loguru import logger
 from app.config import config
 from app.models import const
 from app.models.schema import MaterialInfo, VideoParams
-from app.services import director, local_library, script_compliance, voice
+from app.services import director, local_library, script_compliance, style_packs, voice
 from app.services import state as sm
 from app.services import task as tm
-from app.services.output_templates import DEFAULT_VOICE_TEMPLATE_ID
+from app.services.output_templates import DEFAULT_SUBTITLE_TEMPLATE_ID, DEFAULT_VOICE_TEMPLATE_ID
 from app.services.packaging_templates import PACKAGING_ID_AUTO
 
 from .errors import BAD_PARAM, BLOCKED
@@ -295,11 +295,22 @@ def assemble_video_params(req: TaskSubmitRequest) -> VideoParams:
     params.subtitle_template = "auto"
     params.voice_template = (req.voice_template or "").strip() or DEFAULT_VOICE_TEMPLATE_ID
     params.packaging_template = (req.packaging_template or "").strip() or PACKAGING_ID_AUTO
-    # 包装层 helper：auto + 主题命中家居关键词 → 直接落 home_vlog（一键模式真的"一键"）。
-    # 引擎 _heuristic_category 看不到 home_vlog 这层细分，由包装层补上。
-    params.packaging_template = recommend_packaging_for_subject(
-        req.subject, params.packaging_template
-    )
+    if params.video_source in AI_VIDEO_SOURCES:
+        # 画面风格进入镜头提示词，不叠加包装标题条；字幕和默认配音保留。
+        params.style_pack_id = params.style_pack_id or style_packs.DEFAULT_STYLE_PACK_ID
+        params.packaging_template = ""
+        params.subtitle_template = DEFAULT_SUBTITLE_TEMPLATE_ID
+        # 报价按确认稿逐句计，导演或终审若增加镜头，Worker 必须在付费前拦截。
+        from app.services import prompt_director
+        params.paid_max_shots = len(prompt_director.split_sentences(req.script))
+        if params.video_source == "metaso_minimax":
+            if req.ai_resolution not in {"768P", "2K"}:
+                raise BAD_PARAM("请选择 768P 或 2K 清晰度")
+            params.metaso_resolution = req.ai_resolution
+    else:
+        params.packaging_template = recommend_packaging_for_subject(
+            req.subject, params.packaging_template
+        )
     params.cover_title_locked = False
     # 细剪直通（智能体/API 调用）：有值才覆盖，无值走默认/模板逻辑
     if req.video_transition_mode:

@@ -207,6 +207,7 @@ def generate_videos(
     search_term: str,
     minimum_duration: int,
     video_aspect: VideoAspect = VideoAspect.portrait,
+    resolution_override: str | None = None,
 ) -> list[MaterialInfo]:
     """提交一个秘塔 MiniMax H3 文生视频任务并等待可下载的结果。"""
     api_key = get_api_key()
@@ -231,7 +232,9 @@ def generate_videos(
             f"requested={requested_duration}s, using={duration}s, "
             f"supported={DEFAULT_MIN_DURATION_SECONDS}-{DEFAULT_MAX_DURATION_SECONDS}s"
         )
-    resolution = _resolution()
+    resolution = str(resolution_override).strip().upper() if resolution_override else _resolution()
+    if resolution not in SUPPORTED_RESOLUTIONS:
+        raise MetasoMiniMaxError("Metaso MiniMax resolution must be 768P or 2K")
     payload = {
         "model": DEFAULT_MODEL_ID,
         "content": [{"type": "text", "text": term}],

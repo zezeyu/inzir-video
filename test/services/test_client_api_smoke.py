@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -68,6 +69,138 @@ async def test_health_ok(app_client):
         resp = await client.get("/api/health")
     assert resp.status_code == 200
     assert resp.json()["code"] == 0
+    assert resp.json()["data"]["contract_version"] == 4
+
+
+@pytest.mark.anyio
+async def test_deleted_and_missing_works_stay_out_of_list_after_reopen(
+    app_client, tmp_path
+):
+    from app.models.local_library import LocalWorkDraft
+    from app.services.local_library import LocalLibrary
+
+    library = engine.get_library()
+    deleted_video = tmp_path / "deleted.mp4"
+    missing_video = tmp_path / "missing.mp4"
+    deleted_video.write_bytes(b"fake-mp4")
+    missing_video.write_bytes(b"fake-mp4")
+    deleted = library.upsert_local_work(
+        LocalWorkDraft(task_id="deleted", version_index=1, title="已删除", video_path=str(deleted_video))
+    )
+    library.upsert_local_work(
+        LocalWorkDraft(task_id="missing", version_index=1, title="临时文件已失效", video_path=str(missing_video))
+    )
+    missing_video.unlink()
+
+    async with app_client as client:
+        assert (await client.delete(f"/api/works/{deleted.id}")).status_code == 200
+        assert (await client.get("/api/works")).json()["data"] == []
+
+    engine._library = LocalLibrary(library.database_path)
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as client:
+        assert (await client.get("/api/works")).json()["data"] == []
+    assert deleted_video.is_file()
+
+
+def test_desktop_shell_matches_api_contract_version():
+    from client_api.main import API_CONTRACT_VERSION
+
+    source = (pathlib.Path(__file__).resolve().parents[2] / "desktop-shell" / "apiCompat.js").read_text(encoding="utf-8")
+    match = re.search(r"const API_CONTRACT_VERSION = (\d+);", source)
+    assert match is not None
+    assert int(match.group(1)) == API_CONTRACT_VERSION
+
+
+@pytest.mark.anyio
+async def test_ai_video_quote_requires_one_time_confirmation(app_client, monkeypatch):
+    from app.config import config as config_module
+
+    monkeypatch.setitem(config_module.app, "metaso_minimax_api_key", "test-key")
+    monkeypatch.setitem(config_module.app, "metaso_minimax_resolution", "768P")
+    submitted = []
+    monkeypatch.setattr(engine, "submit_task", lambda body: submitted.append(body) or "safe-task")
+    body = _submit_body(
+        subject="汽车托运流程", script="车辆装车。车辆运输。",
+        video_source="metaso_minimax", style_pack_id="cinematic",
+    )
+    async with app_client as client:
+        without_quote = await client.post("/api/tasks", json=body)
+        assert without_quote.status_code == 422
+        quote = await client.post("/api/quote/ai", json={
+            "subject": body["subject"], "script": body["script"],
+            "source": body["video_source"], "style_pack_id": body["style_pack_id"],
+        })
+        assert quote.status_code == 200
+        info = quote.json()["data"]
+        assert info["currency"] == "秘塔积分"
+        assert info["shots"] == 2
+        assert info["max_credits"] == 306  # 2 镜 × 15 秒 × 10.2 积分
+        assert info["resolution"] == "768P"
+        wrong_resolution = await client.post("/api/tasks", json={
+            **body, "ai_resolution": "2K",
+            "paid_quote_id": info["quote_id"], "confirm_paid_generation": True,
+        })
+        assert wrong_resolution.status_code == 422
+        changed = await client.post("/api/tasks", json={
+            **body, "script": "改过的文案。",
+            "paid_quote_id": info["quote_id"], "confirm_paid_generation": True,
+        })
+        assert changed.status_code == 422
+        quote = await client.post("/api/quote/ai", json={
+            "subject": body["subject"], "script": body["script"],
+            "source": body["video_source"], "style_pack_id": body["style_pack_id"],
+        })
+        confirmed = {**body, "paid_quote_id": quote.json()["data"]["quote_id"],
+                     "confirm_paid_generation": True}
+        assert (await client.post("/api/tasks", json=confirmed)).status_code == 200
+        assert (await client.post("/api/tasks", json=confirmed)).status_code == 422
+        assert len(submitted) == 1
+        params = engine.assemble_video_params(submitted[0])
+        assert params.paid_max_shots == 2
+        assert params.metaso_resolution == "768P"
+
+
+@pytest.mark.anyio
+async def test_metaso_quote_2k_is_bound_to_2k_submission(app_client, monkeypatch):
+    from app.config import config as config_module
+
+    monkeypatch.setitem(config_module.app, "metaso_minimax_api_key", "test-key")
+    async with app_client as client:
+        quote = await client.post("/api/quote/ai", json={
+            "subject": "场景", "script": "第一镜。", "source": "metaso_minimax",
+            "style_pack_id": "cinematic", "resolution": "2K",
+        })
+    assert quote.status_code == 200
+    assert quote.json()["data"]["resolution"] == "2K"
+    assert quote.json()["data"]["max_credits"] == 255
+
+
+def test_paid_video_budget_blocks_expansion_before_charge():
+    from app.models.schema import VideoParams
+    from app.services.task import _paid_shot_budget_error
+
+    params = VideoParams(video_subject="测试", paid_max_shots=2)
+    assert not _paid_shot_budget_error(params, ["镜头一", "镜头二"], 29.9)
+    assert "重新查看费用" in _paid_shot_budget_error(params, ["一", "二", "三"])
+    assert "重新报价" in _paid_shot_budget_error(params, ["一", "二"], 30.1)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("source", [
+    "ofox", "loomloom", "volcengine_seedance", "wavespeed", "muapi",
+])
+async def test_unknown_provider_price_cannot_start_paid_generation(app_client, monkeypatch, source):
+    from app.config import config as config_module
+
+    monkeypatch.setitem(config_module.app, engine._AI_VIDEO_CONFIG_KEYS[source], "test-key")
+    async with app_client as client:
+        quote = await client.post("/api/quote/ai", json={
+            "subject": "场景", "script": "第一镜。", "source": source,
+            "style_pack_id": "cinematic",
+        })
+        assert quote.status_code == 200
+        assert quote.json()["data"]["charge_available"] is False
+        assert quote.json()["data"]["quote_id"] == ""
 
 
 @pytest.mark.anyio
@@ -300,6 +433,36 @@ async def test_quote_estimate(app_client):
         assert data["shots"] == 3
         assert data["total_seconds"] == 3 * data["seconds_per_shot"]
         assert "镜头" in data["detail"]
+
+
+@pytest.mark.anyio
+async def test_ai_video_provider_selection_and_quote(app_client, monkeypatch):
+    from app.config import config as config_module
+
+    monkeypatch.setattr(config_module, "save_config", lambda: None)
+    async with app_client as client:
+        listed = await client.get("/api/settings/video-providers")
+        assert listed.status_code == 200
+        providers = listed.json()["data"]
+        assert [p["id"] for p in providers] == list(engine.AI_VIDEO_SOURCES)
+        assert not any(p["configured"] for p in providers)
+        assert "api_key" not in providers[0]
+
+        bad = await client.put("/api/settings/video-providers/not-a-provider", json={"api_key": "key"})
+        assert bad.status_code == 422
+        empty = await client.put("/api/settings/video-providers/metaso_minimax", json={"api_key": ""})
+        assert empty.status_code == 422
+
+        saved = await client.put("/api/settings/video-providers/metaso_minimax", json={"api_key": "test-secret"})
+        assert saved.status_code == 200
+        assert "test-secret" not in saved.text
+        assert config_module.app["metaso_minimax_api_key"] == "test-secret"
+
+        wrong = await client.get("/api/quote/estimate", params={"source": "ofox", "script": "一句话。"})
+        assert wrong.status_code == 422
+        right = await client.get("/api/quote/estimate", params={"source": "metaso_minimax", "script": "一句话。"})
+        assert right.status_code == 200
+        assert "metaso_minimax" in right.json()["data"]["detail"]
 
 
 @pytest.mark.anyio

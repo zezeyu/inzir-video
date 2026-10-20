@@ -1722,6 +1722,7 @@ def download_videos(
     max_clip_duration: int = 5,
     match_script_order: bool = False,
     term_durations: list[float] | None = None,
+    metaso_resolution: str | None = None,
 ) -> List[str]:
     provider = "pexels"
     remote_search_videos = search_videos_pexels
@@ -1814,6 +1815,7 @@ def download_videos(
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
             term_durations=term_durations,
+            resolution_override=metaso_resolution,
         )
     if source == "openai_image":
         # 与 WaveSpeed 相同的按需付费语义：文生图按张计费，逐段生成、凑够
@@ -2340,6 +2342,7 @@ def _download_videos_metaso_minimax_on_demand(
     max_clip_duration: int,
     material_directory: str,
     term_durations: list[float] | None = None,
+    resolution_override: str | None = None,
 ) -> List[str]:
     """顺序生成秘塔 MiniMax 素材，覆盖配音时长后立即停止付费下单。"""
     video_paths: List[str] = []
@@ -2385,6 +2388,7 @@ def _download_videos_metaso_minimax_on_demand(
                 search_term=search_term,
                 minimum_duration=clip_duration,
                 video_aspect=video_aspect,
+                resolution_override=resolution_override,
             )
         except metaso_minimax.MetasoMiniMaxUnconfirmedTaskError as exc:
             # 请求或轮询状态不明时，远端任务仍可能成功并计费。立即停止整个

@@ -1033,6 +1033,10 @@ def generate_script(
                     model_override=fast_model_override(app_config),
                 )
             if response:
+                if response.startswith("Error: "):
+                    # _generate_response 已按绑定顺序试完所有服务，不重复整轮请求。
+                    logger.error(f"failed to generate video script: {response}")
+                    return ""
                 final_script = format_response(response)
             else:
                 logging.error("gpt returned an empty response")

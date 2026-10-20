@@ -655,6 +655,18 @@ def generate_terms(task_id, params, video_script):
     return video_terms
 
 
+def _paid_shot_budget_error(params, video_terms, audio_duration: float | None = None) -> str:
+    """确认后的镜头数与时长不得在真正下单前扩大。"""
+    limit = getattr(params, "paid_max_shots", None)
+    if limit is None:
+        return ""
+    if len(video_terms) > limit:
+        return "最终文案增加了镜头，请重新查看费用后再生成"
+    if audio_duration is not None and audio_duration > limit * 15:
+        return "配音时长超出已确认的画面用量，请缩短文案后重新报价"
+    return ""
+
+
 def save_script_data(task_id, video_script, video_terms, params):
     script_data = {
         "script": video_script,
@@ -1086,6 +1098,7 @@ def get_video_materials(
                 # 逐词目标时长 = 配音真句长（方案逐句对位）：生成类不多生成
                 # 一秒（按秒计费），库存类按句长筛选候选。
                 term_durations=_term_durations_for(task_id, params, video_terms),
+                metaso_resolution=getattr(params, "metaso_resolution", None),
                 source=params.video_source,
                 video_aspect=params.video_aspect,
                 video_concat_mode=(
@@ -1719,8 +1732,14 @@ def _run_pipeline(
     video_script = polish_script(task_id, params, video_script)
     # P3 合规 pass：自动生成的文案（用户没手填过）成片前过一遍违禁词改写。
     video_script = apply_script_compliance(task_id, params, video_script)
-    if str(getattr(params, "packaging_template", "") or "") in ("logistics_route", "logistics_yellow_blue"):
+    if script_compliance.has_blocked_call_to_action(video_script):
+        return _mark_task_failed(
+            task_id, "script", "文案含私信或互动引导，请删改后再生成",
+        )
+    if (str(getattr(params, "packaging_template", "") or "") in ("logistics_route", "logistics_yellow_blue")
+            or str(getattr(params, "title_style", "") or "") in ("logistics_red_blue", "logistics_yellow_blue")):
         from app.services.logistics_template import unverified_business_claims
+        from app.services.packaging_templates import review_packaging_title
 
         if unverified_business_claims(
             video_script, getattr(params, "merchant_profile_id", None)
@@ -1729,6 +1748,10 @@ def _run_pipeline(
                 task_id,
                 "script",
                 "文案中的报价或联系方式未在商家档案中找到，请核对档案后重试",
+            )
+        if stop_at != "script" and not review_packaging_title(params, video_script):
+            return _mark_task_failed(
+                task_id, "script", "标题没有从已确认文案中找到合适内容，请修改主题或文案后重试",
             )
 
     sm.state.update_task(
@@ -1753,6 +1776,11 @@ def _run_pipeline(
                 task_id,
                 "terms",
                 "failed to generate video search terms",
+            )
+        budget_error = _paid_shot_budget_error(params, video_terms)
+        if budget_error:
+            return _mark_task_failed(
+                task_id, "terms", budget_error,
             )
 
     save_script_data(task_id, video_script, video_terms, params)
@@ -1791,6 +1819,11 @@ def _run_pipeline(
             task_id,
             "audio",
             "failed to prepare narration audio",
+        )
+    budget_error = _paid_shot_budget_error(params, video_terms, audio_duration)
+    if budget_error:
+        return _mark_task_failed(
+            task_id, "audio", budget_error,
         )
 
     sm.state.update_task(

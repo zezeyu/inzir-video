@@ -1612,7 +1612,7 @@ class TestSocialMetadataWiring(unittest.TestCase):
     改变 API 返回形状」。
     """
 
-    def _run_pipeline(self, params, task_id, metadata):
+    def _run_pipeline(self, params, task_id, metadata, database_path=None):
         import app.services.title_tags as title_tags_module
 
         # 用独立的 MemoryState 而不是 patch 掉 update_task：social_metadata
@@ -1632,6 +1632,10 @@ class TestSocialMetadataWiring(unittest.TestCase):
                 }
             ]
             with (
+                patch(
+                    "app.services.local_library.default_database_path",
+                    return_value=Path(database_path or Path(temp_dir) / "library.db"),
+                ),
                 patch.object(tm.utils, "check_ffmpeg_ready", return_value=True),
                 patch.object(tm, "generate_script", return_value="generated script"),
                 patch.object(tm, "generate_terms", return_value=["coffee"]),
@@ -1669,13 +1673,9 @@ class TestSocialMetadataWiring(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             database_path = os.path.join(temp_dir, "library.db")
             library = LocalLibrary(database_path)
-            with patch(
-                "app.services.local_library.default_database_path",
-                return_value=Path(database_path),
-            ):
-                result, generate_metadata, state = self._run_pipeline(
-                    params, "meta-task", metadata
-                )
+            result, generate_metadata, state = self._run_pipeline(
+                params, "meta-task", metadata, database_path
+            )
 
             # API 返回形状保持不变：social_metadata 不出现在 result 里。
             self.assertNotIn("social_metadata", result)
