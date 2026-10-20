@@ -391,27 +391,31 @@ def _director_title_source(params) -> str:
     return candidate
 
 
-def _safe_logistics_title(params, candidate: str) -> bool:
-    """物流标题里的商家报价、电话和具体路线必须有档案依据。"""
+def _safe_logistics_title(params, candidate: str, *, user_authored: bool = False) -> bool:
+    """物流标题里的商家报价、电话和具体路线必须有档案依据。
+
+    user_authored=True 时跳过档案核验（数据主人自担），其余安全检查照旧。
+    """
     from app.services.logistics_template import unverified_business_claims
 
     profile_id = getattr(params, "merchant_profile_id", None)
-    if unverified_business_claims(candidate, profile_id):
-        return False
-    route_pattern = r"[\u4e00-\u9fff]{2,6}到(?!底|达)[\u4e00-\u9fff]{2,6}"
-    if re.search(route_pattern, candidate):
-        if not profile_id:
+    if not user_authored:
+        if unverified_business_claims(candidate, profile_id):
             return False
-        from app.services.local_library import LocalLibrary
+        route_pattern = r"[\u4e00-\u9fff]{2,6}到(?!底|达)[\u4e00-\u9fff]{2,6}"
+        if re.search(route_pattern, candidate):
+            if not profile_id:
+                return False
+            from app.services.local_library import LocalLibrary
 
-        profile = LocalLibrary().get_merchant_profile(profile_id)
-        facts = " ".join(str(value or "") for value in (
-            getattr(profile, "name", ""), getattr(profile, "main_business", ""),
-            *(getattr(profile, "selling_points", []) or []),
-        ))
-        route = re.search(route_pattern, candidate)
-        if route and route.group() not in facts:
-            return False
+            profile = LocalLibrary().get_merchant_profile(profile_id)
+            facts = " ".join(str(value or "") for value in (
+                getattr(profile, "name", ""), getattr(profile, "main_business", ""),
+                *(getattr(profile, "selling_points", []) or []),
+            ))
+            route = re.search(route_pattern, candidate)
+            if route and route.group() not in facts:
+                return False
     return True
 
 
@@ -423,8 +427,12 @@ def _is_placeholder_title(lines: list[str]) -> bool:
             or "".join(lines) == "汽车托运运输方式讲解")
 
 
-def review_packaging_title(params, final_script: str) -> bool:
-    """终稿确定后审标题；没有真实且安全的标题就拒绝出片。"""
+def review_packaging_title(params, final_script: str, *, user_authored: bool = False) -> bool:
+    """终稿确定后审标题；没有真实且安全的标题就拒绝出片。
+
+    user_authored=True（用户手填文案）时，商家数据核验放宽为用户自担
+    （2026-10-14 数据纪律分流），但占位标题和违规话术照拦。
+    """
     key = str(getattr(params, "packaging_template", "") or "").strip().lower()
     style = str(getattr(params, "title_style", "") or "").strip().lower()
     if key not in ("logistics_route", "logistics_yellow_blue") and style not in (
@@ -434,7 +442,7 @@ def review_packaging_title(params, final_script: str) -> bool:
     if getattr(params, "cover_title_locked", False):
         lines = [str(line).strip() for line in (getattr(params, "title_lines", None) or [])]
         return (not _is_placeholder_title(lines)
-                and _safe_logistics_title(params, "".join(lines)))
+                and _safe_logistics_title(params, "".join(lines), user_authored=user_authored))
 
     candidates = []
     director_title = _director_title_source(params)
@@ -452,7 +460,7 @@ def review_packaging_title(params, final_script: str) -> bool:
             continue
         lines = _heuristic_title_lines(candidate)
         if (not _is_placeholder_title(lines)
-                and _safe_logistics_title(params, "".join(lines))):
+                and _safe_logistics_title(params, "".join(lines), user_authored=user_authored)):
             params.title_lines = lines
             return True
     params.title_lines = []

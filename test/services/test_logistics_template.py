@@ -132,6 +132,42 @@ def test_unverified_price_and_phone_do_not_reach_video():
     assert unverified_business_claims("实拍车辆运输服务", None) == []
 
 
+def test_data_discipline_only_blocks_ai_authored_copy():
+    """2026-10-14 分流：AI 编档案外数据照拦；用户手填=数据主人放行。"""
+    from app.services.logistics_template import should_reject_unverified_claims
+
+    off_profile = "汽车托运报价 2000元，电话 13800138000"
+    # AI 生成（没手填）：档案外报价/电话 → 拦
+    assert should_reject_unverified_claims(off_profile, None, user_authored=False)
+    # 用户手填：数据主人，放行
+    assert not should_reject_unverified_claims(off_profile, None, user_authored=True)
+    # AI 生成但干净：放行
+    assert not should_reject_unverified_claims("实拍车辆运输服务", None, user_authored=False)
+
+
+def test_user_authored_title_keeps_own_price():
+    """用户手填文案的标题含自己的价格/线路也放行（原硬闸会拦）。"""
+    from app.services.packaging_templates import review_packaging_title
+
+    params = VideoParams(
+        video_subject="我的托运价格",
+        video_script="东北到三亚托运 2500元，电话 13800138000。",
+        packaging_template="logistics_yellow_blue",
+    )
+    assert review_packaging_title(params, params.video_script, user_authored=True)
+    assert params.title_lines
+    # 同样的文案走 AI 生成路径：标题仍安全——不许把档案外数字放进标题
+    params2 = VideoParams(
+        video_subject="我的托运价格",
+        packaging_template="logistics_yellow_blue",
+    )
+    assert review_packaging_title(
+        params2, "东北到三亚托运 2500元，电话 13800138000。", user_authored=False
+    )
+    chosen = "".join(params2.title_lines or [])
+    assert "2500" not in chosen and "13800138000" not in chosen
+
+
 def test_long_subtitle_is_split_into_short_timed_cues():
     from app.services.video import wrap_text
 

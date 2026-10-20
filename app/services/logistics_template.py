@@ -188,6 +188,19 @@ def unverified_business_claims(script: str, profile_id: str | None) -> list[str]
     return [claim for claim in claims if claim not in facts]
 
 
+def should_reject_unverified_claims(
+    script: str, profile_id: str | None, *, user_authored: bool
+) -> bool:
+    """数据纪律分流：AI 生成的文案必须档案可查才放行；用户手填=数据主人。
+
+    2026-10-14 产品负责人拍板：商家自己写的文案/价格不再被"逐字入档"硬闸
+    拦截（那条纪律管的是 AI 不许编数据，不是用户不许写自己的价）。
+    """
+    if user_authored:
+        return False
+    return bool(unverified_business_claims(script, profile_id))
+
+
 def uses_ai_footage(params) -> bool:
     source = str(getattr(params, "video_source", "") or "").strip().lower()
     generated_sources = {

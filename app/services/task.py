@@ -1740,18 +1740,25 @@ def _run_pipeline(
         )
     if (str(getattr(params, "packaging_template", "") or "") in ("logistics_route", "logistics_yellow_blue")
             or str(getattr(params, "title_style", "") or "") in ("logistics_red_blue", "logistics_yellow_blue")):
-        from app.services.logistics_template import unverified_business_claims
+        from app.services.logistics_template import should_reject_unverified_claims
         from app.services.packaging_templates import review_packaging_title
 
-        if unverified_business_claims(
-            video_script, getattr(params, "merchant_profile_id", None)
+        # 数据纪律分流（2026-10-14）：用户手填文案=数据主人，不拦；
+        # AI 生成的文案仍须逐字档案可查。
+        user_authored = bool(str(getattr(params, "video_script", "") or "").strip())
+        if should_reject_unverified_claims(
+            video_script,
+            getattr(params, "merchant_profile_id", None),
+            user_authored=user_authored,
         ):
             return _mark_task_failed(
                 task_id,
                 "script",
                 "文案中的报价或联系方式未在商家档案中找到，请核对档案后重试",
             )
-        if stop_at != "script" and not review_packaging_title(params, video_script):
+        if stop_at != "script" and not review_packaging_title(
+            params, video_script, user_authored=user_authored
+        ):
             return _mark_task_failed(
                 task_id, "script", "标题没有从已确认文案中找到合适内容，请修改主题或文案后重试",
             )
