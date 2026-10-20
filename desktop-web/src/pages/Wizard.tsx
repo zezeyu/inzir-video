@@ -685,7 +685,7 @@ function Step3() {
   const { t } = useI18n();
   // 音色页设的默认声音，在这里自动带上
   useEffect(() => {
-    if (!wiz.voiceName) {
+    if (wiz.source !== "ai" && !wiz.voiceName) {
       const d = localStorage.getItem("inzir.defaultVoice");
       if (d) wiz.set({ voiceName: d });
     }
@@ -701,23 +701,13 @@ function Step3() {
     queryFn: () => get<OptionItem[]>("/api/options/packaging"),
     enabled: wiz.source !== "ai",
   });
-  const styleQ = useQuery({
-    queryKey: ["style-packs"],
-    queryFn: () => get<OptionItem[]>("/api/options/style-packs"),
-    enabled: wiz.source === "ai",
-  });
   const voicesQ = useQuery({
     queryKey: ["voices"],
     queryFn: () => get<Voice[]>("/api/voices"),
+    enabled: wiz.source !== "ai",
   });
 
   const packaging = packagingQ.data ?? [];
-  const styles = styleQ.data ?? [];
-  useEffect(() => {
-    if (wiz.source === "ai" && !wiz.stylePackId && styles.length > 0) {
-      wiz.set({ stylePackId: styles[0].id });
-    }
-  }, [wiz.source, wiz.stylePackId, styles]);
   const voices = (voicesQ.data ?? []).slice(0, 6);
 
   const stopPreview = () => {
@@ -825,51 +815,14 @@ function Step3() {
 
         </>}
         {wiz.source === "ai" && (
-          <>
+          <div className="rounded-2xl bg-primary-tint/60 p-6">
             <div className="text-[19px] font-extrabold">{t("wizard.aiStyleTitle")}</div>
-            <div className="hint">{t("wizard.aiStyleHint")}</div>
-            <div className="text-[15px] font-extrabold mt-8 mb-3">
-              画面走什么风格？
-            </div>
-            {styleQ.isLoading ? (
-              <div className="text-ink-mute text-sm">正在加载…</div>
-            ) : (
-              <div className="grid grid-cols-4 gap-3">
-                {styles.map((s) => {
-                  const sel = wiz.stylePackId === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      onClick={() =>
-                        wiz.set({ stylePackId: sel ? null : s.id })
-                      }
-                      className={cn(
-                        "rounded-2xl border-[1.5px] p-4 text-left transition-all",
-                        sel
-                          ? "border-primary bg-primary-tint/50 shadow-primary"
-                          : "border-line bg-white hover:border-primary/40",
-                      )}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="font-bold text-sm">{s.name}</span>
-                        {sel && (
-                          <Check size={15} strokeWidth={3} className="text-primary" />
-                        )}
-                      </div>
-                      {s.desc && (
-                        <div className="text-ink-mute text-xs leading-relaxed line-clamp-2">
-                          {s.desc}
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </>
+            <div className="hint mt-2">{t("wizard.aiStyleHint")}</div>
+          </div>
         )}
 
-        <div className="text-[15px] font-extrabold mt-8 mb-3">{wiz.source === "ai" ? t("wizard.aiVoiceTitle") : "用谁的声音念？"}</div>
+        {wiz.source !== "ai" && <>
+        <div className="text-[15px] font-extrabold mt-8 mb-3">用谁的声音念？</div>
         <CloneVoiceCard />
         {voicesQ.isLoading ? (
           <div className="text-ink-mute text-sm">正在加载…</div>
@@ -953,6 +906,7 @@ function Step3() {
         <div className="hint">{t("wizard.autoVoiceHint")}</div>
 
         <BgmPicker />
+        </>}
       </CardBody>
     </Card>
     {voiceModalOpen && (
@@ -1011,37 +965,34 @@ function Step4() {
   const packagingQ = useQuery({
     queryKey: ["packaging"],
     queryFn: () => get<OptionItem[]>("/api/options/packaging"),
+    enabled: wiz.source !== "ai",
   });
   const providersQ = useQuery({
     queryKey: ["video-providers"],
     queryFn: () => get<VideoProvider[]>("/api/settings/video-providers"),
     enabled: wiz.source === "ai",
   });
-  const styleQ = useQuery({
-    queryKey: ["style-packs"],
-    queryFn: () => get<OptionItem[]>("/api/options/style-packs"),
-    enabled: wiz.source === "ai",
-  });
   const voicesQ = useQuery({
     queryKey: ["voices"],
     queryFn: () => get<Voice[]>("/api/voices"),
+    enabled: wiz.source !== "ai",
   });
   const clonesQ = useQuery({
     queryKey: ["cloned-voices"],
     queryFn: () => get<{ items: Array<{ id: string; name: string }> }>("/api/voices/cloned"),
+    enabled: wiz.source !== "ai",
   });
   const quoteQ = useQuery({
-    queryKey: ["quote", wiz.subject, wiz.script, wiz.source, wiz.aiVideoProvider, wiz.stylePackId, wiz.videoCount, aiResolution],
+    queryKey: ["quote", wiz.subject, wiz.script, wiz.source, wiz.aiVideoProvider, wiz.videoCount, aiResolution],
     queryFn: () =>
       post<AiQuote>("/api/quote/ai", {
         subject: wiz.subject,
         script: wiz.script,
         source: wiz.aiVideoProvider || wiz.source,
-        style_pack_id: wiz.stylePackId,
         video_count: wiz.videoCount,
         resolution: aiResolution,
       }),
-    enabled: wiz.source === "ai" && !!wiz.script.trim() && !!wiz.stylePackId,
+    enabled: wiz.source === "ai" && !!wiz.script.trim(),
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -1056,7 +1007,7 @@ function Step4() {
   const cloneName = clonesQ.data?.items.find(
     (c) => `clone:${c.id}` === wiz.voiceName,
   )?.name;
-  const voiceLabel = cloneName ? `${cloneName}（我的声音）` : wiz.voiceName ? voiceName : t("wizard.autoVoiceLabel");
+  const voiceLabel = wiz.source === "ai" ? t("wizard.autoVoiceLabel") : cloneName ? `${cloneName}（我的声音）` : wiz.voiceName ? voiceName : t("wizard.autoVoiceLabel");
   const bgmName =
     wiz.bgmMode === "none"
       ? "无配乐"
@@ -1067,9 +1018,9 @@ function Step4() {
   const rows: Array<[string, string]> = [
     ["画面", wiz.source === "local" ? `我的素材 · ${wiz.materialIds.length} 条` : wiz.source === "ai" ? (providersQ.data?.find((p) => p.id === wiz.aiVideoProvider)?.name || sourceName) : sourceName],
     ["主题", wiz.subject || "（未填）"],
-    [wiz.source === "ai" ? "画面风格" : "包装", wiz.source === "ai" ? (styleQ.data?.find((s) => s.id === wiz.stylePackId)?.name || "未选") : (packagingName || "智能推荐")],
+    [wiz.source === "ai" ? "镜头提示词" : "包装", wiz.source === "ai" ? "AI 导演自动编写" : (packagingName || "智能推荐")],
     ["声音", voiceLabel],
-    ["配乐", bgmName],
+    ["配乐", wiz.source === "ai" ? "智能配乐" : bgmName],
     ["预计时长", wiz.source === "ai" && quoteQ.data ? `画面约 ${quoteQ.data.estimated_seconds} 秒` : "大约 30 秒"],
   ];
 
@@ -1088,17 +1039,17 @@ function Step4() {
         script: wiz.script,
         video_source: wiz.source === "ai" ? (wiz.aiVideoProvider || "ai") : wiz.source,
         material_ids: wiz.materialIds,
-        packaging_template: wiz.packagingTemplate,
-        style_pack_id: wiz.source === "ai" ? wiz.stylePackId : null,
-        voice_name: isCloneVoice ? "" : wiz.voiceName,
-        clone_voice_id: isCloneVoice ? wiz.voiceName.slice(6) : "",
+        packaging_template: wiz.source === "ai" ? "auto" : wiz.packagingTemplate,
+        style_pack_id: null,
+        voice_name: wiz.source === "ai" || isCloneVoice ? "" : wiz.voiceName,
+        clone_voice_id: wiz.source !== "ai" && isCloneVoice ? wiz.voiceName.slice(6) : "",
         video_count: wiz.videoCount,
         tone_preset: wiz.tonePreset,
         merchant_profile_id: wiz.merchantProfileId,
         director_plan: null,
-        bgm_mode: wiz.bgmMode,
-        bgm_file: wiz.bgmFile,
-        bgm_volume: wiz.bgmVolume / 100,
+        bgm_mode: wiz.source === "ai" ? "random" : wiz.bgmMode,
+        bgm_file: wiz.source === "ai" ? "" : wiz.bgmFile,
+        bgm_volume: wiz.source === "ai" ? 0.15 : wiz.bgmVolume / 100,
         paid_quote_id: wiz.source === "ai" ? quoteQ.data?.quote_id : "",
         confirm_paid_generation: wiz.source === "ai" && paidConfirmed,
         ai_resolution: aiResolution,
@@ -1267,7 +1218,7 @@ export function Wizard() {
     wiz.source !== "ai" && wiz.packagingTemplate && wiz.packagingTemplate !== "auto"
       ? `包装：${wiz.packagingTemplate}`
       : null,
-    wiz.voiceName ? `声音：${wiz.voiceName}` : null,
+    wiz.source !== "ai" && wiz.voiceName ? `声音：${wiz.voiceName}` : null,
   ].filter(Boolean);
 
   const canNext =

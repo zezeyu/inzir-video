@@ -49,8 +49,6 @@ def _quote(body: AiQuoteRequest, issue: bool) -> dict:
     sentences = prompt_director.split_sentences(body.script)
     if not sentences or len(sentences) > 6:
         raise BAD_PARAM("请把文案整理成 1 到 6 句，再查看费用")
-    if not body.style_pack_id:
-        raise BAD_PARAM("请先选好画面风格")
     estimated_seconds = sum(
         max(4, min(15, math.ceil(prompt_director.estimate_seconds(s))))
         for s in sentences
