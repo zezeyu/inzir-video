@@ -6,6 +6,7 @@
     },
     "files": [
       "main.js",
+      "apiCompat.js",
       "preload.js",
       "../desktop-web/dist/**/*",
       "!../desktop-web/dist/**/*.map"

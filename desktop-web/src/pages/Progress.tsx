@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
 import { get, subscribeTaskEvents, type TaskView } from "../lib/api";
+import { useI18n } from "../lib/i18n";
 import { cn } from "../lib/utils";
 
 /**
@@ -13,24 +14,55 @@ import { cn } from "../lib/utils";
 export function Progress() {
   const { taskId } = useParams();
   const nav = useNavigate();
+  const { t } = useI18n();
   const [view, setView] = useState<TaskView | null>(null);
   const [gone, setGone] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
-    if (!taskId) return;
+    if (!taskId) {
+      setLoadError(true);
+      return;
+    }
+    let active = true;
     get<TaskView>(`/api/tasks/${taskId}`)
-      .then(setView)
-      .catch(() => {});
+      .then((v) => {
+        if (!active) return;
+        setLoadError(false);
+        setView(v);
+        if (v.status === "done") nav(`/result/${taskId}`, { replace: true });
+      })
+      .catch(() => { if (active) setLoadError(true); });
     const unsub = subscribeTaskEvents(
       taskId,
       (v) => {
+        if (!active) return;
+        setLoadError(false);
         setView(v);
         if (v.status === "done") nav(`/result/${taskId}`, { replace: true });
       },
-      () => setGone(true),
+      () => { if (active) setGone(true); },
     );
-    return unsub;
-  }, [taskId, nav]);
+    return () => { active = false; unsub(); };
+  }, [taskId, nav, retryNonce]);
+
+  if (gone || (!view && loadError)) {
+    return (
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <Card className="w-full max-w-[520px]">
+          <CardBody className="p-8 text-center">
+            <div className="text-lg font-extrabold">{t("progress.unavailableTitle")}</div>
+            <p className="text-sm text-ink-mute mt-2">{t("progress.unavailableDetail")}</p>
+            <div className="flex justify-center gap-3 mt-6">
+              <Button onClick={() => { setView(null); setGone(false); setLoadError(false); setRetryNonce((n) => n + 1); }}>{t("progress.retry")}</Button>
+              <Button variant="outline" onClick={() => nav("/")}>{t("progress.home")}</Button>
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+    );
+  }
 
   if (!view) {
     return (

@@ -6,15 +6,18 @@ import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
 import { PublishDialog } from "../components/PublishDialog";
 import { get, mediaUrl, type TaskView } from "../lib/api";
+import { useI18n } from "../lib/i18n";
 import { useWizard } from "../lib/wizard";
 
 /**
  * 结果区：播放 / 下载 / 发出去 / 换文案重做 / 再做一条。
  */
 export function Result() {
+  const { t } = useI18n();
   const { taskId } = useParams();
   const nav = useNavigate();
   const reset = useWizard((s) => s.reset);
+  const setWizard = useWizard((s) => s.set);
   const [view, setView] = useState<TaskView | null>(null);
   const [loading, setLoading] = useState(true);
   const [showPublish, setShowPublish] = useState(false);
@@ -22,11 +25,22 @@ export function Result() {
 
   useEffect(() => {
     if (!taskId) return;
+    let active = true;
+    setLoading(true);
+    setView(null);
     get<TaskView>(`/api/tasks/${taskId}`)
-      .then(setView)
-      .catch(() => setView(null))
-      .finally(() => setLoading(false));
-  }, [taskId]);
+      .then((v) => {
+        if (!active) return;
+        if (v.status !== "done") {
+          nav(`/progress/${taskId}`, { replace: true });
+          return;
+        }
+        setView(v);
+      })
+      .catch(() => { if (active) setView(null); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [taskId, nav]);
 
   if (loading) {
     return (
@@ -55,7 +69,7 @@ export function Result() {
 
   return (
     <div>
-      <PageHeader title="做好了" sub={view.subject || view.title} backTo="/" />
+      <PageHeader title={currentUrl ? "做好了" : t("result.mediaUnavailable")} sub={view.subject || view.title} backTo="/" />
 
       <div className="grid grid-cols-5 gap-6 mt-5">
         {/* 播放区 */}
@@ -90,7 +104,7 @@ export function Result() {
             ) : (
               <div className="aspect-video bg-canvas flex flex-col items-center justify-center gap-3 text-ink-mute">
                 <Play size={36} />
-                <span className="text-sm">视频文件还没准备好</span>
+                <span className="text-sm">{t("result.mediaUnavailableHint")}</span>
               </div>
             )}
           </Card>
@@ -104,7 +118,7 @@ export function Result() {
               </a>
             )}
             {/* 发出去：S6 已开放 */}
-            <Button variant="outline" onClick={() => setShowPublish(true)}>
+            <Button variant="outline" onClick={() => setShowPublish(true)} disabled={!currentUrl}>
               <Share2 size={16} />
               发出去
             </Button>
@@ -134,7 +148,11 @@ export function Result() {
               <Button
                 variant="outline"
                 className="w-full justify-start"
-                onClick={() => nav("/create")}
+                onClick={() => {
+                  reset();
+                  setWizard({ subject: view.subject || view.title || "", script: view.script || "", step: 2 });
+                  nav("/create");
+                }}
               >
                 <Undo2 size={16} />
                 文案可编辑，重做一条

@@ -12,7 +12,8 @@
 const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
-const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
+const { isCompatibleHealth } = require("./apiCompat");
 
 const API_HEALTH = "http://127.0.0.1:8765/api/health";
 const REPO_ROOT = path.join(__dirname, "..");
@@ -64,6 +65,7 @@ function getPublishCookieDir() {
 
 let apiProc = null;
 let mainWin = null;
+class IncompatibleApiError extends Error {}
 
 function findPython() {
   if (process.env.INZIR_PYTHON && fs.existsSync(process.env.INZIR_PYTHON)) {
@@ -77,15 +79,20 @@ function findPython() {
 }
 
 async function startApi() {
-  // 端口上已有健康服务（例如开发实例）就直接复用，不重复拉起撞端口
+  // 仅复用接口契约相同的进程；旧版本留给用户自行关闭，避免误伤正在运行的任务。
   try {
-    const res = await fetch(API_HEALTH);
+    const res = await fetch(API_HEALTH, { signal: AbortSignal.timeout(3000) });
     if (res.ok) {
-      console.log("[shell] reusing existing client_api on :8765");
+      const body = await res.json().catch(() => null);
+      if (!isCompatibleHealth(body)) {
+        throw new IncompatibleApiError("本机还有旧版引知智影在运行。请先退出旧版，再重新打开软件。");
+      }
+      console.log("[shell] reusing compatible client_api on :8765");
       return;
     }
-  } catch {
-    /* 没有现成服务，正常拉起 */
+  } catch (err) {
+    if (err instanceof IncompatibleApiError) throw err;
+    // 没有现成服务，正常拉起。
   }
   const python = findPython();
   console.log(`[shell] starting client_api with ${python}`);
@@ -107,10 +114,15 @@ async function waitForApi(timeoutMs = 60000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
-      const res = await fetch(API_HEALTH);
-      if (res.ok) return true;
-    } catch {
-      /* 还没起来，继续等 */
+      const res = await fetch(API_HEALTH, { signal: AbortSignal.timeout(3000) });
+      if (res.ok) {
+        const body = await res.json().catch(() => null);
+        if (isCompatibleHealth(body)) return true;
+        throw new IncompatibleApiError("本机服务与当前界面版本不一致。请退出旧版引知智影后重试。");
+      }
+    } catch (err) {
+      if (err instanceof IncompatibleApiError) throw err;
+      // 还没起来，继续等。
     }
     await new Promise((r) => setTimeout(r, 500));
   }
@@ -165,13 +177,18 @@ function setupAutoUpdate() {
 }
 
 app.whenReady().then(async () => {
-  await startApi();
-  const ok = await waitForApi();
-  if (!ok) {
-    console.error("[shell] client_api did not become ready in time");
+  try {
+    await startApi();
+    const ok = await waitForApi();
+    if (!ok) throw new Error("制作服务未能启动，请关闭软件后重试。");
+    createWindow();
+    setupAutoUpdate();
+  } catch (err) {
+    console.error("[shell] client_api startup failed:", err);
+    dialog.showErrorBox("暂时无法打开引知智影", err instanceof Error ? err.message : "请关闭软件后重试。");
+    app.quit();
+    return;
   }
-  createWindow();
-  setupAutoUpdate();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

@@ -31,6 +31,7 @@ check("preload.js 存在", fs.existsSync(path.join(SHELL, "preload.js")));
 // 3. files 包含的源存在
 const files = build.files || [];
 check("files 含 main.js/preload.js", files.includes("main.js") && files.includes("preload.js"));
+check("files 含接口版本检查", files.includes("apiCompat.js") && fs.existsSync(path.join(SHELL, "apiCompat.js")));
 check("files 含 desktop-web/dist", files.some((f) => f.includes("desktop-web/dist")));
 
 // 4. mac 打包目标

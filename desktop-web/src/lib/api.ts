@@ -3,7 +3,9 @@
  * 信封 {code, message, data}，code !== 0 即抛错（message 已是人话）。
  */
 
-export const API_BASE = "http://127.0.0.1:8765";
+export const API_BASE = import.meta.env.DEV && import.meta.env.VITE_API_BASE
+  ? import.meta.env.VITE_API_BASE
+  : "http://127.0.0.1:8765";
 
 export interface Envelope<T> {
   code: number;
@@ -111,8 +113,12 @@ export function subscribeTaskEvents(
           timer = null;
           stopped = true;
         }
-      } catch {
-        /* 下一轮再试 */
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 40401) {
+          onGone?.();
+          stop();
+        }
+        // 临时网络故障留给下一轮重试。
       }
     };
     void tick();

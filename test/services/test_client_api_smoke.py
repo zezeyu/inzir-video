@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -68,6 +69,46 @@ async def test_health_ok(app_client):
         resp = await client.get("/api/health")
     assert resp.status_code == 200
     assert resp.json()["code"] == 0
+    assert resp.json()["data"]["contract_version"] == 2
+
+
+@pytest.mark.anyio
+async def test_deleted_and_missing_works_stay_out_of_list_after_reopen(
+    app_client, tmp_path
+):
+    from app.models.local_library import LocalWorkDraft
+    from app.services.local_library import LocalLibrary
+
+    library = engine.get_library()
+    deleted_video = tmp_path / "deleted.mp4"
+    missing_video = tmp_path / "missing.mp4"
+    deleted_video.write_bytes(b"fake-mp4")
+    missing_video.write_bytes(b"fake-mp4")
+    deleted = library.upsert_local_work(
+        LocalWorkDraft(task_id="deleted", version_index=1, title="已删除", video_path=str(deleted_video))
+    )
+    library.upsert_local_work(
+        LocalWorkDraft(task_id="missing", version_index=1, title="临时文件已失效", video_path=str(missing_video))
+    )
+    missing_video.unlink()
+
+    async with app_client as client:
+        assert (await client.delete(f"/api/works/{deleted.id}")).status_code == 200
+        assert (await client.get("/api/works")).json()["data"] == []
+
+    engine._library = LocalLibrary(library.database_path)
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test") as client:
+        assert (await client.get("/api/works")).json()["data"] == []
+    assert deleted_video.is_file()
+
+
+def test_desktop_shell_matches_api_contract_version():
+    from client_api.main import API_CONTRACT_VERSION
+
+    source = (pathlib.Path(__file__).resolve().parents[2] / "desktop-shell" / "apiCompat.js").read_text(encoding="utf-8")
+    match = re.search(r"const API_CONTRACT_VERSION = (\d+);", source)
+    assert match is not None
+    assert int(match.group(1)) == API_CONTRACT_VERSION
 
 
 @pytest.mark.anyio
