@@ -95,14 +95,16 @@ function Step1() {
     queryFn: () => get<VideoSource[]>("/api/options/video-sources"),
   });
   const materialsQ = useQuery({
-    queryKey: ["materials", "video"],
-    queryFn: () => get<Material[]>("/api/materials?kind=video"),
+    queryKey: ["materials", ""],
+    queryFn: () => get<Material[]>("/api/materials"),
     enabled: wiz.source === "local",
   });
 
   const sources = sourcesQ.data ?? [];
-  const allMaterials = materialsQ.data ?? [];
-  // 已选卡片必须从全量素材里找：之前只取前 10 条，第 11 条之后选中的就显示不出来
+  const allMaterials = (materialsQ.data ?? []).filter(
+    (material) => material.kind === "video" || material.kind === "image",
+  );
+  // 已选卡片从视频和图片的全量列表里找，并按用户选择顺序展示。
   const selectedOnes = wiz.materialIds
     .map((id) => allMaterials.find((m) => m.id === id))
     .filter((m): m is Material => Boolean(m));
@@ -275,8 +277,8 @@ function Step1() {
                       selected
                       onToggle={() => wiz.toggleMaterial(m.id)}
                       cover={mediaUrl(m.media_url)}
-                      coverKind="video"
-                      coverThumb={mediaUrl(`/media/thumb/asset/${m.id}`)}
+                      coverKind={m.kind}
+                      coverThumb={m.kind === "video" ? mediaUrl(`/media/thumb/asset/${m.id}`) : undefined}
                       className="[&>div:first-child]:h-[104px]"
                     />
                   ))}

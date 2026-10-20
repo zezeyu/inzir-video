@@ -44,7 +44,9 @@ export function MaterialModal({
   });
 
   if (!open) return null;
-  const materials = q.data ?? [];
+  const materials = (q.data ?? []).filter(
+    (material) => material.kind === "video" || material.kind === "image",
+  );
 
   return (
     <div
