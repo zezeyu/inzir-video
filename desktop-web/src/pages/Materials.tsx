@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Trash2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { Loader2, Play, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { MediaCover } from "../components/MediaCover";
 import { Button } from "../components/ui/button";
 import { Card, CardBody } from "../components/ui/card";
 import { ApiError, del, get, mediaUrl, postForm } from "../lib/api";
+import { useI18n } from "../lib/i18n";
 import { cn } from "../lib/utils";
 
 interface Material {
@@ -26,8 +27,12 @@ export function Materials() {
   const [kind, setKind] = useState("");
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState<Material | null>(null);
+  const [previewError, setPreviewError] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
+  const { lang } = useI18n();
+  const previewLabel = lang === "zh" ? "预览" : "Preview ";
 
   const q = useQuery({
     queryKey: ["materials", kind],
@@ -39,6 +44,15 @@ export function Materials() {
   });
 
   const materials = q.data ?? [];
+
+  useEffect(() => {
+    if (!preview) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPreview(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [preview]);
 
   const upload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -138,20 +152,31 @@ export function Materials() {
               key={m.id}
               className="card overflow-hidden group relative"
             >
-              <MediaCover
-                kind={m.kind}
-                src={m.media_url ? mediaUrl(m.media_url) : undefined}
-                thumbSrc={
-                  m.kind === "video" ? mediaUrl(`/media/thumb/asset/${m.id}`) : undefined
-                }
-                className="h-[128px]"
-              />
-              <div className="p-3">
-                <div className="text-[13px] font-bold truncate">{m.name}</div>
-                <div className="text-ink-mute text-xs mt-0.5">
-                  {m.kind === "video" ? "视频" : m.kind === "image" ? "图片" : m.kind}
+              <button
+                type="button"
+                onClick={() => { setPreviewError(false); setPreview(m); }}
+                className="block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                aria-label={`${previewLabel}${m.name}`}
+              >
+                <MediaCover
+                  kind={m.kind}
+                  src={m.media_url ? mediaUrl(m.media_url) : undefined}
+                  thumbSrc={
+                    m.kind === "video" ? mediaUrl(`/media/thumb/asset/${m.id}`) : undefined
+                  }
+                  className="h-[128px]"
+                >
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/25 transition-colors">
+                    <span className="rounded-full bg-white/90 p-2 opacity-0 group-hover:opacity-100 transition-opacity" aria-hidden="true"><Play size={18} /></span>
+                  </span>
+                </MediaCover>
+                <div className="p-3">
+                  <div className="text-[13px] font-bold truncate">{m.name}</div>
+                  <div className="text-ink-mute text-xs mt-0.5">
+                    {m.kind === "video" ? "视频" : m.kind === "image" ? "图片" : m.kind === "audio" ? "音频" : m.kind}
+                  </div>
                 </div>
-              </div>
+              </button>
               <button
                 onClick={() => delM.mutate(m.id)}
                 className="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90 shadow-soft items-center justify-center text-red-500 hidden group-hover:flex"
@@ -161,6 +186,29 @@ export function Materials() {
               </button>
             </div>
           ))}
+        </div>
+      )}
+      {preview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}
+        >
+          <div className="relative w-full max-w-5xl rounded-2xl bg-white p-4 shadow-lift" role="dialog" aria-modal="true" aria-label={`${previewLabel}${preview.name}`}>
+            <div className="mb-3 flex items-center justify-between gap-4">
+              <div className="min-w-0 truncate text-sm font-bold">{preview.name}</div>
+              <button type="button" autoFocus onClick={() => setPreview(null)} aria-label={lang === "zh" ? "关闭预览" : "Close preview"} className="rounded-full p-2 hover:bg-gray-100"><X size={20} /></button>
+            </div>
+            {previewError ? (
+              <div className="flex min-h-48 items-center justify-center text-sm text-ink-soft">{lang === "zh" ? "暂时无法预览这个素材，请检查原文件是否还在电脑上，或换一种常见格式后重试。" : "This item cannot be previewed. Check that the original file is still on your computer, or try a common format."}</div>
+            ) : preview.kind === "image" ? (
+              <img src={mediaUrl(preview.media_url)} alt={preview.name} onError={() => setPreviewError(true)} className="mx-auto max-h-[75vh] max-w-full object-contain" />
+            ) : preview.kind === "audio" ? (
+              <audio src={mediaUrl(preview.media_url)} controls autoPlay onError={() => setPreviewError(true)} className="w-full" />
+            ) : (
+              <video src={mediaUrl(preview.media_url)} controls autoPlay playsInline onError={() => setPreviewError(true)} className="mx-auto max-h-[75vh] w-full bg-black object-contain" />
+            )}
+          </div>
         </div>
       )}
       <div className="hint">
