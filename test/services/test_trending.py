@@ -46,7 +46,8 @@ class TestFetchTrendingPosts:
         assert len(posts) == 3
         assert [p["id"] for p in posts] == ["t1", "t2", "t3"]
         assert posts[0]["source"] == "ai"
-        assert posts[0]["platform"] == "抖音"
+        assert posts[0]["platform"] == ""
+        assert posts[0]["account"] == ""
         # 提示词必须带关键词与店铺上下文。
         assert "全屋定制" in captured["prompt"]
         assert "装修公司" in captured["prompt"]
@@ -104,6 +105,24 @@ class TestFetchTrendingPosts:
         )
         posts = trending.fetch_trending_posts("关键词")
         assert [p["title"] for p in posts] == ["重复标题", "正常标题"]
+
+    def test_excludes_previous_titles_and_never_displays_model_accounts(self, monkeypatch):
+        payload = json.dumps([
+            {"title": "旧标题", "content": "旧内容", "account": "某博主", "platform": "抖音"},
+            {"title": "新标题", "content": "新内容", "account": "伪账号", "platform": "快手"},
+        ], ensure_ascii=False)
+        seen = []
+        monkeypatch.setattr(trending.llm, "_generate_response", lambda prompt, **kw: seen.append(prompt) or payload)
+        posts = trending.fetch_trending_posts("汽车托运", exclude_titles=["旧标题"])
+        assert [p["title"] for p in posts] == ["新标题"]
+        assert posts[0]["account"] == posts[0]["platform"] == ""
+        assert "旧标题" in seen[0]
+
+    def test_invalid_model_output_only_calls_once(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(trending.llm, "_generate_response", lambda *a, **kw: calls.append(1) or "not json")
+        assert trending.fetch_trending_posts("汽车托运") == []
+        assert len(calls) == 1
 
     def test_count_clamped_and_capped(self):
         assert trending._clamp_count(99) == trending.MAX_POST_COUNT

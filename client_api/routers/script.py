@@ -20,6 +20,9 @@ router = APIRouter(prefix="/script", tags=["script"])
 def _fast_app_config():
     """快档配置叠加：只读公开接口，不改引擎。"""
     overlay = dict(config.app)
+    # 做视频页需要快速反馈；每家服务最多等待 20 秒，用户保存的尝试顺序不变。
+    overlay["llm_interactive_timeout_seconds"] = 20
+    overlay["llm_interactive_single_attempt"] = True
     fast_model = llm.fast_model_override()
     if fast_model:
         try:

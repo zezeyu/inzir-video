@@ -198,6 +198,26 @@ class TestScriptPromptOptions(unittest.TestCase):
         self.assertEqual(result, "")
         request.assert_called_once()
 
+    def test_interactive_script_does_not_repeat_malformed_response(self):
+        with patch.object(llm, "_generate_response", return_value="") as request:
+            result = llm.generate_script(
+                video_subject="汽车托运",
+                app_config={"llm_interactive_single_attempt": True},
+            )
+        self.assertEqual(result, "")
+        request.assert_called_once()
+
+    def test_interactive_request_applies_short_timeout(self):
+        runtime = {
+            "llm_provider": "deepseek",
+            "deepseek_api_key": "test-key",
+            "deepseek_model_name": "deepseek-chat",
+            "llm_interactive_timeout_seconds": 20,
+        }
+        with patch.object(llm, "OpenAI") as client:
+            llm._generate_response_one("test", app_config=runtime)
+        self.assertEqual(client.call_args.kwargs["timeout"], 20.0)
+
     def test_generate_script_reuses_submitted_config_snapshot(self):
         """WebUI 后台任务结束后应用新配置，不能改变正在重试的模型请求。"""
         captured = {}

@@ -15,6 +15,7 @@ import { Input } from "../components/ui/input";
 import { ApiError, post } from "../lib/api";
 import { useWizard } from "../lib/wizard";
 import { cn } from "../lib/utils";
+import { useI18n } from "../lib/i18n";
 
 interface TrendPost {
   id: string;
@@ -28,9 +29,11 @@ interface TrendPost {
 
 export function Trending() {
   const nav = useNavigate();
+  const { lang } = useI18n();
   const setWizard = useWizard((s) => s.set);
 
   const [keyword, setKeyword] = useState("");
+  const [lastKeyword, setLastKeyword] = useState("");
   const [posts, setPosts] = useState<TrendPost[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [draft, setDraft] = useState("");
@@ -60,10 +63,12 @@ export function Trending() {
       const data = await post<{ posts: TrendPost[] }>("/api/trending/fetch", {
         keyword: kw,
         count: 5,
+        exclude_titles: kw === lastKeyword ? posts.map((p) => p.title) : [],
       });
       setPosts(data.posts ?? []);
+      setLastKeyword(kw);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "爆款没抓到，检查网络后重试");
+      setError(e instanceof ApiError ? e.message : (lang === "zh" ? "创意参考没写出来，检查网络后重试" : "Could not create ideas. Check your connection and try again."));
     } finally {
       setFetching(false);
     }
@@ -111,8 +116,8 @@ export function Trending() {
   return (
     <div>
       <PageHeader
-        title="一键追爆款"
-        sub="找同行爆款，改成你自己的文案"
+        title={lang === "zh" ? "找视频灵感" : "Video ideas"}
+        sub={lang === "zh" ? "从不同角度找创意参考，再写成自己的文案" : "Explore different angles, then write your own script"}
         backTo="/"
       />
 
@@ -133,7 +138,7 @@ export function Trending() {
               ) : (
                 <Search size={15} />
               )}
-              找爆款
+              {lang === "zh" ? "找灵感" : "Find ideas"}
             </Button>
           </div>
           {error && (
@@ -147,9 +152,9 @@ export function Trending() {
         <div className="mt-5">
           <div className="text-[15px] font-extrabold mb-3 flex items-center gap-2">
             <Flame size={16} className="text-primary" />
-            同行爆款
+            {lang === "zh" ? "创意参考" : "Creative references"}
             <span className="text-[12px] font-normal text-ink-mute">
-              挑中意的，多选也行
+              {lang === "zh" ? "AI 生成的表达参考，并非真实作品榜单；挑中意的，可多选" : "AI-generated ideas, not a real-world ranking; choose one or more"}
             </span>
           </div>
           <div className="grid grid-cols-1 gap-3.5">
@@ -191,16 +196,6 @@ export function Trending() {
                       </div>
                     </div>
                     <div className="flex gap-2 mt-2">
-                      {p.platform && (
-                        <span className="text-[11px] font-bold text-ink-mute bg-canvas rounded-full px-2.5 py-0.5">
-                          {p.platform}
-                        </span>
-                      )}
-                      {p.account && (
-                        <span className="text-[11px] font-bold text-ink-soft bg-canvas rounded-full px-2.5 py-0.5">
-                          @{p.account}
-                        </span>
-                      )}
                       {p.hook && (
                         <span className="text-[11px] font-bold text-primary bg-primary-tint rounded-full px-2.5 py-0.5">
                           {p.hook}
@@ -212,7 +207,7 @@ export function Trending() {
                     </div>
                     {p.reason && (
                       <div className="mt-2.5 text-[12.5px] text-ink-mute leading-relaxed">
-                        为什么火：{p.reason}
+                        {lang === "zh" ? "表达手法" : "Approach"}：{p.reason}
                       </div>
                     )}
                   </CardBody>
@@ -283,7 +278,7 @@ export function Trending() {
       {selected.size > 0 && !draft && (
         <div className="fixed bottom-0 left-60 right-0 z-30 bg-white/95 backdrop-blur border-t border-line px-6 py-3.5 flex items-center justify-between shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
           <div className="text-[14px] text-ink-soft">
-            已选 <span className="font-extrabold text-primary">{selected.size}</span> 条爆款
+            {lang === "zh" ? "已选" : "Selected"} <span className="font-extrabold text-primary">{selected.size}</span> {lang === "zh" ? "条参考" : "ideas"}
           </div>
           <Button onClick={() => rewrite()} disabled={rewriting} size="lg">
             {rewriting ? (

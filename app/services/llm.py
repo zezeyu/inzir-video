@@ -742,10 +742,17 @@ def _generate_response_one(
         from app.services.voice import _sanitize_no_proxy_for_httpx
 
         _sanitize_no_proxy_for_httpx()
+        interactive_timeout = runtime_app_config.get("llm_interactive_timeout_seconds")
+        request_timeout = 45.0
+        if interactive_timeout is not None:
+            try:
+                request_timeout = max(5.0, min(45.0, float(interactive_timeout)))
+            except (TypeError, ValueError):
+                request_timeout = 45.0
         client = OpenAI(
             api_key=api_key,
             base_url=base_url,
-            timeout=45.0,
+            timeout=request_timeout,
             max_retries=0,
         )
 
@@ -1019,7 +1026,11 @@ def generate_script(
         # Join the selected paragraphs into a single string
         return "\n\n".join(paragraphs)
 
-    for i in range(_max_retries):
+    max_attempts = (
+        1 if app_config and app_config.get("llm_interactive_single_attempt")
+        else _max_retries
+    )
+    for i in range(max_attempts):
         try:
             if app_config is None:
                 response = _generate_response(
@@ -1050,7 +1061,7 @@ def generate_script(
         except Exception as e:
             logger.error(f"failed to generate script: {e}")
 
-        if i < _max_retries - 1:
+        if i < max_attempts - 1:
             logger.warning(f"failed to generate video script, trying again... {i + 1}")
     if "Error: " in final_script:
         logger.error(f"failed to generate video script: {final_script}")

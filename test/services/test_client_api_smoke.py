@@ -112,6 +112,35 @@ def test_desktop_shell_matches_api_contract_version():
 
 
 @pytest.mark.anyio
+async def test_trending_ideas_hide_unverified_accounts_and_exclude_previous(app_client, monkeypatch):
+    from app.services import llm
+
+    monkeypatch.setattr(llm, "ordered_llm_provider_ids", lambda *a, **k: ["deepseek"])
+    payload = json.dumps([
+        {"title": "上一批", "content": "重复表达", "account": "虚构博主", "platform": "抖音"},
+        {"title": "新角度", "content": "先解释流程，再说用户常见误区。", "account": "虚构账号", "platform": "快手"},
+    ], ensure_ascii=False)
+    seen = {}
+
+    def fake_response(prompt, app_config=None, **kwargs):
+        seen["prompt"] = prompt
+        seen["timeout"] = app_config["llm_interactive_timeout_seconds"]
+        return payload
+
+    monkeypatch.setattr(llm, "_generate_response", fake_response)
+    async with app_client as client:
+        resp = await client.post("/api/trending/fetch", json={
+            "keyword": "汽车托运", "count": 3, "exclude_titles": ["上一批"],
+        })
+    assert resp.status_code == 200
+    posts = resp.json()["data"]["posts"]
+    assert [p["title"] for p in posts] == ["新角度"]
+    assert posts[0]["account"] == posts[0]["platform"] == ""
+    assert seen["timeout"] == 20
+    assert "上一批" in seen["prompt"]
+
+
+@pytest.mark.anyio
 async def test_ai_video_quote_requires_one_time_confirmation(app_client, monkeypatch):
     from app.config import config as config_module
 
