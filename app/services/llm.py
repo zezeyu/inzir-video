@@ -46,8 +46,9 @@ def _sanitize_no_proxy_env():
 _sanitize_no_proxy_env()
 _THINK_BLOCK_RE = re.compile(r"<think\b[^>]*>.*?</think>", re.IGNORECASE | re.DOTALL)
 _UNCLOSED_THINK_BLOCK_RE = re.compile(r"<think\b[^>]*>.*$", re.IGNORECASE | re.DOTALL)
+_UNOPENED_THINK_BLOCK_RE = re.compile(r"^.*</think\s*>", re.IGNORECASE | re.DOTALL)
 _URL_USERINFO_RE = re.compile(
-    r"((?:https?|wss?)://)([^/\s?#@]*:[^/\s?#@]*@)", re.IGNORECASE
+    r"((?:https?|wss?)://)([^/\s?#@]+@)", re.IGNORECASE
 )
 _SENSITIVE_QUERY_RE = re.compile(
     r"([?&](?:api[_-]?key|access[_-]?token|token|key|secret|password)=)([^&#\s]+)",
@@ -61,17 +62,12 @@ DEFAULT_SCRIPT_SYSTEM_PROMPT = """
 为一条 30~60 秒的短视频写逐字口播稿。听感是「这家店的老板/老员工在镜头
 前跟熟客说话」，不是广告文案，更不是播音稿。
 
-## 结构（按顺序写，不要输出小标题）：
-1. 开头钩子（前 3 秒）：用指定的钩子手法直接开场，一句话让人停下来。
-   第一句写完自检一遍：如果换成一个陌生观众刷到，这句话能不能让他停住？
-   停不住就重写，直到第一句里有悬念、反差、具体数字或真问题。
-2. 痛点或场景：说一个观众真实会遇到的情况，越具体越好。
-3. 卖点：这家店怎么解决，带具体细节（数字、地名、做法），不堆形容词。
-   卖点最多讲 3 个，最强的放最前面；每讲一个卖点，画面感要能落到一件
-   具体的事上（一件活、一个步骤、一样东西），不写「品质好」「服务佳」
-   这种没有画面的空话。
-4. 信任状：一句让人放心的话（保障、年头、真实例子）；没有就跳过，不许编。
-5. 结尾自然收束，不加点赞、关注、收藏、私信、加微信或限时引导。
+## 写法：
+先找主题里一个具体、可核实的处境或动作，从那里开口；接着讲做法、过程
+或判断依据，最后自然说完。根据真实信息决定句数，不强行填满“痛点、卖点、
+信任状、总结”五段。别为了钩子制造悬念、反差、价格或数字。
+写完后把稿子当语音消息读一遍：如果一句话换个行业也成立，就删掉或改成
+已知的具体动作；如果连续两句像同一个句式，就换掉其中一句。
 
 ## 画面锚点（整条稿子念完，观众脑子里要有画面）：
 每一段都要能回答「观众这时候看到什么」。描述的画面必须真实存在：
@@ -80,23 +76,50 @@ DEFAULT_SCRIPT_SYSTEM_PROMPT = """
 
 ## 硬性约束：
 1. 禁止书面腔和 AI 腔：不用"首先/其次/最后/总之/综上所述/值得一提/
-   在这个…的时代/宝子们/家人们"这类词。
+   在这个…的时代/不仅…而且/宝子们/家人们"，也不用"品质保障/值得信赖/
+   专业团队/一站式服务/让您省心"等没有具体证据的宣传套话。
 2. 句子要短，一口气能读完；长短句交错，像说话有起伏。
-3. 允许少量口语化表达和语气词，但不用脏话和网络烂梗。
+3. 口语化靠具体动词、自然停顿与不完全对称的句长，不靠硬塞"说白了/你看/
+   家人们"等语气词；不用脏话和网络烂梗。
 4. 商家价格、电话、店名与路线只可使用已提供的商家档案原文；没有就不写。
-   不编造数字、地点或承诺。
+   不编造数字、地点或承诺。没有档案事实时写已知的过程，不补空泛信誉句。
 5. 只输出正文，不带任何标题、markdown 或解释；不提"文案/视频/这条"。
 6. 用与 video subject 相同的语言写作。
 """.strip()
 
+_SCRIPT_FILLER_LINES = frozenset({
+    "品质有保障", "值得信赖", "专业团队为您服务", "一站式服务让您省心",
+    "让您省心省力", "选择我们准没错", "欢迎大家前来了解",
+})
+_SCRIPT_META_LINE = re.compile(r"^(?:以下是|下面是).{0,30}(?:文案|口播|脚本).{0,12}[：:]?$|^(?:标题|正文|口播稿)[：:]?$")
+_SCRIPT_LIST_PREFIX = re.compile(r"^\s*(?:\d+[.、]|[-•])\s+")
+
+
+def clean_spoken_script(text: str) -> str:
+    """只删除可确定为模型套话的独立行，不猜改商家事实。"""
+    lines = []
+    for raw_line in str(text or "").splitlines():
+        line = _SCRIPT_LIST_PREFIX.sub("", raw_line.strip())
+        if not line:
+            if lines and lines[-1]:
+                lines.append("")
+            continue
+        if _SCRIPT_META_LINE.fullmatch(line):
+            continue
+        normalized = line.strip("。！？!?，,；;：: ")
+        if normalized in _SCRIPT_FILLER_LINES:
+            continue
+        lines.append(line)
+    return "\n".join(lines).strip()
+
 # 开头钩子手法库：每次生成随机抽一种写进提示词，同主题多次生成的开头
 # 天然不同——雷同问题从源头缓解。用户提供的自定义要求仍然优先。
 SCRIPT_HOOK_STYLES = (
-    "提问式：抛一个观众真正关心的问题开场，比如「……到底要多少钱？」",
-    "反差式：先说大家常踩的坑或误解，紧接着亮出正确做法",
-    "价格冲击式：把最有冲击力的价格或数字直接放在第一句",
-    "场景代入式：把观众放进一个具体场景开场，比如「如果你正要……」",
-    "悬念式：先给出一个反常识的半截结论，勾着人听下半句",
+    "提问式：问一个主题里确实要回答的问题，不凭空加价格或数字",
+    "反差式：只在已有事实支持时说出真实差异，否则从具体动作开场",
+    "价格冲击式：仅当商家档案有价格时使用原文；没有价格则从具体动作开场",
+    "场景代入式：从观众会遇到的具体处境开口，不说空泛痛点",
+    "悬念式：只用已知细节制造好奇，不编造反常识结论",
 )
 
 
@@ -256,6 +279,7 @@ def _normalize_text_response(content, llm_provider: str) -> str:
     # `<think>...</think>` 中返回。视频脚本和关键词只需要最终可朗读文本，
     # 如果不在服务层统一清理，WebUI、字幕和配音都会把思考过程当正文处理。
     content = _THINK_BLOCK_RE.sub("", content)
+    content = _UNOPENED_THINK_BLOCK_RE.sub("", content)
     content = _UNCLOSED_THINK_BLOCK_RE.sub("", content).strip()
     if not content:
         raise ValueError(f"[{llm_provider}] returned empty text content")
@@ -1024,7 +1048,7 @@ def generate_script(
         # selected_paragraphs = paragraphs[:paragraph_number]
 
         # Join the selected paragraphs into a single string
-        return "\n\n".join(paragraphs)
+        return clean_spoken_script("\n\n".join(paragraphs))
 
     max_attempts = (
         1 if app_config and app_config.get("llm_interactive_single_attempt")
@@ -1088,14 +1112,14 @@ SCRIPT_POLISH_SYSTEM_PROMPT = """
    像说话有起伏，不要每句都一样长。
 5. 把书面词换成口语词（例如"进行"→"做"，"此外"→"还有"，"因此"→"所以"，
    "位于"→"在"，"可享受"→"能拿到"）。
-6. 允许留一点口语的不完美：少量语气词（"你看""说白了""这么说吧"）、
-   偶尔的半截句——这是"活人感"的来源；但不要脏话和网络烂梗。
+6. 不为了制造"活人感"硬塞"你看""说白了""这么说吧"等语气词；
+   用具体动作与自然语序表达，不用脏话和网络烂梗。
 7. 每段独立可读，像一个人对着镜头说话。
 8. 在自然需要换气或强调停顿的地方插入停顿标记，格式为 [pause: 0.5s]，
    时长 0.3~1.5 秒；每段最多 2 个，只在句子之间插入，不要插在句子中间。
 9. 响应使用与原文相同的语言。
 10. 精修时顺手做三个自检，不达标就地改（不新增事实，只改写法）：
-    - 第一句钩子：陌生观众刷到会不会停住？停不住就换一种说法开场；
+    - 第一句：是否直接进入主题？已有自然开场时不要强造悬念；
     - 空话密度：删掉不带任何信息的句子（"品质有保障""值得信赖"这类），
       腾出来的字数拿去把已有卖点讲得更具体；
     - 节奏起伏：连续两句结构雷同就拆掉重组，别让人听出"排比模板"。
@@ -1152,9 +1176,13 @@ def polish_script(
         # 精写稿允许保留 [pause: ...] 标记；这里只移除其它方括号装饰。
         response = re.sub(r"\[(?!/?\s*pause\b)[^\]]*\]", "", response)
         paragraphs = [p.strip() for p in response.split("\n\n") if p.strip()]
-        return "\n\n".join(paragraphs)
+        return clean_spoken_script("\n\n".join(paragraphs))
 
-    for attempt in range(_max_retries):
+    max_attempts = (
+        1 if app_config and app_config.get("llm_interactive_single_attempt")
+        else _max_retries
+    )
+    for attempt in range(max_attempts):
         try:
             if app_config is None:
                 response = _generate_response(
@@ -1173,7 +1201,7 @@ def polish_script(
                 return polished
         except Exception as e:
             logger.error(f"failed to polish script: {e}")
-        if attempt < _max_retries - 1:
+        if attempt < max_attempts - 1:
             logger.warning(f"failed to polish script, trying again... {attempt + 1}")
     logger.warning("script polish failed after retries, keeping the draft as-is")
     return ""
@@ -1638,7 +1666,7 @@ def _fallback_social_metadata(
     title = subject
     if not title and script:
         # 没有主题时，用脚本第一句兜底生成 title，避免接口返回空标题。
-        title = re.split(r"(?<=[.!?。！？])\s+", script)[0]
+        title = re.split(r"(?<=[.!?])\s+|(?<=[。！？])\s*", script, maxsplit=1)[0]
 
     return {
         "title": _clamp_text(title, spec["title_max"]),

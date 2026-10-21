@@ -80,6 +80,12 @@ class TestScriptPromptOptions(unittest.TestCase):
         with self.assertRaises(ValueError):
             llm._normalize_text_response("<think>hidden reasoning", "minimax")
 
+    def test_normalize_text_response_removes_reasoning_before_close_tag(self):
+        self.assertEqual(
+            llm._normalize_text_response("internal reasoning</think>正文", "deepseek"),
+            "正文",
+        )
+
     def test_build_script_prompt_appends_advanced_requirements(self):
         """
         高级文案要求只作为附加约束，不替换默认系统提示词。
@@ -1037,6 +1043,11 @@ class TestLiteLLMProvider(unittest.TestCase):
         self.assertNotIn("mypassword", result)
         self.assertNotIn("secret-key", result)
         self.assertNotIn("secret-token", result)
+
+    def test_sanitize_error_message_redacts_token_only_url(self):
+        result = llm._sanitize_error_message("failed https://sk-secret@gateway.example/v1")
+        self.assertNotIn("sk-secret", result)
+        self.assertIn("gateway.example/v1", result)
 
     @skip_if_provider_delisted("groq")
     def test_openai_provider_error_redacts_embedded_base_url_credentials(self):
@@ -2264,6 +2275,12 @@ class TestSocialMetadata(unittest.TestCase):
         self.assertEqual(len(result["hashtags"]), 8)
         self.assertEqual(result["hashtags"][0], "#shorts")
 
+    def test_social_title_fallback_splits_cjk_sentence_without_space(self):
+        result = llm._fallback_social_metadata("", "车先装上板车。到站后再卸车。", "tiktok")
+        self.assertEqual(result["title"], "车先装上板车。")
+        english = llm._fallback_social_metadata("", "Version 2.0 is ready. Next step.", "tiktok")
+        self.assertEqual(english["title"], "Version 2.0 is ready.")
+
     def test_request_model_defaults_to_auto_language_tiktok(self):
         body = VideoSocialMetadataRequest(video_subject="Test")
 
@@ -2427,6 +2444,27 @@ class TestRetryWarningBoundary(unittest.TestCase):
             )
 
         self.assertEqual(result, "开门见山 [pause: 0.5s] 说重点。\n\n第二段更口语。")
+
+    def test_clean_spoken_script_removes_only_standalone_filler(self):
+        draft = "以下是口播文案：\n1. 这趟车先上板车。\n品质有保障。\n\n1.5元是档案原价。"
+        self.assertEqual(
+            llm.clean_spoken_script(draft),
+            "这趟车先上板车。\n\n1.5元是档案原价。",
+        )
+
+    def test_script_prompt_demands_specific_actions_without_fake_price(self):
+        prompt = llm.build_script_prompt(video_subject="汽车托运")
+        self.assertIn("具体、可核实的处境或动作", prompt)
+        self.assertIn("没有档案事实时写已知的过程", prompt)
+        self.assertNotIn("把最有冲击力的价格或数字直接放在第一句", prompt)
+
+    def test_interactive_polish_makes_one_attempt(self):
+        with patch.object(llm, "_generate_response", return_value="") as mocked:
+            self.assertEqual(
+                llm.polish_script("主题", "初稿", app_config={"llm_interactive_single_attempt": True}),
+                "",
+            )
+        self.assertEqual(mocked.call_count, 1)
 
     def test_polish_script_failure_returns_empty(self):
         """精写是增强步骤：失败时返回空串由调用方回退初稿，而不是抛异常。"""
